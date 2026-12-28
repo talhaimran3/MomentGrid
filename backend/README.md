@@ -1,46 +1,39 @@
-Step 1 — Log out of the affected account
-gh auth logout --hostname github.com --user talhaimran3
+cd /workspaces/codespaces-blank/MomentGrid
 
+# Select the GitHub account with push access
+gh auth switch --hostname github.com --user talhatlh3
 
-Step 2 — Log in through your browser
-gh auth login --hostname github.com --git-protocol https --web
-
-
-Open the provided authorization link and make sure you authorize talhaimran3, not talhatlh3.
-
-This is GitHub CLI's officially supported browser authentication method. 
-Take GitHub to the command line
-
-Step 3 — Configure Git
+# Configure Git to use GitHub CLI authentication
 gh auth setup-git
-gh api user --jq .login
 
+# Check current branch
+git switch main
 
-Expected output:
-talhaimran3 
+# Get latest remote changes
+git pull --ff-only origin main
 
+# Review your changes
 git status
-git pull --rebase origin main
+git diff
+
+# Stage and commit changes
+git add .
+git commit -m "Describe your changes"
+
+# Push to GitHub
 git push origin main
 
-git status
-git remote -v
-git branch --show-current
-
-
-unset GITHUB_TOKEN
-unset GH_TOKEN
-gh auth setup-git 
-
-gh auth switch --hostname github.com --user talhaimran3
-
+---------------------------------------------
 gh auth switch --hostname github.com --user talhatlh3
 gh auth setup-git
+git switch main
+git pull --ff-only origin main
 
-
-
+---------------------------------------------------------------------------------------------------
 
 cd /workspaces/codespaces-blank/fictional-space-robot
+
+git pull --ff-only origin main 
 
 git pull --ff-only origin main3
 git pull --rebase origin mobile-app
