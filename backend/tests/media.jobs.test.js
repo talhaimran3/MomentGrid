@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { submitDiagnosticJob, getMediaJobStatus } from '../src/queues/media.jobs.js';
+import { submitDiagnosticJob, submitRenderDiagnosticJob, getMediaJobStatus } from '../src/queues/media.jobs.js';
 import { processMediaJob } from '../src/workers/media.processor.js';
 
-test('producer submits only the diagnostic job', async () => {
+test('producer submits the basic diagnostic job', async () => {
   const queue = { add: async (name, data) => {
     assert.equal(name, 'diagnostic');
     assert.deepEqual(data, {});
@@ -31,4 +31,15 @@ test('status handles existing and missing jobs', async () => {
   assert.equal((await getMediaJobStatus(queue, '1')).state, 'completed');
   assert.equal(await getMediaJobStatus(queue, 'missing'), null);
   await assert.rejects(getMediaJobStatus(queue, ''), /required/);
+});
+
+
+test('render diagnostic is explicit and runs only once', async () => {
+  const queue = { add: async (name, data, options) => {
+    assert.equal(name, 'ffmpeg-diagnostic');
+    assert.deepEqual(data, {});
+    assert.deepEqual(options, { attempts: 1 });
+    return { id: '2', name };
+  }};
+  assert.deepEqual(await submitRenderDiagnosticJob(queue), { id: '2', name: 'ffmpeg-diagnostic' });
 });

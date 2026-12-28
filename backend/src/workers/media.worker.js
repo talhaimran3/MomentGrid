@@ -1,12 +1,16 @@
 import { Worker } from 'bullmq';
 import { redisConnectionOptions } from '../config/redis.js';
 import {
-  MEDIA_QUEUE_NAME, HEARTBEAT_INTERVAL_MS, HEARTBEAT_TTL_SECONDS, heartbeatKey
+  MEDIA_QUEUE_NAME, HEARTBEAT_INTERVAL_MS, HEARTBEAT_TTL_SECONDS, heartbeatKey,
+  RENDER_CHECK_TTL_SECONDS, renderCheckKey
 } from '../queues/media.constants.js';
 import { processMediaJob } from './media.processor.js';
 
 export async function startMediaWorker(queueName = MEDIA_QUEUE_NAME, redisUrl = process.env.REDIS_URL) {
-  const worker = new Worker(queueName, processMediaJob, {
+  const worker = new Worker(queueName, job => processMediaJob(job, async result => {
+    const client = await worker.client;
+    await client.set(renderCheckKey(queueName), JSON.stringify(result), 'EX', RENDER_CHECK_TTL_SECONDS);
+  }), {
     connection: {
       ...redisConnectionOptions(redisUrl),
       maxRetriesPerRequest: null,

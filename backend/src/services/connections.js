@@ -1,5 +1,5 @@
 import { redisConnectionOptions } from '../config/redis.js';
-import { heartbeatKey, HEARTBEAT_TTL_SECONDS } from '../queues/media.constants.js';
+import { heartbeatKey, HEARTBEAT_TTL_SECONDS, renderCheckKey } from '../queues/media.constants.js';
 
 const labels = {
   connected: 'Connected',
@@ -56,9 +56,12 @@ async function checkRedis(env) {
     await redis.connect();
     if ((await redis.ping()) !== 'PONG') throw new Error('Unexpected Redis response');
     try {
-      return Boolean(await redis.get(heartbeatKey()));
+      const [heartbeat, renderCheck] = await redis.mget(heartbeatKey(), renderCheckKey());
+      let render;
+      try { render = JSON.parse(renderCheck); } catch { /* Invalid or expired result. */ }
+      return { heartbeat: Boolean(heartbeat), render };
     } catch {
-      return undefined;
+      return {};
     }
   } finally {
     redis.disconnect();
@@ -146,7 +149,7 @@ export async function getConnections(
     youtube: checkYouTube
   }
 ) {
-  let recentHeartbeat;
+  let workerCheck;
   const infrastructure = await Promise.all([
     liveService(
       env,
@@ -162,7 +165,7 @@ export async function getConnections(
       'redis',
       'Upstash / Managed Redis',
       ['REDIS_URL'],
-      async () => { recentHeartbeat = await checks.redis(env); },
+      async () => { workerCheck = await checks.redis(env); },
       'Redis TCP/TLS PING succeeded. See the worker card for heartbeat status.',
       'Redis probe failed or timed out. Check REDIS_URL, TLS and network.'
     ),
@@ -191,6 +194,7 @@ export async function getConnections(
   const database = { ...infrastructure[0], category: 'Database' };
   const redis = { ...infrastructure[1], category: 'Queues' };
   const storage = { ...infrastructure[2], category: 'Storage' };
+  const recentHeartbeat = workerCheck?.heartbeat;
   let worker = service('worker', 'Cloud media worker', 'Automation', 'configured', 'Worker heartbeat could not be verified.');
   if (redis.status === 'not-configured') {
     worker = service('worker', 'Cloud media worker', 'Automation', 'not-configured', 'REDIS_URL is required.');
@@ -200,6 +204,21 @@ export async function getConnections(
     worker = service('worker', 'Cloud media worker', 'Automation', 'connected', `Recent worker heartbeat (expires within ${HEARTBEAT_TTL_SECONDS} seconds). Diagnostic jobs only.`);
   } else if (recentHeartbeat === false) {
     worker = service('worker', 'Cloud media worker', 'Automation', 'configured', 'No recent heartbeat. Start the worker manually if needed.');
+  }
+
+  let ffmpeg = service('ffmpeg', 'FFmpeg', 'Media processing', 'configured', 'Render diagnostic implemented. Run npm run queue:render-test with the worker running.');
+  const render = workerCheck?.render;
+  if (redis.status === 'check-failed') {
+    ffmpeg = service('ffmpeg', 'FFmpeg', 'Media processing', 'check-failed', 'Redis probe failed; render result unavailable.');
+  } else if (redis.status === 'connected' && typeof render?.ok === 'boolean' &&
+      typeof render.checkedAt === 'string' && Number.isFinite(Date.parse(render.checkedAt))) {
+    const checkedAt = new Date(render.checkedAt).toISOString();
+    if (render.ok) {
+      const status = recentHeartbeat ? 'connected' : 'configured';
+      ffmpeg = service('ffmpeg', 'FFmpeg', 'Media processing', status, `Last synthetic H.264 render and FFprobe check passed at ${checkedAt}.${recentHeartbeat ? ' Recent worker heartbeat received.' : ' No recent worker heartbeat.'} User-media rendering is not verified.`);
+    } else {
+      ffmpeg = service('ffmpeg', 'FFmpeg', 'Media processing', 'check-failed', `Last render diagnostic failed at ${checkedAt}. Check FFmpeg, FFprobe and worker scratch storage.`);
+    }
   }
 
   return {
@@ -221,7 +240,7 @@ export async function getConnections(
       storage,
       service('aws-sdk', 'AWS SDK v3', 'Storage', 'included', 'S3 client used for the R2 bucket probe and signed URL integration.'),
 
-      service('ffmpeg', 'FFmpeg', 'Media processing', 'planned', 'Rendering runtime has not been verified on a worker.'),
+      ffmpeg,
       service('scenedetect', 'PySceneDetect', 'Media processing', 'included', 'Declared in the Python worker requirements. Scene processing is not verified.'),
       service('whisper', 'Faster-Whisper', 'Media processing', 'included', 'Declared in the Python worker requirements. Transcription is not verified.'),
       service('opencv', 'OpenCV / perceptual hashing', 'Media processing', 'included', 'OpenCV is declared in Python requirements. Duplicate detection is not verified.'),

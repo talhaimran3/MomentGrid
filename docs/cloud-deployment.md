@@ -23,13 +23,13 @@ Production components (not provisioned by this commit):
 - Use PORT supplied by the hosting provider; GET /api/health is only process liveness.
 - Set Neon DATABASE_URL, Upstash TCP/TLS REDIS_URL (not REST credentials), R2 bucket credentials, and applicable provider keys in the hosting dashboard.
 - Create database migrations after reviewing the business schema. Run production migrations with the appropriate authorized connection; never commit connection strings.
-- The queue producer is lazy; the API does not start a queue worker automatically. The Connections page reports Redis connectivity and the diagnostic worker's recent heartbeat.
+- The queue producer is lazy; the API does not start a queue worker automatically. The Connections page reports Redis connectivity and the diagnostic worker's recent heartbeat and last FFmpeg render diagnostic result.
 - Do not enable paid upgrades or run continuous workers without first reviewing the free-plan command allowance and actual usage.
 
 ## Separate worker
 - Prepare a background worker image/runtime with Node.js, Python, FFmpeg and media-worker dependencies.
 - Configure access to managed Redis, Neon metadata and private media storage using restricted credentials.
-- The opt-in diagnostic worker entry point is available via npm run worker. It handles diagnostic jobs only. Implement real media processors, durable job state, timeouts, resource limits and temporary-file cleanup before hosting it.
+- The opt-in diagnostic worker entry point is available via npm run worker. It handles diagnostic jobs only. Install FFmpeg and FFprobe with libx264 on the worker and explicitly submit a synthetic render test via npm run queue:render-test. Implement real media processors, durable job state, timeouts, resource limits and temporary-file cleanup before hosting it.
 - Do not start long-running jobs in the Express HTTP request path or require the browser to remain open.
 - Start with cloud CPU; benchmark before selecting cloud GPU resources. Local PC execution is optional future work.
 

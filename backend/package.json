@@ -16,7 +16,9 @@
     "worker": "node src/workers/start-media-worker.js",
     "queue:submit": "node src/queues/media.cli.js submit",
     "queue:status": "node src/queues/media.cli.js status",
-    "test:queue": "node --test tests/media-queue.integration.test.js"
+    "test:queue": "node --test tests/media-queue.integration.test.js",
+    "queue:render-test": "node src/queues/media.cli.js render-test",
+    "test:ffmpeg": "node --test tests/ffmpeg.test.js"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

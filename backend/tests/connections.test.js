@@ -80,8 +80,24 @@ test('worker status reflects a recent Redis heartbeat without claiming job succe
   const check = async () => {};
   for (const [heartbeat, expected] of [[true, 'connected'], [false, 'configured'], [undefined, 'configured']]) {
     const { services } = await getConnections({ REDIS_URL: 'test' }, {
-      postgres: check, redis: async () => heartbeat, r2: check, youtube: check
+      postgres: check, redis: async () => ({ heartbeat }), r2: check, youtube: check
     });
     assert.equal(services.find(item => item.id === 'worker').status, expected);
   }
+});
+
+
+test('FFmpeg status requires actual render evidence and distinguishes stopped workers', async () => {
+  const check = async () => {};
+  const checkedAt = new Date().toISOString();
+  for (const [heartbeat, ok, expected] of [[true, true, 'connected'], [false, true, 'configured'], [true, false, 'check-failed']]) {
+    const { services } = await getConnections({ REDIS_URL: 'test' }, {
+      postgres: check, redis: async () => ({ heartbeat, render: { ok, checkedAt } }), r2: check, youtube: check
+    });
+    assert.equal(services.find(item => item.id === 'ffmpeg').status, expected);
+  }
+  const { services } = await getConnections({ REDIS_URL: 'test' }, {
+    postgres: check, redis: async () => ({ heartbeat: true }), r2: check, youtube: check
+  });
+  assert.equal(services.find(item => item.id === 'ffmpeg').status, 'configured');
 });
