@@ -226,10 +226,9 @@ export async function getConnections(
           'GOOGLE_CLIENT_ID',
           'GOOGLE_CLIENT_SECRET',
           'GOOGLE_REDIRECT_URI',
-          'GOOGLE_ALLOWED_EMAIL',
           'YOUTUBE_TOKEN_ENCRYPTION_KEY'
         ],
-        'Single-owner Google OAuth is configured. A saved YouTube connection is shown separately.'
+        'Google OAuth configuration is present. Authorized emails are checked by the application. A saved YouTube connection is shown separately.'
       ),
       configService(
         env,
@@ -237,7 +236,7 @@ export async function getConnections(
         'Session authentication',
         'Authentication',
         ['JWT_SECRET'],
-        'Session signing is configured. Protected API routes require the owner session.'
+        'Session signing is configured. Protected API routes require an authorized session.'
       ),
       service('worker', 'Cloud media worker', 'Processing & automation', 'planned', 'Worker heartbeat and queue consumer are not implemented.'),
       service('ffmpeg', 'FFmpeg / scene detection', 'Processing & automation', 'planned', 'Runtime capabilities must be checked on the cloud worker.'),
