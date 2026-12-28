@@ -63,6 +63,34 @@ function ServiceCard({ service }) {
   );
 }
 
+function GoogleQuotaGuide() {
+  return (
+    <section className="quota-panel" aria-labelledby="quota-title">
+      <span className="panel-eyebrow">GOOGLE INTEGRATION</span>
+      <h2 id="quota-title">OAuth &amp; YouTube quota</h2>
+      <p>Google OAuth authorizes account access. YouTube API requests use the Google Cloud project's daily quota.</p>
+      <div className="quota-grid">
+        <div><strong>100</strong><span>Search requests / day</span></div>
+        <div><strong>100</strong><span>Video uploads / day</span></div>
+        <div><strong>10,000</strong><span>Other API units / day</span></div>
+      </div>
+      <p>These are Google's documented default limits, shared across the project. Actual usage and limits are not measured here. Quotas reset at midnight Pacific Time.</p>
+      <details>
+        <summary>OAuth permissions and testing</summary>
+        <ul>
+          <li>Read-only access supports channel and video information. Upload access permits publishing to the authorized channel.</li>
+          <li>External apps in Testing can have up to 100 test users. YouTube refresh tokens generally expire after 7 days in Testing.</li>
+          <li>MomentGrid's email allowlist and Google's test-user settings are separate.</li>
+        </ul>
+      </details>
+      <div className="quota-links">
+        <a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas" target="_blank" rel="noreferrer">View actual Google Cloud quota</a>
+        <a href="https://developers.google.com/youtube/v3/determine_quota_cost" target="_blank" rel="noreferrer">Quota documentation</a>
+      </div>
+    </section>
+  );
+}
+
 export default function ConnectionsPage({ email }) {
   const [services, setServices] = useState(initialServices);
   const [checkedAt, setCheckedAt] = useState(null);
@@ -174,7 +202,7 @@ export default function ConnectionsPage({ email }) {
               </>
             )}
             {!youtubeLoading && youtubeConnection && !youtubeConnection.connected && (
-              <p>Connect the Google account listed in the private backend configuration to authorize your YouTube channel.</p>
+              <p>Connect an authorized Google account to link the workspace YouTube channel.</p>
             )}
             {youtubeError && <p className="youtube-error" role="alert">{youtubeError}</p>}
           </div>
@@ -194,6 +222,8 @@ export default function ConnectionsPage({ email }) {
             ) : null}
           </div>
         </section>
+
+        <GoogleQuotaGuide />
 
         <div className="check-line" aria-live="polite">
           <span>{loading ? 'Checking available services…' : checkedAt ? `Last successful check: ${new Date(checkedAt).toLocaleString()}` : 'No successful status check yet'}</span>
