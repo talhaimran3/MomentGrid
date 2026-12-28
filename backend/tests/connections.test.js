@@ -2,25 +2,54 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getConnections } from '../src/services/connections.js';
 
-test('missing settings never trigger infrastructure probes', async () => {
+test('missing settings never trigger infrastructure or YouTube probes', async () => {
   let calls = 0;
   const check = async () => { calls += 1; };
-  const result = await getConnections({}, { postgres: check, redis: check, r2: check });
+  const result = await getConnections({}, {
+    postgres: check, redis: check, r2: check, youtube: check
+  });
   assert.equal(calls, 0);
   assert.equal(result.services.find(s => s.id === 'neon').status, 'not-configured');
+  assert.equal(result.services.find(s => s.id === 'youtube').status, 'not-configured');
   assert.equal(result.services.find(s => s.id === 'backend').status, 'connected');
 });
 
-test('configuration is distinct from successful verification', async () => {
-  const env = { DATABASE_URL: 'private-db-example', REDIS_URL: 'private-redis-example', GEMINI_API_KEY: 'private-key-example' };
+test('configured YouTube key is verified by a successful public API probe', async () => {
+  let youtubeCalls = 0;
+  const env = {
+    DATABASE_URL: 'private-db-example',
+    REDIS_URL: 'private-redis-example',
+    YOUTUBE_API_KEY: 'private-youtube-key'
+  };
   const result = await getConnections(env, {
     postgres: async () => {},
     redis: async () => { throw new Error('private-redis-example'); },
-    r2: async () => {}
+    r2: async () => {},
+    youtube: async receivedEnv => {
+      youtubeCalls += 1;
+      assert.equal(receivedEnv.YOUTUBE_API_KEY, 'private-youtube-key');
+    }
   });
+
+  const youtube = result.services.find(s => s.id === 'youtube');
+  assert.equal(youtubeCalls, 1);
+  assert.equal(youtube.status, 'connected');
+  assert.match(youtube.detail, /Public YouTube Data API request succeeded/);
   assert.equal(result.services.find(s => s.id === 'neon').status, 'connected');
   assert.equal(result.services.find(s => s.id === 'redis').status, 'check-failed');
-  assert.equal(result.services.find(s => s.id === 'gemini').status, 'configured');
-  assert.equal(result.services.find(s => s.id === 'worker').status, 'planned');
   assert.ok(!JSON.stringify(result).includes('private-'));
+});
+
+test('failed YouTube probe reports failure without exposing provider errors', async () => {
+  const result = await getConnections({ YOUTUBE_API_KEY: 'private-youtube-key' }, {
+    postgres: async () => {},
+    redis: async () => {},
+    r2: async () => {},
+    youtube: async () => { throw new Error('private-youtube-key'); }
+  });
+
+  const youtube = result.services.find(s => s.id === 'youtube');
+  assert.equal(youtube.status, 'check-failed');
+  assert.match(youtube.detail, /Check key restrictions, API enablement and quota/);
+  assert.ok(!JSON.stringify(result).includes('private-youtube-key'));
 });

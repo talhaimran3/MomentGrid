@@ -23,9 +23,9 @@ git status
 git pull --rebase origin main
 git push origin main
 
-git add .
-git  commit -m "did few edits"
-git push origin main
+git status
+git remote -v
+git branch --show-current
 
 
 unset GITHUB_TOKEN
@@ -33,6 +33,8 @@ unset GH_TOKEN
 gh auth setup-git 
 
 gh auth switch --hostname github.com --user talhaimran3
+
+gh auth switch --hostname github.com --user talhatlh3
 gh auth setup-git
 
 
