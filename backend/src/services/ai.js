@@ -1,3 +1,5 @@
+import { describeAIModel } from './ai-model-catalog.js';
+
 // Free-tier text inference only. No tools, paid fallback or automatic retries.
 const geminiModels = ['gemini-3.1-flash-lite'];
 const groqModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
@@ -75,6 +77,7 @@ export function createAIService(env = process.env, fetcher = fetch) {
     const provider = aiProviders(env).find(item => item.id === id);
     if (!provider) throw new AIError(400, 'Unknown AI provider.');
     if (!provider.ready) throw new AIError(409, provider.detail);
+    return provider;
   }
 
   async function request(url, headers, body) {
@@ -111,14 +114,14 @@ export function createAIService(env = process.env, fetcher = fetch) {
   const zero = value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number(value) === 0;
 
   async function listModels(id, kind = 'text') {
-    requireProvider(id);
+    const provider = requireProvider(id);
     if (!['text', 'image', 'video'].includes(kind)) throw new AIError(400, 'Unknown model capability.');
     if (kind !== 'text') {
       if (id !== 'agnes') throw new AIError(400, 'Provider does not support this task in MomentGrid.');
       // Catalog metadata for planning only; media generation is not connected yet.
       const result = await request(agnesBase + '/models?all=true', bearer(env.AGNES_API_KEY));
       return (result.data || []).filter(model => model.id === agnesMedia[kind])
-        .map(model => ({ id: model.id, name: model.id }));
+        .map(model => describeAIModel(provider, { id: model.id, name: model.id }, kind));
     }
     let models = [];
     if (id === 'gemini') {
@@ -139,7 +142,7 @@ export function createAIService(env = process.env, fetcher = fetch) {
         Object.values(model.pricing).every(zero) &&
         model.architecture?.input_modalities?.includes('text') &&
         model.architecture?.output_modalities?.includes('text')
-      ).map(model => ({ id: model.id, name: model.name || model.id }));
+      ).map(model => ({ id: model.id, name: model.name || model.id, architecture: model.architecture }));
     } else if (id === 'agnes') {
       const result = await request(agnesBase + '/models?all=true', bearer(env.AGNES_API_KEY));
       models = (result.data || []).filter(model => model.id === agnesModel)
@@ -164,7 +167,8 @@ export function createAIService(env = process.env, fetcher = fetch) {
         !model.remote_host && !model.remote_model && typeof model.digest === 'string' && model.digest.length > 0
       ).map(model => ({ id: model.name, name: model.name }));
     }
-    return models.sort((a, b) => a.name.localeCompare(b.name));
+    return models.sort((a, b) => a.name.localeCompare(b.name))
+      .map(model => describeAIModel(provider, model, kind));
   }
 
   async function generateText(id, model, prompt) {

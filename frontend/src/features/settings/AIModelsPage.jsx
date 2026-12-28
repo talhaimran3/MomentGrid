@@ -37,12 +37,15 @@ export default function AIModelsPage() {
   const [model, setModel] = useState(() => readTaskPreferences().highlight?.model || '');
   const [models, setModels] = useState([]);
   const [loaded, setLoaded] = useState(false);
+  const [modelSearch, setModelSearch] = useState('');
+  const [capabilityFilter, setCapabilityFilter] = useState('');
   const [busy, setBusy] = useState('status');
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
   const [notice, setNotice] = useState('');
 
   async function refresh() {
+    setModelSearch(''); setCapabilityFilter('');
     setBusy('status'); setError(''); setResult(null); setModels([]); setLoaded(false); setNotice('');
     try {
       const data = await getAIProviders();
@@ -56,6 +59,7 @@ export default function AIModelsPage() {
   useEffect(() => { refresh(); }, []);
 
   function chooseProvider(id) {
+    setModelSearch(''); setCapabilityFilter('');
     setProvider(id); setModel(''); setModels([]); setLoaded(false); setResult(null); setError(''); setNotice('');
   }
   function chooseTask(id) {
@@ -66,6 +70,7 @@ export default function AIModelsPage() {
     setModel(preference.model || '');
   }
   async function loadModels() {
+    setModelSearch(''); setCapabilityFilter('');
     setBusy('models'); setError(''); setResult(null); setNotice(''); setModels([]); setLoaded(false);
     try {
       const data = await getAIModels(provider, kind);
@@ -92,7 +97,23 @@ export default function AIModelsPage() {
   const activeTask = tasks.find(item => item.id === task);
   const kind = activeTask?.kind || 'text';
   const current = providers.find(item => item.id === provider);
-  const validModel = models.some(item => item.id === model);
+  const selectedModel = models.find(item => item.id === model);
+  const validModel = !!selectedModel;
+  const isRecommended = item => item.recommendedTasks?.includes(task);
+  const capabilityOptions = [...new Set(models.flatMap(item => item.capabilities || []))].sort();
+  const search = modelSearch.trim().toLowerCase();
+  const visibleModels = models.filter(item => {
+    const matchesFilter = !capabilityFilter || (capabilityFilter === 'recommended'
+      ? isRecommended(item) : item.capabilities?.includes(capabilityFilter));
+    const searchable = [item.name, item.id, item.bestFor, ...(item.capabilities || [])].join(' ').toLowerCase();
+    return matchesFilter && searchable.includes(search);
+  }).sort((a, b) => Number(!!isRecommended(b)) - Number(!!isRecommended(a)));
+
+  function chooseModel(id) {
+    setModel(id);
+    setResult(null);
+    setNotice('');
+  }
   return <div className="mg-ai">
     <header className="mg-ai-heading">
       <div><h1>AI Models</h1><p>Choose a compatible provider and model independently for each AI task.</p></div>
@@ -134,11 +155,49 @@ export default function AIModelsPage() {
           </details>}
           {current.ready && <>
             <button className="mg-secondary-button" disabled={!!busy} onClick={loadModels}>{busy === 'models' ? 'Loading…' : 'Load free models'}</button>
-            {loaded && <div className="mg-ai-label"><label htmlFor="mg-ai-model">Model</label>
-              <select id="mg-ai-model" value={validModel ? model : ''} disabled={!!busy || !models.length} onChange={event => { setModel(event.target.value); setResult(null); setNotice(''); }}>
-                <option value="">{models.length ? 'Select a model' : 'No eligible models found'}</option>
-                {models.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
+            {loaded && <div className="mg-ai-model-picker">
+              <h3>Choose a model</h3>
+              <div className="mg-ai-model-filters">
+                <label className="mg-ai-label" htmlFor="mg-ai-search">Search models
+                  <input id="mg-ai-search" type="search" value={modelSearch} placeholder="Name, capability or use case" disabled={!!busy} onChange={event => setModelSearch(event.target.value)} />
+                </label>
+                <label className="mg-ai-label" htmlFor="mg-ai-capability">Capability
+                  <select id="mg-ai-capability" value={capabilityFilter} disabled={!!busy} onChange={event => setCapabilityFilter(event.target.value)}>
+                    <option value="">All eligible models</option>
+                    <option value="recommended">Recommended for this task</option>
+                    {capabilityOptions.map(capability => <option key={capability} value={capability}>{capability}</option>)}
+                  </select>
+                </label>
+              </div>
+              <p role="status">{visibleModels.length} of {models.length} eligible models. Recommendations are guidance, not performance rankings.</p>
+              <div className="mg-ai-model-list" role="group" aria-label="Eligible models">
+                {visibleModels.map(item => <button type="button" key={item.id} disabled={!!busy} aria-pressed={model === item.id} className={'mg-ai-model-card' + (model === item.id ? ' selected' : '')} onClick={() => chooseModel(item.id)}>
+                  <span className="mg-ai-model-name"><strong>{item.name}</strong>{isRecommended(item) && <span className="mg-ai-recommended">Recommended</span>}</span>
+                  {item.name !== item.id && <small>{item.id}</small>}
+                  <span>{item.bestFor || 'Specific model strengths unverified'}</span>
+                  <span className="mg-ai-chips">{(item.capabilities || []).map(capability => <span key={capability}>{capability}</span>)}</span>
+                  {item.note && <small className="mg-ai-muted">{item.note}</small>}
+                </button>)}
+                {!visibleModels.length && <p>{models.length ? 'No models match these filters.' : 'No eligible models found.'}</p>}
+              </div>
+              {selectedModel && <div className="mg-ai-model-detail">
+                <h3>{selectedModel.name}</h3>
+                <p><strong>Best for:</strong> {selectedModel.bestFor || 'Unverified'}</p>
+                {isRecommended(selectedModel) && <p className="mg-ai-ready">Suggested for {activeTask?.name}.</p>}
+                <dl>
+                  <dt>Model inputs</dt><dd>{selectedModel.inputs?.join(', ') || 'Unverified'}</dd>
+                  <dt>Model outputs</dt><dd>{selectedModel.outputs?.join(', ') || 'Unverified'}</dd>
+                  <dt>Cost policy</dt><dd>{selectedModel.cost || current.plan}</dd>
+                  <dt>Usage limits</dt><dd>{selectedModel.quota || 'Unverified'}</dd>
+                  <dt>Speed</dt><dd>{selectedModel.speed || 'Unverified'}</dd>
+                  <dt>Hardware</dt><dd>{selectedModel.hardware || 'Unverified'}</dd>
+                  <dt>Commercial use</dt><dd>{selectedModel.commercialUse || 'Unverified'}</dd>
+                  <dt>Connection</dt><dd>{selectedModel.integration || 'Unverified'} {result?.model === selectedModel.id ? 'Text test succeeded this session.' : 'Live access not tested.'}</dd>
+                  <dt>Evidence</dt><dd>{selectedModel.evidence || 'Unverified'} {selectedModel.source && <a href={selectedModel.source} target="_blank" rel="noreferrer">Model documentation</a>}</dd>
+                </dl>
+                {selectedModel.note && <p className="mg-ai-muted">{selectedModel.note}</p>}
+                <p>Input and output types describe native or catalog-advertised capabilities. They do not enable additional media processing in MomentGrid.</p>
+              </div>}
             </div>}
             {!loaded && model && <p>Saved preference: <code>{model}</code>. Load models to verify availability.</p>}
             <div className="mg-ai-actions">

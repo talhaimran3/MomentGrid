@@ -32,3 +32,9 @@ Official references:
 ## Task selection
 
 Select a task, select any compatible provider, explicitly load models, then save. Each task has its own choice. Existing general preference becomes the initial highlight preference. Choices are local to the browser, not shared across devices. Transcription, word-level timing, scene detection, cropping and FFmpeg rendering are dedicated processing tasks, not interchangeable LLM calls. The saved choices are not yet wired into those pipelines.
+
+## Model guidance
+
+After loading a provider's free catalog, search by name, ID, recommended use case or capability. Filter by documented capabilities or recommendations for the selected task; the filter changes visibility, not the saved assignment. Each model shows recommended strengths, native input/output types, cost policy, quota, speed, hardware and commercial-use status. Model descriptions link to official documentation when available. OpenRouter's published modalities are used for its returned variants, and FreeLLMAPI exact upstream IDs can reuse documented native model profiles. Unknown models remain selectable under the existing eligibility checks, with their unverified fields clearly labelled.
+
+Recommendations are editorial suggestions based on model documentation, not measured benchmarks, live quota/price verification or a promise of commercial rights. The model selector continues to use the existing free-only eligibility checks. Text diagnostics are the only implemented inference action; media capabilities are planning information, and task assignments still do not trigger workflow execution. Deprecated NVIDIA candidates have warnings; the existing allowlist is unchanged.
