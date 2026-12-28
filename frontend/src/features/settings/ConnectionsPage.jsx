@@ -7,36 +7,13 @@ import {
 } from '../../api/auth.js';
 import { getConnections } from '../../api/connections.js';
 
-const catalog = [
-  ['backend', 'Web service API', 'Infrastructure'],
-  ['neon', 'Neon PostgreSQL', 'Infrastructure'],
-  ['redis', 'Managed Redis', 'Infrastructure'],
-  ['r2', 'Cloudflare R2', 'Infrastructure'],
-  ['youtube', 'YouTube Data API', 'Research & publishing'],
-  ['vidiq', 'vidIQ', 'Research & publishing'],
-  ['youtube-publishing', 'YouTube publishing', 'Research & publishing'],
-  ['instagram', 'Instagram publishing', 'Research & publishing'],
-  ['tiktok', 'TikTok publishing', 'Research & publishing'],
-  ['gemini', 'Google Gemini', 'AI providers'],
-  ['openai', 'OpenAI', 'AI providers'],
-  ['ollama', 'Ollama (optional)', 'AI providers'],
-  ['oauth', 'Google OAuth', 'Authentication'],
-  ['jwt', 'Session authentication', 'Authentication'],
-  ['worker', 'Cloud media worker', 'Processing & automation'],
-  ['ffmpeg', 'FFmpeg / scene detection', 'Processing & automation'],
-  ['whisper', 'Faster-Whisper', 'Processing & automation'],
-  ['scheduler', 'Node-cron scheduler', 'Processing & automation']
-];
-
-const initialServices = catalog.map(([id, name, category]) => ({
-  id, name, category, status: 'unknown', label: 'Not checked',
-  detail: 'Waiting for a successful status request.', settings: []
-}));
+// The backend provides the shared stack catalog and its current status.
+const initialServices = [];
 
 const statusLabels = {
   all: 'All', connected: 'Connected', configured: 'Configured, unverified',
   'not-configured': 'Not configured', 'check-failed': 'Check failed',
-  planned: 'Not implemented', unknown: 'Not checked'
+  planned: 'Not implemented', included: 'Stack component', reference: 'Reference', unknown: 'Not checked'
 };
 
 function StatusBadge({ status, label }) {
@@ -236,7 +213,7 @@ export default function ConnectionsPage({ email }) {
         <header className="page-heading">
           <div>
             <h1>Connections &amp; services</h1>
-            <p>Monitor the infrastructure and integrations used by MomentGrid.</p>
+            <p>Review the application stack, integrations and their verification status.</p>
             {email && <p className="owner-email">Signed in as {email}</p>}
           </div>
           <div className="page-actions">
@@ -289,7 +266,7 @@ export default function ConnectionsPage({ email }) {
         </div>
         {error && <div className="notice" role="alert">{error} {checkedAt ? 'Showing the previous snapshot.' : 'Connection states remain unknown.'}</div>}
         <section className="summary-grid" aria-label="Connection summary">
-          <button className="metric" onClick={() => setFilter('all')}><span>Total services</span><strong>{services.length}</strong></button>
+          <button className="metric" onClick={() => setFilter('all')}><span>Stack entries</span><strong>{services.length}</strong></button>
           <button className="metric" onClick={() => setFilter('connected')}><span>Verified connected</span><strong className="green">{count('connected')}</strong></button>
           <button className="metric" onClick={() => setFilter('configured')}><span>Configured, unverified</span><strong className="amber">{count('configured')}</strong></button>
           <div className="metric"><span>Needs attention</span><strong className="red">{attention}</strong></div>
@@ -300,7 +277,11 @@ export default function ConnectionsPage({ email }) {
             {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
         </div>
-        {categories.length === 0 && <div className="empty-state">No services match your filters.</div>}
+        {categories.length === 0 && (
+          <div className="empty-state">
+            {loading ? 'Loading stack status…' : services.length === 0 ? 'Stack status is unavailable.' : 'No services match your filters.'}
+          </div>
+        )}
         {categories.map(category => (
           <section key={category} className="service-section">
             <h2>{category}</h2>
