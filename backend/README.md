@@ -33,6 +33,8 @@ unset GH_TOKEN
 gh auth setup-git 
 
 gh auth switch --hostname github.com --user talhaimran3
+
+gh auth switch --hostname github.com --user talhatlh3
 gh auth setup-git
 
 
