@@ -23,9 +23,9 @@ git status
 git pull --rebase origin main
 git push origin main
 
-git add .
-git  commit -m "did few edits"
-git push origin main
+git status
+git remote -v
+git branch --show-current
 
 
 unset GITHUB_TOKEN
