@@ -1,13 +1,13 @@
 import jwt from 'jsonwebtoken';
 import { readCookie } from '../utils/cookies.js';
+import { isAllowedEmail } from '../config/allowedEmails.js';
 
 const COOKIE_NAME = 'mg_session';
 
 export function requireAuth(req, res, next) {
   const secret = process.env.JWT_SECRET;
-  const allowedEmail = process.env.GOOGLE_ALLOWED_EMAIL?.trim().toLowerCase();
 
-  if (!secret || secret.length < 32 || !allowedEmail) {
+  if (!secret || secret.length < 32) {
     return res.status(503).json({ error: 'Application authentication is not configured.' });
   }
 
@@ -25,7 +25,7 @@ export function requireAuth(req, res, next) {
     if (
       session.sub !== 'owner' ||
       typeof session.email !== 'string' ||
-      session.email.toLowerCase() !== allowedEmail
+      !isAllowedEmail(session.email)
     ) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
