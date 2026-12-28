@@ -1,7 +1,5 @@
 # MomentGrid Frontend
 
-Planned React and Vite application.
+React + Vite. Run npm install, then npm run dev. The development server proxies /api to the local Node backend. The initial screen checks API liveness; no dashboard workflows are implemented yet.
 
-This directory will contain the dashboard, trend explorer, source library, clip review and editing interface, approval queue, and content planner.
-
-Implementation pending.
+Individual feature directories are reserved under src/features/. UI feature code should not contain provider credentials or call private external APIs directly.

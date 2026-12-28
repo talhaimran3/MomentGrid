@@ -1,0 +1,33 @@
+{
+  "name": "momentgrid-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test",
+    "prisma:validate": "prisma validate",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "bullmq": "^5.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.0",
+    "express": "^5.1.0",
+    "googleapis": "^144.0.0",
+    "ioredis": "^5.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "node-cron": "^4.0.0",
+    "openai": "^5.0.0",
+    "@google/genai": "^1.0.0"
+  },
+  "devDependencies": {
+    "prisma": "^6.19.0"
+  }
+}

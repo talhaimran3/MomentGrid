@@ -7,3 +7,10 @@ dist/
 __pycache__/
 .venv/
 .DS_Store
+coverage/
+backend/storage/*
+!backend/storage/README.md
+*.mp4
+*.mov
+*.mkv
+*.wav
