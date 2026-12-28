@@ -1,13 +1,27 @@
-# MomentGrid Backend
-
-Node.js + Express. Run `npm install`, then `npm run dev` from this directory.
-`GET /api/health` is a process liveness check; it does not claim the database, Redis or external providers are connected.
-Devise an option to select an organization to a person from people page people forum
+Step 1 — Log out of the affected account
+gh auth logout --hostname github.com --user talhaimran3
 
 
-git add .
-git  commit -m "did few edits"
-git push origin mobile-app
+Step 2 — Log in through your browser
+gh auth login --hostname github.com --git-protocol https --web
+
+
+Open the provided authorization link and make sure you authorize talhaimran3, not talhatlh3.
+
+This is GitHub CLI's officially supported browser authentication method. 
+Take GitHub to the command line
+
+Step 3 — Configure Git
+gh auth setup-git
+gh api user --jq .login
+
+
+Expected output:
+talhaimran3 
+
+git status
+git pull --rebase origin main
+git push origin main
 
 git add .
 git  commit -m "did few edits"
