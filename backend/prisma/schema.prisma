@@ -7,6 +7,33 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum MediaSourceType {
+  UPLOAD
+  GENERATED
+}
+
+enum MediaAssetStatus {
+  UPLOADING
+  READY
+  FAILED
+}
+
+enum PublishingStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  QUEUED
+  UPLOADING
+  PUBLISHED
+  FAILED
+}
+
+enum YoutubePrivacyStatus {
+  PRIVATE
+  UNLISTED
+  PUBLIC
+}
+
 // Single-owner YouTube connection. The fixed "owner" ID prevents adding
 // multiple platform accounts in this initial single-user release.
 model YoutubeConnection {
@@ -26,4 +53,57 @@ model Channel {
   name      String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model MediaAsset {
+  id                String           @id @default(cuid())
+  sourceType        MediaSourceType  @default(UPLOAD)
+  status            MediaAssetStatus @default(UPLOADING)
+  originalFileName  String
+  mimeType          String
+  sizeBytes         BigInt
+  storageKey        String           @unique
+  sourceReference   String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  publishingJobs    PublishingJob[]
+
+  @@index([status, createdAt])
+  @@index([sourceType, createdAt])
+}
+
+model PublishingJob {
+  id              String              @id @default(cuid())
+  mediaAssetId    String
+  status          PublishingStatus    @default(DRAFT)
+  title           String
+  description     String              @db.Text
+  tags            String[]            @default([])
+  privacyStatus   YoutubePrivacyStatus @default(PRIVATE)
+  youtubeVideoId  String?             @unique
+  youtubeUrl      String?
+  errorMessage    String?             @db.Text
+  attemptCount    Int                 @default(0)
+  approvedAt      DateTime?
+  publishedAt     DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  mediaAsset      MediaAsset          @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  receipt         PublishingReceipt?
+
+  @@index([status, createdAt])
+  @@index([mediaAssetId, createdAt])
+}
+
+model PublishingReceipt {
+  id               String         @id @default(cuid())
+  publishingJobId  String         @unique
+  platform         String         @default("youtube")
+  platformVideoId  String
+  platformUrl      String
+  privacyStatus    YoutubePrivacyStatus
+  publishedAt      DateTime
+  responseJson     Json?
+  createdAt        DateTime       @default(now())
+  publishingJob    PublishingJob  @relation(fields: [publishingJobId], references: [id], onDelete: Cascade)
 }
