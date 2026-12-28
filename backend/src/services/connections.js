@@ -1,3 +1,5 @@
+import { redisConnectionOptions } from '../config/redis.js';
+
 const labels = {
   connected: 'Connected',
   configured: 'Configured, unverified',
@@ -32,7 +34,8 @@ async function checkPostgres() {
 
 async function checkRedis(env) {
   const { default: Redis } = await import('ioredis');
-  const redis = new Redis(env.REDIS_URL, {
+  const redis = new Redis({
+    ...redisConnectionOptions(env.REDIS_URL),
     lazyConnect: true, connectTimeout: 4000, commandTimeout: 4000,
     retryStrategy: () => null, maxRetriesPerRequest: 0
   });
@@ -96,9 +99,9 @@ export async function getConnections(env = process.env, checks = {
     liveService(env, 'neon', 'Neon PostgreSQL', ['DATABASE_URL'], checks.postgres,
       'Database query succeeded. Schema and migrations are not verified.',
       'Database probe failed or timed out. Check Prisma setup, credentials and network.'),
-    liveService(env, 'redis', 'Managed Redis', ['REDIS_URL'], checks.redis,
-      'Redis PING succeeded. Worker availability is not verified.',
-      'Redis probe failed or timed out. Check credentials and network.'),
+    liveService(env, 'redis', 'Upstash / Managed Redis', ['REDIS_URL'], checks.redis,
+      'Redis TCP/TLS PING succeeded. BullMQ worker availability is not verified.',
+      'Redis probe failed or timed out. Check REDIS_URL, TLS and network.'),
     liveService(env, 'r2', 'Cloudflare R2', ['R2_ENDPOINT', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'], checks.r2,
       'Private bucket probe succeeded. Upload and download permissions are not verified.',
       'Bucket probe failed or timed out. Check bucket, endpoint and token permissions.')
