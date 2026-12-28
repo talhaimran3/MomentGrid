@@ -1,5 +1,5 @@
 import { redisConnectionOptions } from '../config/redis.js';
-import { heartbeatKey, HEARTBEAT_TTL_SECONDS, renderCheckKey } from '../queues/media.constants.js';
+import { heartbeatKey, HEARTBEAT_TTL_SECONDS, renderCheckKey, analysisCheckKey } from '../queues/media.constants.js';
 
 const labels = {
   connected: 'Connected',
@@ -56,10 +56,16 @@ async function checkRedis(env) {
     await redis.connect();
     if ((await redis.ping()) !== 'PONG') throw new Error('Unexpected Redis response');
     try {
-      const [heartbeat, renderCheck] = await redis.mget(heartbeatKey(), renderCheckKey());
-      let render;
-      try { render = JSON.parse(renderCheck); } catch { /* Invalid or expired result. */ }
-      return { heartbeat: Boolean(heartbeat), render };
+      const [heartbeat, renderCheck, scene, transcription, duplicate] = await redis.mget(
+        heartbeatKey(), renderCheckKey(), analysisCheckKey('scene'),
+        analysisCheckKey('transcription'), analysisCheckKey('duplicate')
+      );
+      function parse(raw) {
+        try { return JSON.parse(raw); } catch { return null; }
+      }
+      return { heartbeat: Boolean(heartbeat), render: parse(renderCheck), analysis: {
+        scene: parse(scene), transcription: parse(transcription), duplicate: parse(duplicate)
+      } };
     } catch {
       return {};
     }
@@ -221,6 +227,21 @@ export async function getConnections(
     }
   }
 
+  function analysisService(id, name, kind, command) {
+    const result = workerCheck?.analysis?.[kind];
+    if (redis.status === 'check-failed') {
+      return service(id, name, 'Media processing', 'check-failed', 'Redis probe failed; diagnostic result unavailable.');
+    }
+    if (redis.status === 'connected' && typeof result?.ok === 'boolean' &&
+        typeof result.checkedAt === 'string' && Number.isFinite(Date.parse(result.checkedAt))) {
+      const checkedAt = new Date(result.checkedAt).toISOString();
+      const status = result.ok ? (recentHeartbeat ? 'connected' : 'configured') : 'check-failed';
+      return service(id, name, 'Media processing', status,
+        `Last synthetic diagnostic ${result.ok ? 'passed' : 'failed'} at ${checkedAt}. ${recentHeartbeat ? 'Recent worker heartbeat received.' : 'No recent worker heartbeat.'} User-media processing is not verified.`);
+    }
+    return service(id, name, 'Media processing', 'configured', `Processor implemented; run npm run ${command} with the worker running.`);
+  }
+
   return {
     checkedAt: new Date().toISOString(),
     services: [
@@ -241,9 +262,9 @@ export async function getConnections(
       service('aws-sdk', 'AWS SDK v3', 'Storage', 'included', 'S3 client used for the R2 bucket probe and signed URL integration.'),
 
       ffmpeg,
-      service('scenedetect', 'PySceneDetect', 'Media processing', 'included', 'Declared in the Python worker requirements. Scene processing is not verified.'),
-      service('whisper', 'Faster-Whisper', 'Media processing', 'included', 'Declared in the Python worker requirements. Transcription is not verified.'),
-      service('opencv', 'OpenCV / perceptual hashing', 'Media processing', 'included', 'OpenCV is declared in Python requirements. Duplicate detection is not verified.'),
+      analysisService('scenedetect', 'PySceneDetect', 'scene', 'queue:scene-test'),
+      analysisService('whisper', 'Faster-Whisper', 'transcription', 'queue:transcription-test'),
+      analysisService('opencv', 'OpenCV / perceptual hashing', 'duplicate', 'queue:duplicate-test'),
 
       configService(env, 'gemini', 'Google Gemini', 'AI providers', ['GEMINI_API_KEY'], 'API key is set. No model request was made.'),
       configService(env, 'openai', 'OpenAI', 'AI providers', ['OPENAI_API_KEY'], 'API key is set. No model request was made.'),

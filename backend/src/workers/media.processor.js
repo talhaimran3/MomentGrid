@@ -1,4 +1,5 @@
-import { DIAGNOSTIC_JOB, FFMPEG_DIAGNOSTIC_JOB } from '../queues/media.constants.js';
+import { DIAGNOSTIC_JOB, FFMPEG_DIAGNOSTIC_JOB, ANALYSIS_JOBS } from '../queues/media.constants.js';
+import { runPythonDiagnostic } from '../integrations/media/python-analysis.js';
 import { runFFmpegDiagnostic } from '../integrations/media/ffmpeg.js';
 
 export async function processMediaJob(job, recordRenderCheck = async () => {}) {
@@ -14,6 +15,20 @@ export async function processMediaJob(job, recordRenderCheck = async () => {}) {
     await job.updateProgress(100);
     await recordRenderCheck({ ok: true, checkedAt: new Date().toISOString() });
     return { ok: true, type: FFMPEG_DIAGNOSTIC_JOB, ...result };
+  }
+  const kind = Object.keys(ANALYSIS_JOBS).find(key => ANALYSIS_JOBS[key] === job.name);
+  if (kind) {
+    await job.updateProgress(10);
+    let result;
+    try {
+      result = await runPythonDiagnostic(kind);
+    } catch {
+      await recordRenderCheck({ ok: false, checkedAt: new Date().toISOString() }, kind);
+      throw new Error('Analysis diagnostic failed. Check Python dependencies, FFmpeg and local model files.');
+    }
+    await job.updateProgress(100);
+    await recordRenderCheck({ ok: true, checkedAt: new Date().toISOString() }, kind);
+    return { ok: true, type: job.name, ...result };
   }
   if (job.name !== DIAGNOSTIC_JOB) {
     job.discard();

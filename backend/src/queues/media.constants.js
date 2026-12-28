@@ -12,3 +12,13 @@ export function heartbeatKey(queueName = MEDIA_QUEUE_NAME) {
 export function renderCheckKey(queueName = MEDIA_QUEUE_NAME) {
   return `momentgrid:worker:ffmpeg:${queueName}`;
 }
+
+export const ANALYSIS_JOBS = Object.freeze({
+  scene: 'scene-diagnostic',
+  transcription: 'transcription-diagnostic',
+  duplicate: 'duplicate-diagnostic'
+});
+
+export function analysisCheckKey(kind, queueName = MEDIA_QUEUE_NAME) {
+  return `momentgrid:worker:analysis:${kind}:${queueName}`;
+}

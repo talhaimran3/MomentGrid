@@ -18,7 +18,11 @@
     "queue:status": "node src/queues/media.cli.js status",
     "test:queue": "node --test tests/media-queue.integration.test.js",
     "queue:render-test": "node src/queues/media.cli.js render-test",
-    "test:ffmpeg": "node --test tests/ffmpeg.test.js"
+    "test:ffmpeg": "node --test tests/ffmpeg.test.js",
+    "queue:scene-test": "node src/queues/media.cli.js scene-test",
+    "queue:transcription-test": "node src/queues/media.cli.js transcription-test",
+    "queue:duplicate-test": "node src/queues/media.cli.js duplicate-test",
+    "test:analysis": "node --test tests/media-analysis.test.js"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

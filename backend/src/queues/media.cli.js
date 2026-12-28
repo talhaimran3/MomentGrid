@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { getMediaQueue, closeMediaQueue } from './media.queue.js';
-import { submitDiagnosticJob, submitRenderDiagnosticJob, getMediaJobStatus } from './media.jobs.js';
+import { submitDiagnosticJob, submitRenderDiagnosticJob, submitAnalysisDiagnosticJob, getMediaJobStatus } from './media.jobs.js';
 
 const [action, id] = process.argv.slice(2);
 try {
@@ -8,6 +8,9 @@ try {
     console.log(JSON.stringify(await submitDiagnosticJob(getMediaQueue()), null, 2));
   } else if (action === 'render-test' && !id) {
     console.log(JSON.stringify(await submitRenderDiagnosticJob(getMediaQueue()), null, 2));
+  } else if (['scene-test', 'transcription-test', 'duplicate-test'].includes(action) && !id) {
+    const kind = action.slice(0, -5);
+    console.log(JSON.stringify(await submitAnalysisDiagnosticJob(getMediaQueue(), kind), null, 2));
   } else if (action === 'status' && id) {
     const status = await getMediaJobStatus(getMediaQueue(), id);
     if (!status) {
@@ -17,7 +20,7 @@ try {
       console.log(JSON.stringify(status, null, 2));
     }
   } else {
-    console.error('Use npm run queue:submit, npm run queue:render-test or npm run queue:status -- JOB_ID.');
+    console.error('Use npm run queue:submit, queue:render-test, queue:scene-test, queue:transcription-test, queue:duplicate-test or queue:status -- JOB_ID.');
     process.exitCode = 1;
   }
 } catch {

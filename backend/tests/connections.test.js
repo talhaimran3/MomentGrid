@@ -101,3 +101,17 @@ test('FFmpeg status requires actual render evidence and distinguishes stopped wo
   });
   assert.equal(services.find(item => item.id === 'ffmpeg').status, 'configured');
 });
+
+test('analysis cards reflect independent diagnostic results, not dependencies', async () => {
+  const check = async () => {};
+  const checkedAt = new Date().toISOString();
+  const { services } = await getConnections({ REDIS_URL: 'test' }, {
+    postgres: check, r2: check, youtube: check,
+    redis: async () => ({ heartbeat: true, analysis: {
+      scene: { ok: true, checkedAt }, duplicate: { ok: false, checkedAt }
+    } })
+  });
+  assert.equal(services.find(item => item.id === 'scenedetect').status, 'connected');
+  assert.equal(services.find(item => item.id === 'whisper').status, 'configured');
+  assert.equal(services.find(item => item.id === 'opencv').status, 'check-failed');
+});

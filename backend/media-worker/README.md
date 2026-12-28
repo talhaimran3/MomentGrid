@@ -1,7 +1,45 @@
-# Python media worker
+# Python media analysis worker
 
-This Python component is intended to run in a separate cloud background worker, invoked by Node.js BullMQ consumers, not exposed as another public web server. The worker downloads approved assets from private cloud storage, uses temporary disk for processing, checks its output, uploads the result, and removes temporary files.
+The Node.js BullMQ worker invokes Python for scene detection, image perceptual hashing and speech transcription. These commands operate on trusted local paths; only synthetic diagnostics are exposed through the queue. No automatic publishing or storage upload is included.
 
-Set up Python 3.11 or 3.12 in a virtual environment and install dependencies from requirements.txt. Install FFmpeg on the host and configure FFMPEG_PATH. Start with cloud CPUs. Optional on-demand cloud GPU acceleration requires compatible CUDA/cuDNN and CTranslate2 dependencies. A personal RTX 3070 is not required.
+## Setup (from backend/)
 
-Planned commands: scene detection, transcription, perceptual duplicate matching, frame analysis and clipping/rendering. Each implementation should accept explicit input/output paths, use structured JSON, return meaningful exit codes, and operate only on authorized media.
+```bash
+python3 -m venv .venv-media
+source .venv-media/bin/activate
+pip install -r media-worker/requirements.txt
+python -c "from faster_whisper.utils import download_model; print(download_model('base'))"
+```
+
+The last command explicitly downloads a free model (about 142 MB); no worker job automatically downloads it. Configure `PYTHON_PATH` to the virtual environment interpreter, `WHISPER_MODEL=base` (or a local model directory), `MEDIA_WORK_DIR` to writable temporary storage. `WHISPER_MODEL` defaults to base; CPU int8 inference requires no paid API. Install FFmpeg with libx264 and the flite filter for synthetic speech diagnostics. User-media transcription uses PyAV and does not require flite.
+
+## Diagnostic commands
+
+Start `npm run worker` manually in one terminal. From backend/ in a second terminal:
+
+- `npm run queue:scene-test`
+- `npm run queue:duplicate-test`
+- `npm run queue:transcription-test`
+- `npm run queue:status -- JOB_ID`
+
+The Connections page reads each test's success/failure result (24-hour expiry) and worker heartbeat. This is not a production media-processing test. Temporary synthetic media is removed after each diagnostic. No video/audio or user content is stored in Redis by these jobs; only synthetic test results.
+
+## Trusted local CLI
+
+```bash
+python media-worker/analysis_cli.py scene /path/to/approved-video.mp4
+python media-worker/analysis_cli.py duplicate /path/to/first.png /path/to/second.png
+python media-worker/analysis_cli.py transcription /path/to/approved-audio.wav
+```
+
+These return JSON to stdout. A future authorized asset workflow must provide validated local paths, upload outputs to private storage, persist status and enforce resource limits. Image similarity is a heuristic and not yet video-level duplicate detection. GPU acceleration is not enabled.
+
+## Tests
+
+With the dependencies and model installed, start a local Redis instance and run from backend/:
+
+```bash
+TEST_MEDIA_ANALYSIS=1 TEST_WHISPER=1 TEST_REDIS_URL=redis://127.0.0.1:6379 npm run test:analysis
+```
+
+The integration test uses only loopback Redis and an isolated queue. Without opt-in flags, heavyweight diagnostics are skipped. Stop the worker when not testing and monitor Redis command usage.
