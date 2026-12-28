@@ -1,17 +1,19 @@
 # Architecture
 
-Node.js orchestrates the application. React accesses only the Express API; credentials and direct platform integrations stay server-side.
+MomentGrid is a cloud-first responsive web application accessible through authenticated desktop and mobile browsers. Node.js orchestrates the application. React accesses the Express API for controls and uses authorized signed object URLs for direct media transfer. Credentials stay server-side. No personal computer or local GPU is required.
 
 ```mermaid
 flowchart TD
-  UI[React + Vite] --> API[Node.js + Express]
-  API --> DB[(PostgreSQL via Prisma)]
+  UI[Desktop or mobile browser: React + Vite] --> API[Cloud Node.js + Express web service]
+  API --> DB[(Neon PostgreSQL via Prisma)]
   API --> PROVIDERS[YouTube, optional vidIQ, AI providers]
-  API --> QUEUES[BullMQ + Redis]
+  API --> QUEUES[BullMQ + managed Redis]
   CRON[Node-cron scheduler] --> QUEUES
-  QUEUES --> WORKERS[Node worker processes]
+  QUEUES --> WORKERS[Separate cloud worker processes]
   WORKERS --> MEDIA[Python media tools and FFmpeg]
-  WORKERS --> STORAGE[Local SSD media storage]
+  WORKERS --> STORAGE[Private Cloudflare R2 object storage]
+  API --> STORAGE
+  UI -->|Authorized signed URLs| STORAGE
   API --> APPROVAL[Human approval]
   APPROVAL --> PUBLISH[Official publishing APIs]
 ```
@@ -25,8 +27,8 @@ flowchart TD
 - queues: queue definitions, enqueue operations, progress tracking, and retry policy.
 - workers: separate BullMQ consumers; CPU/GPU-intensive operations must not run in the web request path.
 - scheduler: node-cron tasks enqueue work; avoid duplicate scheduling across multiple replicas.
-- media-worker: Python scene detection, transcription, duplicate checks, FFmpeg orchestration and optional CUDA.
-- storage: private local media workspace; originals, extracts, projects, exports; never expose unchecked file paths.
+- media-worker: Python scene detection, transcription, duplicate checks, FFmpeg orchestration and optional on-demand cloud CUDA; no dependency on a home GPU.
+- storage: private R2 bucket with server-side signed URLs for durable originals, extracts, projects and exports; worker scratch disk is ephemeral. Add local storage as an optional adapter later. Never expose unchecked keys or storage credentials.
 
 ## Content flows
 

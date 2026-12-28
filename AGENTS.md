@@ -8,3 +8,6 @@
 - Use official authorized platform APIs. Do not bypass access restrictions or automatically download competitor content.
 - Keep AI-produced strategy distinct from verified facts and private analytics. Human approval is required before publishing.
 - Report which integrations are actually implemented and tested; never simulate success.
+
+- Cloud-first by default: Neon PostgreSQL for metadata, private S3-compatible Cloudflare R2 for durable media, managed Redis, cloud-hosted API and separate workers. No dependency on the user's PC or local RTX 3070. Local storage/GPU are optional future providers.
+- Browser clients access media only through authorized, short-lived signed URLs; never expose storage credentials or use public buckets for private projects. Treat worker disk as temporary and keep job status durable.
