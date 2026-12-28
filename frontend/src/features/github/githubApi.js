@@ -1,4 +1,5 @@
 const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+let csrfToken = null;
 
 async function request(path, options = {}) {
   const response = await fetch(baseUrl + '/api/github' + path, {
@@ -16,16 +17,19 @@ async function request(path, options = {}) {
   return result;
 }
 
-function post(path, body = {}) {
+async function post(path, body = {}) {
+  if (!csrfToken) await githubSession();
   return request(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-MG-GitHub-CSRF': csrfToken || '' },
     body: JSON.stringify(body)
   });
 }
 
-export function githubSession() {
-  return request('/auth/session');
+export async function githubSession() {
+  const result = await request('/auth/session');
+  csrfToken = result.csrfToken || null;
+  return result;
 }
 
 export function githubLogin() {

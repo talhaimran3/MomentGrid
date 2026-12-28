@@ -148,8 +148,8 @@ export function createWorkspaceHandler(env = process.env, app = githubApp(env)) 
     res.set('Cache-Control', 'no-store');
     const session = req.github;
     if (!session?.identity || !session.accessToken) return res.status(401).json({ error: 'Separate GitHub sign-in required.' });
-    const origin = new URL(env.FRONTEND_ORIGIN || 'http://localhost:5173').origin;
-    if (req.get('origin') !== origin || !req.is('application/json')) return res.status(403).json({ error: 'Origin or content type is not allowed.' });
+    // The shared auth middleware validates the origin, including the Codespaces exception.
+    if (req.githubPostVerified !== true || !req.is('application/json')) return res.status(403).json({ error: 'Origin or content type is not allowed.' });
     const identityId = positiveId(session.identity.id);
     const data = req.body;
     if (!data || typeof data.action !== 'string' || data.action.length > 50) return res.status(400).json({ error: 'Invalid workspace action.' });

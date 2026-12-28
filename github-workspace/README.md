@@ -105,7 +105,13 @@ its GitHub account. A Google email never determines GitHub identity or access.
 - UI route: `/github-workspace`; backend route: authenticated JSON POST
   `/api/github/workspace`. Authentication endpoints live under
   `/api/github/auth/`. POST routes check the exact frontend Origin and
-  JSON content type. Only one workspace operation can run per GitHub user
+  JSON content type. Codespaces may rewrite the Origin to
+  `http://localhost:5173`. The exception requires the current Codespace's
+  configured public HTTPS origin (derived from GitHub's environment variables),
+  a loopback proxy connection, exact forwarded host/protocol and matching
+  Referer, and a session-bound CSRF token supplied by the authenticated
+  session endpoint. Forwarded headers alone never authorize a request.
+  Outside Codespaces, the original exact-origin check remains in effect. Only one workspace operation can run per GitHub user
   at a time.
 - `backend/storage/github-workspace/users/<github-user-id>/` (ignored by
   Git) contains private per-user repository selections, usage figures,

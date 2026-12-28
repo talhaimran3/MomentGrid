@@ -15,8 +15,11 @@ test('independent GitHub sign-in, account switching, PKCE, refresh, session isol
     GITHUB_APP_CLIENT_ID: 'test-client',
     GITHUB_APP_CLIENT_SECRET: 'test-secret',
     GITHUB_APP_SLUG: 'test-app',
-    GITHUB_APP_REDIRECT_URI: 'https://test.example/api/github/auth/callback',
-    FRONTEND_ORIGIN: 'https://test.example'
+    GITHUB_APP_REDIRECT_URI: 'https://test-space-5173.app.github.dev/api/github/auth/callback',
+    FRONTEND_ORIGIN: 'https://test-space-5173.app.github.dev',
+    CODESPACES: 'true',
+    CODESPACE_NAME: 'test-space',
+    GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'app.github.dev'
   };
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
@@ -73,11 +76,11 @@ test('independent GitHub sign-in, account switching, PKCE, refresh, session isol
   }
   const firstGoogle = outer('talhatlh3@gmail.com');
   const secondGoogle = outer('anistlh@gmail.com');
-  function request(path, cookies = [], body, origin = env.FRONTEND_ORIGIN) {
+  function request(path, cookies = [], body, origin = env.FRONTEND_ORIGIN, extraHeaders = {}) {
     return fetch(base + path, {
       method: body === undefined ? 'GET' : 'POST',
       redirect: 'manual',
-      headers: { Origin: origin, Cookie: cookies.filter(Boolean).join('; '), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      headers: { Origin: origin, Cookie: cookies.filter(Boolean).join('; '), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...extraHeaders },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
     });
   }
@@ -101,8 +104,28 @@ test('independent GitHub sign-in, account switching, PKCE, refresh, session isol
   }
   assert.equal((await session([])).status, 401);
   assert.equal((await overview([firstGoogle], 11)).status, 401);
-  assert.deepEqual(await (await session([firstGoogle])).json(), { configured: true, authenticated: false });
-  assert.deepEqual(await (await session([secondGoogle])).json(), { configured: true, authenticated: false });
+  const firstSession = await (await session([firstGoogle])).json();
+  const secondSession = await (await session([secondGoogle])).json();
+  assert.equal(firstSession.authenticated, false);
+  assert.equal(secondSession.authenticated, false);
+  assert.equal(firstSession.configured, true);
+  assert.equal(firstSession.csrfToken.length, 64);
+  assert.notEqual(firstSession.csrfToken, secondSession.csrfToken);
+  const forwarded = {
+    'x-forwarded-host': 'test-space-5173.app.github.dev',
+    'x-forwarded-proto': 'https',
+    referer: env.FRONTEND_ORIGIN + '/github-workspace'
+  };
+  const proxyHeaders = { ...forwarded, 'x-mg-github-csrf': firstSession.csrfToken };
+  const proxyLogin = (headers, origin = 'http://localhost:5173') => request('/api/github/auth/login', [firstGoogle], {}, origin, headers);
+  assert.equal((await proxyLogin(forwarded)).status, 403);
+  assert.equal((await proxyLogin({ ...proxyHeaders, 'x-mg-github-csrf': secondSession.csrfToken })).status, 403);
+  assert.equal((await proxyLogin({ ...proxyHeaders, 'x-forwarded-host': 'evil.example' })).status, 403);
+  assert.equal((await proxyLogin({ ...proxyHeaders, 'x-forwarded-proto': 'http' })).status, 403);
+  assert.equal((await proxyLogin({ ...proxyHeaders, referer: 'https://evil.example/' })).status, 403);
+  assert.equal((await proxyLogin({ ...proxyHeaders, 'Content-Type': 'text/plain' })).status, 403);
+  assert.equal((await proxyLogin(proxyHeaders, 'https://evil.example')).status, 403);
+  assert.equal((await proxyLogin(proxyHeaders)).status, 200);
   assert.equal((await request('/api/github/auth/login', [firstGoogle], {}, 'https://evil.example')).status, 403);
 
   const mismatch = await startLogin(firstGoogle);
@@ -131,6 +154,9 @@ test('independent GitHub sign-in, account switching, PKCE, refresh, session isol
     assert.ok(!JSON.stringify(data).includes('first-rotated'));
   }
   assert.deepEqual(refreshed, ['first-refresh']);
+  const forwardedOverview = await request('/api/github/workspace', [firstGoogle, firstCookie], { action: 'overview', identityId: 11 }, 'http://localhost:5173', proxyHeaders);
+  assert.equal(forwardedOverview.status, 200);
+  assert.equal((await request('/api/github/workspace', [firstGoogle, firstCookie], { action: 'overview', identityId: 11 }, 'http://localhost:5173', forwarded)).status, 403);
   const overviewData = await (await overview([firstGoogle, firstCookie], 11)).json();
   assert.equal(overviewData.accounts[0].login, 'first-github');
   assert.ok(!JSON.stringify(overviewData).includes('first-rotated'));
@@ -145,7 +171,7 @@ test('independent GitHub sign-in, account switching, PKCE, refresh, session isol
   assert.equal((await (await session([secondGoogle, secondCookie])).json()).identity.login, 'second-github');
   assert.equal((await overview([secondGoogle, secondCookie], 22)).status, 200);
 
-  const logout = await request('/api/github/auth/logout', [firstGoogle, firstCookie], {});
+  const logout = await request('/api/github/auth/logout', [firstGoogle, firstCookie], {}, 'http://localhost:5173', proxyHeaders);
   assert.deepEqual(await logout.json(), { success: true, revoked: true });
   assert.deepEqual(revoked, ['first-rotated']);
   assert.ok(logout.headers.getSetCookie().every(value => !value.startsWith('mg_session=')));

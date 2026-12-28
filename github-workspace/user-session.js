@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { WorkspaceError } from './app-auth.js';
 
 const SESSION_COOKIE = 'mg_github_session';
@@ -34,7 +34,41 @@ function browserSession(req) {
   return req.user && outerCookie ? hash(outerCookie) : null;
 }
 
-export function createGitHubSession(app, now = Date.now) {
+export function createGitHubSession(app, now = Date.now, env = process.env) {
+  // Only enable the exception for this Codespace's configured frontend.
+  const codespaceOrigin = env.CODESPACES === 'true' && env.CODESPACE_NAME &&
+    env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+    ? 'https://' + env.CODESPACE_NAME + '-5173.' + env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+    : null;
+  const csrfSecret = randomBytes(32);
+
+  function csrfToken(req) {
+    const browser = browserSession(req);
+    return browser ? createHmac('sha256', csrfSecret).update(browser).digest('hex') : null;
+  }
+
+  function validCsrf(req) {
+    const expected = csrfToken(req);
+    const received = req.get('x-mg-github-csrf');
+    if (!expected || typeof received !== 'string' || received.length !== expected.length) return false;
+    const bytes = Buffer.from(received);
+    const expectedBytes = Buffer.from(expected);
+    return bytes.length === expectedBytes.length && timingSafeEqual(bytes, expectedBytes);
+  }
+
+  function codespaceRequest(req) {
+    if (!codespaceOrigin || app.frontendOrigin !== codespaceOrigin ||
+        req.get('origin') !== 'http://localhost:5173') return false;
+    const remote = req.socket?.remoteAddress;
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) return false;
+    if (req.get('x-forwarded-host') !== new URL(codespaceOrigin).host ||
+        req.get('x-forwarded-proto') !== 'https') return false;
+    try {
+      return new URL(req.get('referer')).origin === codespaceOrigin && validCsrf(req);
+    } catch {
+      return false;
+    }
+  }
   const pending = new Map();
   const sessions = new Map();
   const secure = app.redirectUri?.startsWith('https:') || false;
@@ -103,9 +137,11 @@ export function createGitHubSession(app, now = Date.now) {
 
   function checkPost(req, res, next) {
     noStore(res);
-    if (req.get('origin') !== app.frontendOrigin || !req.is('application/json')) {
+    const allowedOrigin = Boolean(app.frontendOrigin) && (req.get('origin') === app.frontendOrigin || codespaceRequest(req));
+    if (!allowedOrigin || !req.is('application/json')) {
       return res.status(403).json({ error: 'Origin or content type is not allowed.' });
     }
+    req.githubPostVerified = true;
     next();
   }
 
@@ -184,15 +220,15 @@ export function createGitHubSession(app, now = Date.now) {
   async function session(req, res) {
     noStore(res);
     if (!app.configured || !lookup(req)) {
-      return res.json({ authenticated: false, configured: app.configured });
+      return res.json({ authenticated: false, configured: app.configured, csrfToken: csrfToken(req) });
     }
     try {
       const { identity } = await authenticated(req);
-      return res.json({ authenticated: true, configured: true, identity });
+      return res.json({ authenticated: true, configured: true, identity, csrfToken: csrfToken(req) });
     } catch (error) {
       if (error.status === 401) {
         clearSession(req, res);
-        return res.json({ authenticated: false, configured: true });
+        return res.json({ authenticated: false, configured: true, csrfToken: csrfToken(req) });
       }
       return res.status(502).json({ error: 'GitHub sign-in could not be verified. Try again.' });
     }

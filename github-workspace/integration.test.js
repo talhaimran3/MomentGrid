@@ -228,7 +228,7 @@ test('workspace handler isolates GitHub identities, checks user permissions and 
   const second = { identity: { id: 22, login: 'second' }, accessToken: 'second-token' };
   async function send(body, session = first, origin = 'https://example.invalid') {
     const response = { code: 200, set() {}, status(code) { this.code = code; return this; }, json(value) { this.body = value; } };
-    await handler({ body: { identityId: session?.identity.id, ...body }, github: session, get: () => origin, is: () => true }, response);
+    await handler({ body: { identityId: session?.identity.id, ...body }, github: session, githubPostVerified: origin === 'https://example.invalid', is: () => true }, response);
     return response;
   }
   assert.equal((await send({ action: 'overview' }, null)).code, 401);
