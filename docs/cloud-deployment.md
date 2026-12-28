@@ -7,7 +7,7 @@ Production components (not provisioned by this commit):
 | Frontend | Static React/Vite hosting, Netlify or equivalent |
 | API | Node.js / Express web service, Render or equivalent |
 | Database | Neon PostgreSQL using Prisma |
-| Queue | Managed Redis with BullMQ |
+| Queue | BullMQ + ioredis + Upstash Redis (free plan for testing) |
 | Durable media | Private Cloudflare R2 Standard bucket, S3 API |
 | Media worker | Separate cloud CPU background service with Python and FFmpeg |
 | AI | Configured cloud providers, optional local providers later |
@@ -21,9 +21,10 @@ Production components (not provisioned by this commit):
 ## API
 - Install from backend/ with npm install. Start with npm start.
 - Use PORT supplied by the hosting provider; GET /api/health is only process liveness.
-- Set Neon DATABASE_URL, managed Redis URL, R2 bucket credentials, and applicable provider keys in the hosting dashboard.
+- Set Neon DATABASE_URL, Upstash TCP/TLS REDIS_URL (not REST credentials), R2 bucket credentials, and applicable provider keys in the hosting dashboard.
 - Create database migrations after reviewing the business schema. Run production migrations with the appropriate authorized connection; never commit connection strings.
-- No service has been deployed or connected by this scaffold.
+- The queue producer is lazy; the application does not start a queue worker automatically. Verify the database through the private development Connections page.
+- Do not enable paid upgrades or run continuous workers without first reviewing the free-plan command allowance and actual usage.
 
 ## Separate worker
 - Prepare a background worker image/runtime with Node.js, Python, FFmpeg and media-worker dependencies.
