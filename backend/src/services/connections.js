@@ -1,3 +1,4 @@
+import { aiProviders } from './ai.js';
 import { redisConnectionOptions } from '../config/redis.js';
 import { heartbeatKey, HEARTBEAT_TTL_SECONDS, renderCheckKey, analysisCheckKey } from '../queues/media.constants.js';
 
@@ -266,9 +267,9 @@ export async function getConnections(
       analysisService('whisper', 'Faster-Whisper', 'transcription', 'queue:transcription-test'),
       analysisService('opencv', 'OpenCV / perceptual hashing', 'duplicate', 'queue:duplicate-test'),
 
-      configService(env, 'gemini', 'Google Gemini', 'AI providers', ['GEMINI_API_KEY'], 'API key is set. No model request was made.'),
-      configService(env, 'openai', 'OpenAI', 'AI providers', ['OPENAI_API_KEY'], 'API key is set. No model request was made.'),
-      configService(env, 'ollama', 'Ollama (optional)', 'AI providers', ['OLLAMA_BASE_URL'], 'Endpoint is set. No model request was made.'),
+      ...aiProviders(env).map(provider => service(provider.id, provider.name, 'AI providers',
+        provider.ready ? 'configured' : provider.id === 'openai' ? 'reference' : 'not-configured',
+        provider.detail + ' Manage models under AI Models.', provider.settings)),
 
       { ...research, category: 'Research' },
       service(

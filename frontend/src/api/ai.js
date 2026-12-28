@@ -1,0 +1,18 @@
+const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+
+async function request(path, options = {}) {
+  const response = await fetch(baseUrl + '/api/ai' + path, {
+    credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(65000), ...options
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'AI request failed.');
+  return data;
+}
+
+export const getAIProviders = () => request('/providers');
+export const getAIModels = provider => request('/models?provider=' + encodeURIComponent(provider));
+export const testAIModel = (provider, model, csrfToken) => request('/test', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
+  body: JSON.stringify({ provider, model })
+});

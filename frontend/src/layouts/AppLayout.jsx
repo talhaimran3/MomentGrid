@@ -20,6 +20,7 @@ export const workspaceSections = [
     { path: '/analytics', name: 'Analytics', icon: 'chart' },
   ] },
   { label: 'System', links: [
+    { path: '/ai-models', name: 'AI Models', icon: 'spark' },
     { path: '/connections', name: 'Connections', icon: 'plug' },
     { path: '/github-workspace', name: 'GitHub Workspace', icon: 'code' },
     { path: '/settings', name: 'Settings', icon: 'settings' },

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import AIModelsPage from "./features/settings/AIModelsPage.jsx";
 import ConnectionsPage from "./features/settings/ConnectionsPage.jsx";
 import AppLayout from "./layouts/AppLayout.jsx";
 import Dashboard from "./features/dashboard/Dashboard.jsx";
@@ -134,6 +135,7 @@ export default function App() {
         {pendingSections.map(section => (
           <Route key={section.path} path={section.path} element={<AppLayout email={session.email}><WorkspaceSection section={section} /></AppLayout>} />
         ))}
+        <Route path="/ai-models" element={<AppLayout email={session.email}><AIModelsPage /></AppLayout>} />
         <Route path="/studio" element={<Studio />} />
         <Route
           path="/connections"

@@ -3,6 +3,7 @@ import cors from 'cors';
 import healthRouter from './routes/health.routes.js';
 import authRouter from './routes/auth.routes.js';
 import youtubeRouter from './routes/youtube.routes.js';
+import { createAIRouter } from './routes/ai.routes.js';
 import connectionsRouter from './routes/connections.routes.js';
 import { requireAuth } from './middleware/require-auth.js';
 import { createWorkspaceHandler } from '../../github-workspace/routes.js';
@@ -20,6 +21,7 @@ export function createApp(github = githubApp()) {
   app.use('/api/auth', authRouter);
   app.use('/api/youtube', youtubeRouter);
   app.use('/api', connectionsRouter);
+  app.use('/api/ai', createAIRouter());
   const githubAuth = createGitHubSession(github);
   app.get('/api/github/auth/session', requireAuth, githubAuth.session);
   app.post('/api/github/auth/login', requireAuth, githubAuth.checkPost, githubAuth.login);
