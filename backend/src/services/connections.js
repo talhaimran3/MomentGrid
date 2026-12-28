@@ -236,6 +236,7 @@ export async function getConnections(
       service('netlify', 'Netlify', 'Hosting', 'planned', 'Proposed frontend hosting. Deployment status is not checked.'),
       service('render', 'Render', 'Hosting', 'planned', 'Proposed backend hosting. Deployment status is not checked.'),
 
+      configService(env, 'github-workspace', 'GitHub Workspace', 'Development', ['GITHUB_WORKSPACE_EMAIL', 'GITHUB_WORKSPACE_ACCOUNTS', 'GITHUB_APP_ID', 'GITHUB_APP_SLUG', 'GITHUB_APP_PRIVATE_KEY_BASE64'], 'GitHub App configuration is present. Open GitHub Workspace to verify installations and manage approved repositories.'),
       service('github', 'GitHub', 'Development', 'reference', 'Source code repository. Account and deployment status are not checked.'),
       service('codespaces', 'GitHub Codespaces', 'Development', 'reference', 'Cloud development environment. Usage is not checked.')
     ]

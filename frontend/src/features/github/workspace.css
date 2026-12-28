@@ -1,0 +1,45 @@
+.nav-link { display: block; padding: 11px 13px; border-radius: 8px; font-size: 14px; text-decoration: none; margin-top: 5px; }
+.nav-link:hover { background: #213454; }
+.gh-page { --gh-panel: #fff; --gh-line: #dfe5ee; --gh-muted: #65738a; min-width: 0; }
+.gh-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; background: var(--gh-panel); padding: 15px; border: 1px solid var(--gh-line); border-radius: 10px; margin: 20px 0 14px; }
+.gh-toolbar label, .gh-form label { display: grid; gap: 5px; flex: 1; min-width: 190px; color: var(--gh-muted); font-size: 12px; font-weight: 600; }
+.gh-current { display: grid; gap: 3px; min-width: 170px; overflow-wrap: anywhere; font-size: 13px; }
+.gh-current small, .gh-current span, .gh-muted, .gh-row small { color: var(--gh-muted); }
+.gh-tabs { display: flex; overflow-x: auto; gap: 4px; border-bottom: 1px solid var(--gh-line); margin-bottom: 15px; }
+.gh-page button:not(.refresh-button) { border: 1px solid var(--gh-line); color: inherit; background: var(--gh-panel); padding: 7px 10px; font-size: 12px; border-radius: 7px; }
+.gh-tabs button { flex-shrink: 0; }
+.gh-page button.active { background: #e3ebff; color: #244ba9; border-color: #b8c8ee; }
+.gh-panel { border: 1px solid var(--gh-line); border-radius: 10px; background: var(--gh-panel); padding: 16px; margin-bottom: 12px; min-width: 0; overflow-wrap: anywhere; }
+.gh-panel h2 { font-size: 16px; margin: 0 0 12px; }
+.gh-panel h3 { font-size: 14px; }
+.gh-panel p { font-size: 13px; line-height: 1.5; }
+.gh-panel a { color: #295ad9; font-size: 13px; }
+.gh-page input, .gh-page select { border: 1px solid var(--gh-line); background: var(--gh-panel); color: inherit; padding: 8px; border-radius: 7px; width: 100%; min-width: 0; font-size: 13px; }
+.gh-actions { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin: 9px 0; }
+.gh-actions input, .gh-actions select { width: auto; max-width: 100%; }
+.gh-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
+.gh-metrics > div { display: grid; gap: 6px; border: 1px solid var(--gh-line); border-radius: 8px; padding: 12px; }
+.gh-metrics strong { font-size: 19px; }
+.gh-metrics small { font-size: 11px; color: var(--gh-muted); }
+.gh-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--gh-line); padding: 10px 0; font-size: 13px; }
+.gh-grow { flex: 1; min-width: 170px; }
+.gh-row small { display: block; margin-top: 4px; }
+.gh-avatar { width: 28px; height: 28px; border-radius: 50%; }
+.gh-explorer { display: grid; grid-template-columns: minmax(155px, 1fr) minmax(270px, 3fr) minmax(170px, 1fr); gap: 12px; }
+.gh-files { max-height: 680px; overflow: auto; }
+.gh-files > button { margin: 8px 0; }
+.gh-tree { list-style: none; margin: 0; padding: 0 0 0 10px; font-size: 12px; }
+.gh-tree summary { cursor: pointer; padding: 3px 0; }
+.gh-tree .gh-file { text-align: left; border: 0 !important; background: transparent; display: block; width: 100%; padding: 4px !important; overflow-wrap: anywhere; }
+.gh-tree small { color: #a45c04; }
+.gh-editor-tabs { display: flex; overflow-x: auto; gap: 4px; }
+.gh-editor-tabs button { flex-shrink: 0; }
+.gh-code { width: 100%; min-height: 440px; resize: vertical; border: 1px solid var(--gh-line); background: #111b2c; color: #e5edf9; padding: 12px; border-radius: 8px; font: 12px/1.6 ui-monospace, monospace; tab-size: 2; }
+.gh-path { overflow-wrap: anywhere; color: var(--gh-muted); }
+.gh-change { border-bottom: 1px solid var(--gh-line); padding: 7px 0; font-size: 12px; overflow-wrap: anywhere; }
+.gh-output, .gh-conflict pre { margin: 8px 0; background: #111b2c; color: #e5edf9; border-radius: 8px; padding: 12px; font-size: 12px; overflow: auto; max-height: 390px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gh-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px,1fr)); gap: 12px; margin: 14px 0; }
+.gh-warning { color: #b26a13; }
+@media (max-width: 1150px) { .gh-explorer { grid-template-columns: minmax(155px, 1fr) minmax(270px, 3fr); } .gh-explorer > :last-child { grid-column: 1/-1; } }
+@media (max-width: 720px) { .gh-explorer { grid-template-columns: 1fr; } .gh-files { max-height: 280px; } .gh-toolbar label { min-width: 100%; } .gh-code { min-height: 300px; } }
+@media (prefers-color-scheme: dark) { .gh-page { --gh-panel: #182339; --gh-line: #33415b; --gh-muted: #a9b9d1; background: #10192a; color: #e8edf5; } .gh-panel a { color: #93b4ff; } }

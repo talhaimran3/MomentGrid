@@ -415,3 +415,22 @@ These features must not be added later merely because they are technically possi
 ## Instructions for the next ChatGPT conversation
 
 Treat this document as the project context. Inspect the latest state of the MomentGrid GitHub repository and its instructions before implementing anything. Continue development without rebuilding completed features unnecessarily. Keep the £0 budget constraint, cloud-first architecture, permission-aware sourcing and mandatory human approval in place. Provide actionable steps, report what changed and what was actually tested, and ask me if a significant decision is unclear.
+
+## GitHub Workspace module
+
+The dedicated root `github-workspace/` module integrates with the existing
+authenticated backend and the frontend `/github-workspace` route. It uses
+GitHub App installation authentication with repository-scoped, short-lived
+tokens and independent server-side Git clones. Existing Google authentication,
+database, queues and media processing are unchanged.
+
+GitHub account/organization access and repository selection are explicit.
+Git operations, file editing, diffs, commit history, conflict resolution and
+cross-repository synchronization use real Git working copies. Local state and
+audit events are stored in a protected, Git-ignored directory; for persistent
+deployment the backend must have Git installed and private persistent disk.
+The Usage & Limits page displays live installation API quota and manually
+verified billing figures with estimated allowances; it does not assume actual
+Codespaces/Actions consumption. No additional paid infrastructure is required
+for Codespaces development. See `github-workspace/README.md` for configuration,
+testing, safety constraints and unverified live integration steps.

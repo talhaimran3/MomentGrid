@@ -4,6 +4,8 @@ import healthRouter from './routes/health.routes.js';
 import authRouter from './routes/auth.routes.js';
 import youtubeRouter from './routes/youtube.routes.js';
 import connectionsRouter from './routes/connections.routes.js';
+import { requireAuth } from './middleware/require-auth.js';
+import { createWorkspaceHandler } from '../../github-workspace/routes.js';
 
 export function createApp() {
   const app = express();
@@ -16,6 +18,7 @@ export function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/youtube', youtubeRouter);
   app.use('/api', connectionsRouter);
+  app.post('/api/github/workspace', requireAuth, createWorkspaceHandler());
 
   app.use((req, res) => {
     res.status(404).json({ error: 'Route not found' });
