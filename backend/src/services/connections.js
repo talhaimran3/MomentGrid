@@ -61,8 +61,9 @@ async function checkRedis(env) {
   redis.on("error", () => {});
   try {
     await redis.connect();
-    if ((await redis.ping()) !== "PONG")
+    if ((await redis.ping()) !== "PONG") {
       throw new Error("Unexpected Redis response");
+    }
   } finally {
     redis.disconnect();
   }
@@ -70,8 +71,9 @@ async function checkRedis(env) {
 
 async function checkR2(env) {
   const { S3Client, HeadBucketCommand } = await import("@aws-sdk/client-s3");
-  if (new URL(env.R2_ENDPOINT).protocol !== "https:")
+  if (new URL(env.R2_ENDPOINT).protocol !== "https:") {
     throw new Error("Invalid storage URL");
+  }
   const client = new S3Client({
     region: "auto",
     endpoint: env.R2_ENDPOINT,
@@ -91,18 +93,18 @@ async function checkR2(env) {
 }
 
 async function checkYouTube(env) {
-  const { google } = await import('googleapis');
+  const { google } = await import("googleapis");
   const youtube = google.youtube({
-    version: 'v3',
-    auth: env.YOUTUBE_API_KEY
+    version: "v3",
+    auth: env.YOUTUBE_API_KEY,
   });
 
   // Public metadata only. This one videos.list request costs 1 quota unit.
   await youtube.videos.list({
-    part: ['id'],
-    chart: 'mostPopular',
-    regionCode: 'US',
-    maxResults: 1
+    part: ["id"],
+    chart: "mostPopular",
+    regionCode: "US",
+    maxResults: 1,
   });
 }
 
@@ -123,39 +125,33 @@ async function boundedCheck(check) {
   }
 }
 
-async function liveService(env, id, name, keys, check, success, failure, category = 'Infrastructure') {
+async function liveService(
+  env,
+  id,
+  name,
+  keys,
+  check,
+  success,
+  failure,
+  category = "Infrastructure",
+) {
   if (!configured(env, keys)) {
-<<<<<<< HEAD
-    return service(id, name, category, 'not-configured', 'Required server configuration is missing.', keys);
-  }
-  try {
-    await boundedCheck(() => check(env));
-    return service(id, name, category, 'connected', success, keys);
-  } catch {
-    // Never expose raw provider errors, connection strings or credentials.
-    return service(id, name, category, 'check-failed', failure, keys);
-  }
-}
-
-export async function getConnections(env = process.env, checks = {
-  postgres: checkPostgres, redis: checkRedis, r2: checkR2, youtube: checkYouTube
-}) {
-=======
     return service(
       id,
       name,
-      "Infrastructure",
+      category,
       "not-configured",
       "Required server configuration is missing.",
       keys,
     );
   }
+
   try {
     await boundedCheck(() => check(env));
-    return service(id, name, "Infrastructure", "connected", success, keys);
+    return service(id, name, category, "connected", success, keys);
   } catch {
     // Never expose raw provider errors, connection strings or credentials.
-    return service(id, name, "Infrastructure", "check-failed", failure, keys);
+    return service(id, name, category, "check-failed", failure, keys);
   }
 }
 
@@ -165,9 +161,9 @@ export async function getConnections(
     postgres: checkPostgres,
     redis: checkRedis,
     r2: checkR2,
+    youtube: checkYouTube,
   },
 ) {
->>>>>>> df4965f (did few edits)
   const infrastructure = await Promise.all([
     liveService(
       env,
@@ -198,10 +194,16 @@ export async function getConnections(
     ),
   ]);
 
-  const research = await liveService(env, 'youtube', 'YouTube Data API', ['YOUTUBE_API_KEY'], checks.youtube,
-    'Public YouTube Data API request succeeded. API key is accepted; OAuth account access is not verified.',
-    'YouTube API probe failed or timed out. Check key restrictions, API enablement and quota.',
-    'Research & publishing');
+  const research = await liveService(
+    env,
+    "youtube",
+    "YouTube Data API",
+    ["YOUTUBE_API_KEY"],
+    checks.youtube,
+    "Public YouTube Data API request succeeded. API key is accepted; OAuth account access is not verified.",
+    "YouTube API probe failed or timed out. Check key restrictions, API enablement and quota.",
+    "Research & publishing",
+  );
 
   return {
     checkedAt: new Date().toISOString(),
@@ -214,30 +216,7 @@ export async function getConnections(
         "The MomentGrid status endpoint responded.",
       ),
       ...infrastructure,
-<<<<<<< HEAD
       research,
-      service('vidiq', 'vidIQ', 'Research & publishing', env.VIDIQ_ENABLED === 'true' ? 'configured' : 'not-configured',
-        env.VIDIQ_ENABLED === 'true' ? 'Optional provider enabled; server-side integration not verified.' : 'Optional provider is disabled.', ['VIDIQ_ENABLED']),
-      service('publishing', 'Platform publishing', 'Research & publishing', 'planned', 'Authorized platform accounts and publishing workflow are not implemented.'),
-      configService(env, 'gemini', 'Google Gemini', 'AI providers', ['GEMINI_API_KEY'], 'API key is set. No model request was made.'),
-      configService(env, 'openai', 'OpenAI', 'AI providers', ['OPENAI_API_KEY'], 'API key is set. No model request was made.'),
-      configService(env, 'ollama', 'Ollama (optional)', 'AI providers', ['OLLAMA_BASE_URL'], 'Endpoint is set. No model request was made.'),
-      configService(env, 'oauth', 'Google OAuth', 'Authentication', ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URI'], 'OAuth settings exist. No user or YouTube account authorization is verified.'),
-      configService(env, 'jwt', 'JWT authentication', 'Authentication', ['JWT_SECRET'], 'Signing secret is set. Login and access control are not implemented.'),
-      service('worker', 'Cloud media worker', 'Processing & automation', 'planned', 'Worker heartbeat and queue consumer are not implemented.'),
-      service('ffmpeg', 'FFmpeg / scene detection', 'Processing & automation', 'planned', 'Runtime capabilities must be checked on the cloud worker.'),
-      service('whisper', 'Faster-Whisper', 'Processing & automation', 'planned', 'Transcription worker has not been implemented.'),
-      service('scheduler', 'Node-cron scheduler', 'Processing & automation', 'planned', 'Scheduled work and worker coordination are not implemented.')
-    ]
-=======
-      configService(
-        env,
-        "youtube",
-        "YouTube Data API",
-        "Research & publishing",
-        ["YOUTUBE_API_KEY"],
-        "API key is set. No quota-consuming research request was made.",
-      ),
       service(
         "vidiq",
         "vidIQ",
@@ -324,6 +303,5 @@ export async function getConnections(
         "Scheduled work and worker coordination are not implemented.",
       ),
     ],
->>>>>>> df4965f (did few edits)
   };
 }
