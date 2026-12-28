@@ -7,9 +7,11 @@ flowchart TD
   UI[Desktop or mobile browser: React + Vite] --> API[Cloud Node.js + Express web service]
   API --> DB[(Neon PostgreSQL via Prisma)]
   API --> PROVIDERS[YouTube, optional vidIQ, AI providers]
-  API --> QUEUES[BullMQ + managed Redis]
+  API --> QUEUES[BullMQ queue producer]
+  QUEUES --> REDIS[Persistent TCP/TLS via ioredis]
+  REDIS --> UPSTASH[(Upstash Redis)]
   CRON[Node-cron scheduler] --> QUEUES
-  QUEUES --> WORKERS[Separate cloud worker processes]
+  UPSTASH --> WORKERS[Separate cloud worker processes]
   WORKERS --> MEDIA[Python media tools and FFmpeg]
   WORKERS --> STORAGE[Private Cloudflare R2 object storage]
   API --> STORAGE
@@ -40,4 +42,4 @@ flowchart TD
 
 Use distinct channel configurations for ranking/fails, facts and clipping; allow multiple channels without hardcoding the names. Keep actual YouTube categories separate from custom internal content labels. Never treat public competitor data as private engagement/retention analytics.
 
-This document describes the target architecture, not completed functionality.
+The Redis connection configuration and lazy BullMQ queue producer are implemented. Workers and the complete media-processing workflow remain planned.
