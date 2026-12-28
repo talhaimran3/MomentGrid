@@ -43,3 +43,10 @@
 @media (max-width: 1150px) { .gh-explorer { grid-template-columns: minmax(155px, 1fr) minmax(270px, 3fr); } .gh-explorer > :last-child { grid-column: 1/-1; } }
 @media (max-width: 720px) { .gh-explorer { grid-template-columns: 1fr; } .gh-files { max-height: 280px; } .gh-toolbar label { min-width: 100%; } .gh-code { min-height: 300px; } }
 @media (prefers-color-scheme: dark) { .gh-page { --gh-panel: #182339; --gh-line: #33415b; --gh-muted: #a9b9d1; background: #10192a; color: #e8edf5; } .gh-panel a { color: #93b4ff; } }
+
+.gh-signin { max-width: 540px; margin-top: 24px; padding: 28px; }
+.gh-signin .refresh-button { margin-right: 8px; }
+.gh-user-actions { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+.gh-user { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.gh-user > div { display: grid; gap: 2px; }
+.gh-user small { color: var(--gh-muted); font-size: 11px; }

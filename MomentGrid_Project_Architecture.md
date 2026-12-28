@@ -419,18 +419,26 @@ Treat this document as the project context. Inspect the latest state of the Mome
 ## GitHub Workspace module
 
 The dedicated root `github-workspace/` module integrates with the existing
-authenticated backend and the frontend `/github-workspace` route. It uses
-GitHub App installation authentication with repository-scoped, short-lived
-tokens and independent server-side Git clones. Existing Google authentication,
-database, queues and media processing are unchanged.
+authenticated backend and the frontend `/github-workspace` route. GitHub
+has its own sign-in, logout and server-side session. Any authorized
+MomentGrid Google account can separately authorize a GitHub identity; no
+Google-to-GitHub email mapping exists. A new MomentGrid browser session
+requires independent GitHub sign-in to prevent inherited access on shared
+browsers. Existing Google authentication, database, queues and media
+processing are unchanged.
 
-GitHub account/organization access and repository selection are explicit.
-Git operations, file editing, diffs, commit history, conflict resolution and
-cross-repository synchronization use real Git working copies. Local state and
-audit events are stored in a protected, Git-ignored directory; for persistent
-deployment the backend must have Git installed and private persistent disk.
-The Usage & Limits page displays live installation API quota and manually
-verified billing figures with estimated allowances; it does not assume actual
-Codespaces/Actions consumption. No additional paid infrastructure is required
-for Codespaces development. See `github-workspace/README.md` for configuration,
-testing, safety constraints and unverified live integration steps.
+GitHub App user access tokens are short-lived and securely delivered using
+the authorization-code flow with one-time state and PKCE. GitHub's App
+installation permissions and signed-in user's repository permissions limit
+all actions. Tokens stay server-side in memory; restarting the backend
+requires signing in again. Account/organization installations and repository
+selection are explicit. Git operations, file editing, diffs, commit history,
+conflict resolution and cross-repository synchronization use independent
+server-side working copies isolated by GitHub user ID. State and audit
+events are stored in a protected, Git-ignored directory; persistent deployment
+needs a private persistent disk and Git executable. The Usage & Limits page
+displays live signed-in user API quota and manually verified billing figures
+with estimated allowances; it does not assume actual Codespaces/Actions
+consumption. No additional paid infrastructure is required for Codespaces
+development. See `github-workspace/README.md` for setup, safety constraints
+and unverified live integration steps.

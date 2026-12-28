@@ -6,8 +6,10 @@ import youtubeRouter from './routes/youtube.routes.js';
 import connectionsRouter from './routes/connections.routes.js';
 import { requireAuth } from './middleware/require-auth.js';
 import { createWorkspaceHandler } from '../../github-workspace/routes.js';
+import { githubApp } from '../../github-workspace/app-auth.js';
+import { createGitHubSession } from '../../github-workspace/user-session.js';
 
-export function createApp() {
+export function createApp(github = githubApp()) {
   const app = express();
   app.use(cors({
     origin: process.env.FRONTEND_ORIGIN || 'http://localhost:5173',
@@ -18,7 +20,12 @@ export function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/youtube', youtubeRouter);
   app.use('/api', connectionsRouter);
-  app.post('/api/github/workspace', requireAuth, createWorkspaceHandler());
+  const githubAuth = createGitHubSession(github);
+  app.get('/api/github/auth/session', requireAuth, githubAuth.session);
+  app.post('/api/github/auth/login', requireAuth, githubAuth.checkPost, githubAuth.login);
+  app.get('/api/github/auth/callback', requireAuth, githubAuth.callback);
+  app.post('/api/github/auth/logout', requireAuth, githubAuth.checkPost, githubAuth.logout);
+  app.post('/api/github/workspace', requireAuth, githubAuth.checkPost, githubAuth.requireSession, createWorkspaceHandler(process.env, github));
 
   app.use((req, res) => {
     res.status(404).json({ error: 'Route not found' });

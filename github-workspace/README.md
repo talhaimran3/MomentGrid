@@ -1,56 +1,61 @@
 # MomentGrid GitHub Workspace
 
-A private, single-operator Git workspace using the existing React/Vite frontend
-and authenticated Express backend. The module runs real Git in independent
-server-side working copies; it never runs code from the opened repositories.
+GitHub Workspace is inside MomentGrid, but GitHub has its own sign-in/sign-out.
+Any account already authorized to open MomentGrid can independently authorize
+its GitHub account. A Google email never determines GitHub identity or access.
 
 ## Setup (no new paid services)
 
-1. In [GitHub App settings](https://github.com/settings/apps/new), register a
-   GitHub App. Set its homepage to your MomentGrid URL. Disable webhooks and
-   leave user authorization at installation disabled. A callback URL is not
-   required: this integration uses **installation authentication**, not GitHub
-   user OAuth.
-2. Give it repository **Metadata: read** (GitHub adds this automatically) and
-   **Contents: read and write**. Do not grant Administration, Actions, billing,
-   organization-wide or other permissions. Leave other permissions off.
-3. If you need installation on two different account owners, select
-   "Any account" for app installation visibility. This permits other accounts
-   to install the app but MomentGrid only accepts the explicitly configured
-   account logins. Otherwise keep the App private.
-4. Generate a private key in the app's settings and download it privately.
-   Store the App ID and slug (the part after github.com/apps/) and base64-encode
-   the PEM locally; never paste the key or encoded key into chat or GitHub.
-   In Codespaces, use a private secret or the ignored backend/.env:
+1. Open your existing [GitHub App settings](https://github.com/settings/apps)
+   or [register a GitHub App](https://github.com/settings/apps/new).
+   Set the homepage to your MomentGrid URL.
+2. Configure these repository permissions: **Metadata: read** (automatic)
+   and **Contents: read and write**. Do not grant Administration, Actions,
+   billing, or organization-wide permissions. Leave webhooks disabled unless
+   needed for another feature. Leave "Request user authorization (OAuth)
+   during installation" disabled because MomentGrid separately initiates
+   authorization; leave expiring user authorization tokens enabled.
+3. Add a **Callback URL** matching the browser-facing backend callback. For
+   Codespaces with Vite's existing /api proxy, use your frontend HTTPS
+   origin followed by `/api/github/auth/callback`. For the previously
+   configured Codespace this is:
 
-   ```dotenv
-   GITHUB_WORKSPACE_EMAIL=your-already-authorized-google-email
-   GITHUB_WORKSPACE_ACCOUNTS=talhaimran3,talhatlh3
-   GITHUB_APP_ID=your-app-id
-   GITHUB_APP_SLUG=your-app-slug
-   GITHUB_APP_PRIVATE_KEY_BASE64=your-private-base64-value
-   # Optional local Git commit identity.
-   GITHUB_WORKSPACE_GIT_NAME=Your Name
-   GITHUB_WORKSPACE_GIT_EMAIL=your-verified-or-noreply-email
+   ```text
+   https://super-guide-975rq9j47wgw3xgv5-5173.app.github.dev/api/github/auth/callback
    ```
 
-   Example for Linux, with your own downloaded PEM path:
-   `base64 -w0 /private/path/to/app-private-key.pem`.
-   Treat the output as a secret, never check it into source control. Use
-   exactly one account from the existing Google access allowlist as the
-   GitHub Workspace operator; other MomentGrid users cannot use this API.
-5. Install the app on each approved GitHub account/organization through
-   the app installation page. Select **Only select repositories**, explicitly
-   choosing the repositories you own or are authorized to manage. For
-   organization repos an organization owner may need to approve installation.
-   Do this for both MomentGrid repositories if you want to synchronize them.
-6. In Codespaces, use the existing Vite /api proxy and a same-origin session:
-   set `VITE_API_BASE_URL=` in frontend/.env and restart Vite if necessary.
-   Keep `FRONTEND_ORIGIN` and the Google callback set to the frontend's HTTPS
-   origin. For a separate deployed frontend and API, the existing credentialed
-   CORS and session cookie configuration must work; a same-origin reverse proxy
-   is preferred.
-7. Start the existing backend and frontend (separate terminals):
+   Use the actual currently running Codespace hostname if it has changed.
+   If you register the app for multiple account owners, choose "Any account"
+   as the installation visibility. This does not grant access to their
+   repositories without their authorization and installation selection.
+4. From the GitHub App's settings copy the **Client ID** (not App ID), slug,
+   and generate a Client secret. Put them only in the ignored backend/.env
+   or backend secret settings:
+
+   ```dotenv
+   GITHUB_APP_CLIENT_ID=your-app-client-id
+   GITHUB_APP_CLIENT_SECRET=your-app-client-secret
+   GITHUB_APP_SLUG=your-app-slug
+   # Optional; defaults to FRONTEND_ORIGIN + /api/github/auth/callback.
+   # GITHUB_APP_REDIRECT_URI=https://your-frontend.example/api/github/auth/callback
+   ```
+
+   No `GITHUB_WORKSPACE_EMAIL` or account-login allowlist is required.
+   The App ID, RSA private key and previous global Git commit author settings
+   are no longer used by this module. Do not share the client secret in chat.
+5. Install the app through its installation page on each authorized GitHub
+   account or organization. Choose **Only select repositories** and explicitly
+   select the repositories to manage. An organization owner may need to
+   approve installation. Sign-in alone does not install the App.
+6. In Codespaces set `VITE_API_BASE_URL=` in frontend/.env so API requests
+   go through the Vite proxy on the frontend HTTPS hostname. Keep
+   `FRONTEND_ORIGIN` and your existing Google OAuth callback configured
+   for that same hostname. GitHub's separate callback URL must use the
+   host handling the initial GitHub login request: the state and session
+   cookies are host-only. If you intentionally use a separate API origin,
+   set `GITHUB_APP_REDIRECT_URI` to that origin's callback and ensure your
+   existing credentialed CORS and session-cookie setup works.
+7. Restart the existing backend and frontend (separate terminals):
 
    ```bash
    cd backend && npm ci && npm run dev
@@ -60,63 +65,98 @@ server-side working copies; it never runs code from the opened repositories.
    cd frontend && npm ci && npm run dev
    ```
 
-8. Sign in with the configured operator email, open **GitHub Workspace**,
-   discover repositories, select each one explicitly, then clone and open it.
-   Check Usage & Limits before pushing. No automatic push, deployment, billing
-   changes or infrastructure provisioning is performed.
+8. Sign into MomentGrid, open **GitHub Workspace**, click **Continue with
+   GitHub**, select your GitHub account and authorize the App. The header
+   shows the signed-in GitHub username. Discover/select repositories and
+   clone them as before. Sign out of GitHub to switch GitHub accounts; this
+   leaves the MomentGrid/YouTube session unchanged.
+
+## Authentication and permissions
+
+- All GitHub endpoints still require a valid outer MomentGrid session. The
+  GitHub session uses its own opaque, HttpOnly, SameSite=Lax cookie scoped
+  to /api/github (Secure on HTTPS), and server-side in-memory user credentials.
+  The OAuth callback validates one-time state and PKCE. GitHub credentials
+  are never returned to React.
+- GitHub user access tokens expire and refresh automatically when needed.
+  The local GitHub session lasts up to 12 hours and expires on backend
+  restart. Tokens are retained only in memory, not in Git, browser storage,
+  logs or database. GitHub sign-out immediately deletes the local session
+  and attempts to revoke the current access token at GitHub.
+- The outer MomentGrid session is only a browser access boundary. A new
+  MomentGrid login in the same browser cannot inherit the previous GitHub
+  session; it must sign into GitHub independently. There is no email match
+  or Google-to-GitHub account mapping.
+- Discovery uses `/user/installations` and
+  `/user/installations/{id}/repositories` with the signed-in user's
+  GitHub App user access token. The App installation and the user's
+  repository access are both required. Every Git operation rechecks the
+  selected repository and permissions. A write-capable App cannot give a
+  read-only user write access. Git remote commands also use the user's
+  token, not a more privileged installation token.
+- Git identity and working copies are isolated by immutable GitHub user ID,
+  not Google email. Local commits use that GitHub username and GitHub
+  noreply email format. Audit events record the GitHub user ID.
+- A stale browser tab is prevented from running workspace operations under
+  a newly signed-in GitHub identity.
 
 ## Implementation and safeguards
 
 - UI route: `/github-workspace`; backend route: authenticated JSON POST
-  `/api/github/workspace`. It enforces the existing session, exact operator
-  email, configured frontend Origin, and one operation at a time.
-- GitHub App JWT signing and installation tokens stay server-side.
-  Discovery uses metadata scope; file/branch reads use repository-scoped
-  Contents read, pushes request Contents write. The app installation and
-  repository authorization are rechecked for each operation. Tokens are not
-  saved in a Git config file, state file, URL or browser.
-- `backend/storage/github-workspace/` (ignored by Git) contains private
-  owner-scoped state, audit events and per-installation/repository clones.
-  Optionally set an absolute `GITHUB_WORKSPACE_DIR` on a private persistent
+  `/api/github/workspace`. Authentication endpoints live under
+  `/api/github/auth/`. POST routes check the exact frontend Origin and
+  JSON content type. Only one workspace operation can run per GitHub user
+  at a time.
+- `backend/storage/github-workspace/users/<github-user-id>/` (ignored by
+  Git) contains private per-user repository selections, usage figures,
+  audit events and per-installation/repository clones. Previous
+  Google-owner-scoped directories are preserved without being automatically
+  assigned to any GitHub user. Re-select/re-clone repositories after upgrading;
+  an operator should review and recover any unpushed old work manually.
+- Optionally set an absolute `GITHUB_WORKSPACE_DIR` on a private persistent
   volume. Keep it inaccessible to untrusted local users. On ephemeral hosting
-  the working copy can be lost on restart/redeploy; push reviewed commits or
-  back up the disk as appropriate. Use a single backend process, not multiple
-  replicas sharing the same directory. The backend deployment must include
-  the root github-workspace directory and a Git executable; no new database
-  migration or package dependency is required.
+  working copies can be lost on restart/redeploy; push reviewed commits or
+  back up the disk as appropriate. Use one backend process because
+  authentication sessions are in memory and filesystem writes are serialized
+  in that process. The backend deployment must include the root
+  github-workspace directory and a Git executable. No database migration or
+  additional package dependency is required.
 - File edits are real working-tree edits. Stale saves are rejected; ignored
   files, symlinks, Git metadata, arbitrary filesystem paths, and binary files
   are not editable. Files up to 500 KB and up to 10,000 paths are shown.
-  Git only tracks files, so folders are created when adding a file.
-- Git commands use an argument array, a controlled environment, no shell,
+  Git tracks files, so folders are created when adding a file.
+- Git commands use argument arrays, a controlled environment, no shell,
   disabled hooks, no automatic submodule recursion, no arbitrary commands,
-  and two-minute timeouts. The UI requires confirmation for pull, push,
-  branch rename/delete, merge/rebase, abort, file rename/delete and sync.
-- Pull is fast-forward only. Push is never forced. Merge and rebase require
-  a clean working tree; conflicts remain available for review and staging.
-  GitHub rules and branch protection still apply. Pushes affecting workflow
-  files may be rejected with the minimal App permissions; do not broaden
+  and two-minute timeouts. Pull, push, branch rename/delete, merge/rebase,
+  abort, file rename/delete and sync require confirmation.
+- Pull is fast-forward only; pushes are never forced. Merge and rebase
+  require a clean working tree; conflicts remain for review and staging.
+  GitHub rules and branch protection apply. Pushes affecting workflow
+  files may be rejected with the minimal App permissions. Do not broaden
   them unless required and explicitly approved.
 - Cross-repository synchronization fetches a selected source branch into
   the target's isolated working copy. It reports the merge base, ahead/behind
   counts and changed files; merge or rebase is local until an explicit push.
+  Both repositories must be authorized for the same signed-in GitHub user.
   Unrelated histories are not automatically merged. Rebase rewrites local
   commits and may prevent a normal push to a branch with published history.
 - A normal push can trigger existing GitHub Actions and consume account
   allowance. The workspace cannot enforce account-level billing caps.
-- Disconnect disables an installation locally, preserving files; uninstall
-  it in GitHub to revoke the App's access. Removing repository selection
-  does not delete the clone or remote. If a repository's remote URL changes,
-  an operator must review the existing working copy before reopening it.
+- Disconnect disables an installation locally for the signed-in GitHub
+  user and preserves files; uninstall it in GitHub to revoke App access.
+  Removing repository selection does not delete the clone or remote.
+  If a remote URL changes, operator review is required before reopening
+  the existing clone.
 
 ## Usage information
 
-The GitHub App installation API limits are fetched live. The account's actual
-Codespaces, Actions, Copilot and billing data are not available through this
-minimal-permission installation. Enter verified usage, plan, machine cores
-and reset date from the linked billing dashboard. Remaining allowances and
-machine hours are **estimates**, not a spending limit. Unknown values are
-displayed as unavailable, not zero. Reference:
+The signed-in GitHub user's REST API rate limits are fetched live. They are
+not an independent installation quota. The account's actual Codespaces,
+Actions, Copilot and billing data are not available through the minimal
+App permissions. Enter verified usage, plan, machine cores and reset date
+from the linked billing dashboard. Remaining allowances and machine hours
+are **estimates**, not spending limits. Unknown values are unavailable,
+not zero. Reference:
 [GitHub included product usage](https://docs.github.com/en/billing/reference/product-usage-included).
 
 ## Verification
@@ -127,15 +167,16 @@ npm --prefix backend test
 npm --prefix frontend run build
 ```
 
-Tests use temporary real Git repositories, mocked GitHub API responses, and
-an in-process authentication handler. No real credentials are necessary.
-Live App installation, GitHub remote access, Codespaces billing data and
-browser-based end-to-end testing require a correctly configured running
-MomentGrid instance. The initial editor is a text editor (no syntax highlighting
-or binary editing), not a full IDE; stash, arbitrary terminals, remote branch
-deletion and force pushes are intentionally not available.
+Tests use temporary real Git repositories, mocked GitHub API responses and
+real local Express HTTP requests to test OAuth state, PKCE, account switching,
+refresh, logout, authorization and state isolation. No real credentials are
+necessary. Live GitHub App authorization, remote access, Codespaces billing
+data and browser-based end-to-end testing require a configured running
+MomentGrid instance. The editor is a text editor, not a full IDE; stash,
+arbitrary terminals, remote branch deletion and force pushes are not available.
 
 Official documentation:
 - [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
-- [Generate an installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
-- [GitHub App installation authentication](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
+- [Generate a GitHub App user access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
+- [Refresh user access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens)
+- [User-accessible app installations](https://docs.github.com/en/rest/apps/installations#list-app-installations-accessible-to-the-user-access-token)

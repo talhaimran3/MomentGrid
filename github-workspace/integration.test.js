@@ -1,44 +1,75 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { generateKeyPairSync, verify } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { githubApp, appJwt, WorkspaceError } from './app-auth.js';
+import { githubApp, WorkspaceError } from './app-auth.js';
 import { GitWorkspace, validatePath, branchName } from './git-workspace.js';
 import { WorkspaceState } from './state.js';
 import { manualUsage, usageSummary } from './usage.js';
 import { createWorkspaceHandler } from './routes.js';
 
-const { privateKey, publicKey } = generateKeyPairSync('rsa', {
-  modulusLength: 2048,
-  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-  publicKeyEncoding: { type: 'spki', format: 'pem' }
-});
+const authEnv = {
+  GITHUB_APP_CLIENT_ID: 'test-client', GITHUB_APP_CLIENT_SECRET: 'test-secret',
+  GITHUB_APP_SLUG: 'test-app', FRONTEND_ORIGIN: 'https://example.invalid/'
+};
 
-test('app JWT uses a short-lived RS256 signature', () => {
-  const parts = appJwt(42, privateKey, 1000).split('.');
-  assert.deepEqual(JSON.parse(Buffer.from(parts[1], 'base64url')), { iat: 940, exp: 1540, iss: '42' });
-  assert.ok(verify('RSA-SHA256', Buffer.from(parts.slice(0, 2).join('.')), publicKey, Buffer.from(parts[2], 'base64url')));
-});
-
-test('GitHub App requests a repository-scoped token and paginates installations', async () => {
-  const env = { GITHUB_APP_ID: '42', GITHUB_APP_SLUG: 'test-app', GITHUB_APP_PRIVATE_KEY_BASE64: Buffer.from(privateKey).toString('base64') };
+test('GitHub OAuth authorization uses PKCE, account picker and expiring user credentials', async () => {
   const calls = [];
-  const app = githubApp(env, async (url, options) => {
+  const app = githubApp(authEnv, async (url, options) => {
     calls.push({ url, options });
-    const data = url.includes('/access_tokens') ? { token: 'test-only' }
-      : url.endsWith('page=1') ? Array.from({ length: 100 }, (_, i) => ({ id: i + 1, account: { login: 'owner' }, permissions: { contents: 'write' } }))
-      : [{ id: 101, account: { login: 'owner2' } }];
-    return { ok: true, json: async () => data };
+    return { ok: true, json: async () => ({ access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 28800 }) };
   });
-  assert.equal((await app.installations()).length, 101);
-  assert.equal(await app.token(7, 8, true), 'test-only');
-  assert.deepEqual(JSON.parse(calls.at(-1).options.body), { permissions: { metadata: 'read', contents: 'write' }, repository_ids: [8] });
-  assert.equal(calls.at(-1).options.redirect, 'error');
-  const revoked = githubApp(env, async () => ({ ok: false, status: 404 }));
-  await assert.rejects(revoked.token(7, 8), error => error.status === 404);
+  const authorize = new URL(app.authorizeUrl('state-test', 'verifier-test'));
+  assert.equal(authorize.origin, 'https://github.com');
+  assert.equal(authorize.searchParams.get('client_id'), 'test-client');
+  assert.equal(authorize.searchParams.get('state'), 'state-test');
+  assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(authorize.searchParams.get('code_challenge'), createHash('sha256').update('verifier-test').digest('base64url'));
+  assert.equal(authorize.searchParams.get('prompt'), 'select_account');
+  assert.equal(authorize.searchParams.get('scope'), 'offline_access');
+  assert.equal(authorize.searchParams.get('redirect_uri'), 'https://example.invalid/api/github/auth/callback');
+  assert.equal(authorize.searchParams.has('client_secret'), false);
+  const token = await app.exchangeCode('auth-code', 'verifier-test');
+  assert.equal(token.accessToken, 'test-access');
+  const body = new URLSearchParams(calls[0].options.body);
+  assert.equal(body.get('code_verifier'), 'verifier-test');
+  assert.equal(body.get('client_secret'), 'test-secret');
+  assert.equal(calls[0].options.redirect, 'error');
+  await app.refresh('test-refresh');
+  const refresh = new URLSearchParams(calls[1].options.body);
+  assert.equal(refresh.get('grant_type'), 'refresh_token');
+  assert.equal(refresh.get('refresh_token'), 'test-refresh');
+  const nonExpiring = githubApp(authEnv, async () => ({ ok: true, json: async () => ({ access_token: 'test-only' }) }));
+  await assert.rejects(nonExpiring.exchangeCode('auth-code', 'verifier-test'), error => error.status === 401);
+});
+
+test('GitHub discovery uses user access token, user installations and repo permissions', async () => {
+  const calls = [];
+  const app = githubApp(authEnv, async (url, options) => {
+    calls.push({ url, options });
+    if (url.includes('/repositories?')) return { ok: true, json: async () => ({
+      repositories: [{ id: 9, full_name: 'owner/private', permissions: { pull: true, push: false } }]
+    }) };
+    if (url.includes('/user/installations?')) return { ok: true, json: async () => ({
+      installations: url.endsWith('page=1') ? Array.from({ length: 100 }, (_, i) => ({ id: i + 1, account: { login: 'owner' }, permissions: { contents: 'write' } })) : [{ id: 101, account: { login: 'other' } }]
+    }) };
+    if (options.method === 'DELETE') return { ok: true, status: 204 };
+    return { ok: true, json: async () => ({ id: 7, login: 'owner', email: 'private@example.invalid' }) };
+  });
+  assert.deepEqual(await app.user('test-token'), { id: 7, login: 'owner', avatar: null });
+  assert.equal((await app.installations('test-token')).length, 101);
+  const repos = await app.repos(1, 'test-token');
+  assert.equal(repos[0].canRead, true);
+  assert.equal(repos[0].canWrite, false);
+  assert.ok(calls.slice(0, 4).every(call => call.options.headers.Authorization === 'Bearer test-token'));
+  assert.ok(calls.every(call => !call.url.includes('/access_tokens')));
+  assert.equal(await app.revoke('test-token'), true);
+  assert.equal(calls.at(-1).options.method, 'DELETE');
+  const revoked = githubApp(authEnv, async () => ({ ok: false, status: 401 }));
+  await assert.rejects(revoked.user('test-token'), error => error.status === 401);
 });
 
 function rawGit(cwd, ...args) {
@@ -177,40 +208,51 @@ test('manual usage estimates preserve unknown values', () => {
   assert.throws(() => manualUsage({ coreHours: -1 }));
 });
 
-test('workspace handler checks owner, origin, approved installation, selection, confirmations and revocation', async t => {
+test('workspace handler isolates GitHub identities, checks user permissions and reauthorizes each selected repository', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'mg-state-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const store = new WorkspaceState(dir);
-  const env = { GITHUB_WORKSPACE_EMAIL: 'owner@example.invalid', GITHUB_WORKSPACE_ACCOUNTS: 'owner', FRONTEND_ORIGIN: 'https://example.invalid/' };
+  const env = { GITHUB_WORKSPACE_DIR: dir, FRONTEND_ORIGIN: 'https://example.invalid/' };
   let revoked = false;
   const app = {
     configured: true, installUrl: 'https://github.com/apps/test',
-    installations: async () => [{ id: 1, login: 'owner', contents: 'read' }, { id: 2, login: 'other', contents: 'write' }],
-    repos: async () => [{ id: 9, installationId: 1, fullName: 'owner/repo' }],
-    token: async () => { if (revoked) throw new WorkspaceError('Revoked.', 404); return 'not-for-browser'; },
-    repository: async () => ({ id: 9, full_name: 'owner/repo', default_branch: 'main' })
+    installations: async token => token === 'first-token' ? [{ id: 1, login: 'owner', contents: 'write' }] : [{ id: 2, login: 'other', contents: 'write' }],
+    repos: async (installationId, token) => {
+      if (revoked) return [];
+      return installationId === 1 && token === 'first-token'
+        ? [{ id: 9, installationId: 1, fullName: 'owner/repo', canRead: true, canWrite: false }]
+        : [{ id: 10, installationId: 2, fullName: 'other/repo', canRead: true, canWrite: true }];
+    }
   };
-  const handler = createWorkspaceHandler(env, app, store);
-  async function send(body, email = env.GITHUB_WORKSPACE_EMAIL, origin = 'https://example.invalid') {
+  const handler = createWorkspaceHandler(env, app);
+  const first = { identity: { id: 11, login: 'first' }, accessToken: 'first-token' };
+  const second = { identity: { id: 22, login: 'second' }, accessToken: 'second-token' };
+  async function send(body, session = first, origin = 'https://example.invalid') {
     const response = { code: 200, set() {}, status(code) { this.code = code; return this; }, json(value) { this.body = value; } };
-    await handler({ body, user: { email }, get: () => origin, is: () => true }, response);
+    await handler({ body: { identityId: session?.identity.id, ...body }, github: session, get: () => origin, is: () => true }, response);
     return response;
   }
-  assert.equal((await send({ action: 'overview' }, 'other@example.invalid')).code, 403);
-  assert.equal((await send({ action: 'overview' }, undefined, 'https://evil.invalid')).code, 403);
+  assert.equal((await send({ action: 'overview' }, null)).code, 401);
+  assert.equal((await send({ action: 'overview' }, first, 'https://evil.invalid')).code, 403);
+  assert.equal((await send({ action: 'overview', identityId: 11 }, second)).body.code, 'GITHUB_IDENTITY_CHANGED');
   assert.equal((await send({ action: 'overview' })).body.accounts.length, 1);
   assert.equal((await send({ action: 'discover', installationId: 2 })).code, 403);
   assert.equal((await send({ action: 'workspace', repoId: 9 })).code, 403);
   assert.equal((await send({ action: 'select', installationId: 1, repoId: 10 })).code, 403);
   assert.equal((await send({ action: 'select', installationId: 1, repoId: 9 })).code, 200);
+  assert.equal((await send({ action: 'overview' }, second)).body.selected.length, 0);
+  assert.equal((await send({ action: 'workspace', repoId: 9 }, second)).code, 403);
+  // The App has write permission, but this GitHub user only has read access.
   assert.equal((await send({ action: 'workspace', repoId: 9 })).body.readOnly, true);
   assert.equal((await send({ action: 'save', repoId: 9 })).code, 403);
+  assert.equal((await send({ action: 'push', repoId: 9, confirmed: true })).code, 403);
   assert.equal((await send({ action: 'remove', repoId: 9 })).code, 400);
   assert.equal((await send({ action: 'disconnect', installationId: 1, confirmed: true })).code, 200);
   assert.equal((await send({ action: 'workspace', repoId: 9 })).code, 403);
   assert.equal((await send({ action: 'reconnect', installationId: 1, confirmed: true })).code, 200);
   revoked = true;
-  assert.equal((await send({ action: 'workspace', repoId: 9 })).code, 404);
+  assert.equal((await send({ action: 'workspace', repoId: 9 })).code, 403);
+  assert.equal((await send({ action: 'overview' })).body.selected.length, 0);
   assert.equal((await send({ action: 'remove', repoId: 9, confirmed: true })).code, 200);
-  assert.deepEqual((await store.load()).repos, {});
+  assert.deepEqual((await new WorkspaceState(join(dir, 'users', '11')).load()).repos, {});
+  assert.deepEqual((await new WorkspaceState(join(dir, 'users', '22')).load()).repos, {});
 });

@@ -1,4 +1,4 @@
-import { createPrivateKey, sign } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 export class WorkspaceError extends Error {
   constructor(message, status = 400) {
@@ -15,39 +15,45 @@ export function positiveId(value) {
   return number;
 }
 
-export function appJwt(appId, privateKey, now = Math.floor(Date.now() / 1000)) {
-  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-  const payload = Buffer.from(JSON.stringify({ iat: now - 60, exp: now + 540, iss: String(appId) })).toString('base64url');
-  const message = header + '.' + payload;
-  return message + '.' + sign('RSA-SHA256', Buffer.from(message), createPrivateKey(privateKey)).toString('base64url');
-}
-
 export function githubApp(env = process.env, fetchRequest = fetch) {
-  const appId = env.GITHUB_APP_ID;
-  const encodedKey = env.GITHUB_APP_PRIVATE_KEY_BASE64;
+  const clientId = env.GITHUB_APP_CLIENT_ID;
+  const clientSecret = env.GITHUB_APP_CLIENT_SECRET;
   const slug = env.GITHUB_APP_SLUG || '';
-  const configured = Boolean(appId && encodedKey && /^[a-zA-Z0-9-]+$/.test(slug));
+  let frontendOrigin;
+  let redirectUri;
+  try {
+    frontendOrigin = new URL(env.FRONTEND_ORIGIN || 'http://localhost:5173').origin;
+    const callback = new URL(env.GITHUB_APP_REDIRECT_URI || '/api/github/auth/callback', frontendOrigin);
+    const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(callback.hostname);
+    if ((callback.protocol === 'https:' || (localhost && callback.protocol === 'http:')) &&
+        callback.pathname === '/api/github/auth/callback' && !callback.search && !callback.hash &&
+        !callback.username && !callback.password) redirectUri = callback.href;
+  } catch {
+    // Invalid configuration is reported without exposing secrets.
+  }
+  const configured = Boolean(clientId && clientSecret && frontendOrigin && redirectUri && /^[a-zA-Z0-9-]+$/.test(slug));
 
-  async function request(path, token, method = 'GET', body) {
+  async function jsonRequest(url, options) {
     let response;
     try {
-      response = await fetchRequest('https://api.github.com' + path, {
-        method,
-        headers: {
-          Authorization: 'Bearer ' + token,
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-          'Content-Type': 'application/json'
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        redirect: 'error', signal: AbortSignal.timeout(15000)
-      });
+      response = await fetchRequest(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(15000) });
     } catch {
-      throw new WorkspaceError('GitHub API is unreachable.', 502);
+      throw new WorkspaceError('GitHub is unreachable. Try again shortly.', 502);
     }
+    return response;
+  }
+
+  async function request(path, token) {
+    const response = await jsonRequest('https://api.github.com' + path, {
+      headers: {
+        Authorization: 'Bearer ' + token,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28'
+      }
+    });
     if (!response.ok) {
-      const message = response.status === 401 ? 'GitHub authentication failed. Check the app key or installation.'
-        : response.status === 403 ? 'GitHub denied access or rate limit was reached.'
+      const message = response.status === 401 ? 'GitHub authorization expired. Sign in again.'
+        : response.status === 403 ? 'GitHub denied access or the API rate limit was reached.'
         : response.status === 404 ? 'GitHub resource is unavailable or access was revoked.'
         : 'GitHub API returned HTTP ' + response.status + '.';
       throw new WorkspaceError(message, response.status < 500 ? response.status : 502);
@@ -55,13 +61,41 @@ export function githubApp(env = process.env, fetchRequest = fetch) {
     return response.json();
   }
 
-  function jwt() {
-    if (!configured) throw new WorkspaceError('Configure the GitHub App in the backend environment.', 503);
-    try {
-      return appJwt(positiveId(appId), Buffer.from(encodedKey, 'base64'));
-    } catch {
-      throw new WorkspaceError('GitHub App signing configuration is invalid.', 503);
+  function requireConfig() {
+    if (!configured) throw new WorkspaceError('Configure the GitHub App client ID, secret, slug and callback URL.', 503);
+  }
+
+  async function exchange(parameters) {
+    requireConfig();
+    const response = await jsonRequest('https://github.com/login/oauth/access_token', {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, ...parameters }).toString()
+    });
+    if (response.status >= 500) throw new WorkspaceError('GitHub authorization is temporarily unavailable.', 502);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.error || typeof result.access_token !== 'string' || !result.access_token ||
+        typeof result.refresh_token !== 'string' || !result.refresh_token ||
+        !Number.isFinite(Number(result.expires_in)) || Number(result.expires_in) <= 0) {
+      throw new WorkspaceError('GitHub did not issue valid expiring user credentials. Sign in again and verify the app settings.', 401);
     }
+    return {
+      accessToken: result.access_token,
+      refreshToken: result.refresh_token,
+      expiresAt: Date.now() + Number(result.expires_in) * 1000
+    };
+  }
+
+  function authorizeUrl(state, verifier) {
+    requireConfig();
+    const url = new URL('https://github.com/login/oauth/authorize');
+    url.search = new URLSearchParams({
+      client_id: clientId, redirect_uri: redirectUri, state,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256', scope: 'offline_access',
+      prompt: 'select_account', allow_signup: 'false'
+    }).toString();
+    return url.href;
   }
 
   async function pages(path, token, property) {
@@ -76,38 +110,50 @@ export function githubApp(env = process.env, fetchRequest = fetch) {
     throw new WorkspaceError('GitHub listing exceeded the workspace limit.', 502);
   }
 
-  async function installations() {
-    const data = await pages('/app/installations', jwt());
-    return data.map(item => ({
-      id: item.id, login: item.account?.login, type: item.account?.type,
-      avatar: item.account?.avatar_url, suspended: Boolean(item.suspended_at),
-      selection: item.repository_selection, contents: item.permissions?.contents || 'none'
-    }));
-  }
-
-  async function token(installationId, repoId, write = false) {
-    const body = { permissions: { metadata: 'read' } };
-    if (repoId !== undefined) {
-      body.repository_ids = [positiveId(repoId)];
-      body.permissions.contents = write ? 'write' : 'read';
-    }
-    const result = await request('/app/installations/' + positiveId(installationId) + '/access_tokens', jwt(), 'POST', body);
-    if (!result.token) throw new WorkspaceError('GitHub did not issue an installation token.', 502);
-    return result.token;
-  }
-
   return {
-    configured, installUrl: configured ? 'https://github.com/apps/' + slug + '/installations/new' : null,
-    installations, token,
-    repos: async id => {
-      const list = await pages('/installation/repositories', await token(id), 'repositories');
+    configured, frontendOrigin, redirectUri,
+    installUrl: configured ? 'https://github.com/apps/' + slug + '/installations/new' : null,
+    authorizeUrl,
+    exchangeCode: (code, verifier) => exchange({ code, code_verifier: verifier, redirect_uri: redirectUri }),
+    refresh: refreshToken => exchange({ grant_type: 'refresh_token', refresh_token: refreshToken }),
+    revoke: async token => {
+      requireConfig();
+      const response = await jsonRequest('https://api.github.com/applications/' + encodeURIComponent(clientId) + '/token', {
+        method: 'DELETE',
+        headers: {
+          Authorization: 'Basic ' + Buffer.from(clientId + ':' + clientSecret).toString('base64'),
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'X-GitHub-Api-Version': '2022-11-28'
+        },
+        body: JSON.stringify({ access_token: token })
+      });
+      return response.status === 204;
+    },
+    user: async token => {
+      const user = await request('/user', token);
+      if (typeof user.login !== 'string' || !user.login) throw new WorkspaceError('GitHub identity unavailable.', 401);
+      return { id: positiveId(user.id), login: user.login, avatar: user.avatar_url || null };
+    },
+    // Both listings use the signed-in user's token, never an installation-wide token.
+    installations: async token => {
+      const list = await pages('/user/installations', token, 'installations');
+      return list.map(item => ({
+        id: item.id, login: item.account?.login, type: item.account?.type,
+        avatar: item.account?.avatar_url, suspended: Boolean(item.suspended_at),
+        selection: item.repository_selection, contents: item.permissions?.contents || 'none'
+      }));
+    },
+    repos: async (id, token) => {
+      const list = await pages('/user/installations/' + positiveId(id) + '/repositories', token, 'repositories');
       return list.map(repo => ({
         id: repo.id, fullName: repo.full_name, private: repo.private,
         defaultBranch: repo.default_branch, updatedAt: repo.updated_at,
-        archived: repo.archived, installationId: id, url: repo.html_url
+        archived: repo.archived, installationId: id, url: repo.html_url,
+        canRead: repo.permissions?.pull === true || repo.permissions?.push === true || repo.permissions?.admin === true,
+        canWrite: repo.permissions?.push === true
       }));
     },
-    repository: (id, access) => request('/repositories/' + positiveId(id), access),
     branches: (fullName, access) => pages('/repos/' + fullName + '/branches', access),
     rateLimit: access => request('/rate_limit', access)
   };

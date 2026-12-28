@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { githubApp, WorkspaceError, positiveId } from './app-auth.js';
 import { GitWorkspace, githubUrl } from './git-workspace.js';
@@ -9,63 +8,62 @@ import { plans, manualUsage, usageSummary } from './usage.js';
 const defaultRoot = fileURLToPath(new URL('../backend/storage/github-workspace/', import.meta.url));
 const confirmations = new Set(['deleteFile', 'renameFile', 'pull', 'push', 'deleteBranch', 'renameBranch', 'merge', 'rebase', 'continue', 'abort', 'syncMerge', 'syncRebase', 'remove', 'disconnect']);
 
-export function createWorkspaceHandler(env = process.env, app = githubApp(env), store) {
-  const ownerKey = createHash('sha256').update(env.GITHUB_WORKSPACE_EMAIL?.trim().toLowerCase() || '').digest('hex');
-  store ||= new WorkspaceState(join(env.GITHUB_WORKSPACE_DIR || defaultRoot, ownerKey));
-  let busy = false;
+export function createWorkspaceHandler(env = process.env, app = githubApp(env)) {
+  const busy = new Set();
 
-  function allowedAccount(item) {
-    const owners = (env.GITHUB_WORKSPACE_ACCOUNTS || '').split(',').map(name => name.trim().toLowerCase()).filter(Boolean);
-    return owners.includes(item.login?.toLowerCase());
-  }
-
-  async function account(id, state, allowDisabled = false) {
-    const item = (await app.installations()).find(item => item.id === positiveId(id) && allowedAccount(item));
+  async function account(id, state, token, allowDisabled = false) {
+    const item = (await app.installations(token)).find(item => item.id === positiveId(id));
     if (!item || item.suspended || (!allowDisabled && state.disabled.includes(item.id))) {
       throw new WorkspaceError('Installation is unavailable, suspended or disconnected.', 403);
     }
     return item;
   }
 
-  async function selected(id, state, write = false) {
+  async function selected(id, state, store, session) {
     const key = String(positiveId(id));
     const entry = state.repos[key];
     if (!entry) throw new WorkspaceError('Select this repository explicitly before opening it.', 403);
-    const installation = await account(entry.installationId, state);
-    if (write && installation.contents !== 'write') throw new WorkspaceError('Installation does not have Contents write access.', 403);
-    const token = await app.token(installation.id, Number(key), write);
-    const repo = await app.repository(Number(key), token);
-    if (repo.id !== Number(key)) throw new WorkspaceError('Repository identity does not match.', 403);
-    githubUrl(repo.full_name);
-    if (write && repo.archived) throw new WorkspaceError('Archived repositories are read only.', 403);
+    const token = session.accessToken;
+    const installation = await account(entry.installationId, state, token);
+    const repo = (await app.repos(installation.id, token)).find(item => item.id === Number(key));
+    if (!repo || !repo.canRead || !['read', 'write'].includes(installation.contents)) {
+      throw new WorkspaceError('GitHub has not granted Contents access to this repository.', 403);
+    }
+    githubUrl(repo.fullName);
     return {
-      token, fullName: repo.full_name, defaultBranch: repo.default_branch,
-      readOnly: repo.archived || installation.contents !== 'write',
+      token, fullName: repo.fullName, defaultBranch: repo.defaultBranch,
+      readOnly: repo.archived || installation.contents !== 'write' || !repo.canWrite,
       git: new GitWorkspace(store.repoPath(installation.id, repo.id), {
-        authorName: env.GITHUB_WORKSPACE_GIT_NAME || 'MomentGrid Workspace',
-        authorEmail: env.GITHUB_WORKSPACE_GIT_EMAIL || 'momentgrid-workspace@users.noreply.github.com'
+        authorName: session.identity.login,
+        authorEmail: session.identity.id + '+' + session.identity.login + '@users.noreply.github.com'
       })
     };
   }
 
-  async function dispatch(data, state) {
+  async function dispatch(data, state, store, session) {
     const action = data.action;
+    const token = session.accessToken;
     if (confirmations.has(action) && data.confirmed !== true) throw new WorkspaceError('Confirmation is required.');
     if (action === 'overview') {
-      const accounts = app.configured
-        ? (await app.installations()).filter(allowedAccount).map(item => ({ ...item, disconnected: state.disabled.includes(item.id) }))
-        : [];
-      return { configured: app.configured, installUrl: app.installUrl, accounts, selected: Object.values(state.repos), plans };
+      const accounts = (await app.installations(token)).map(item => ({ ...item, disconnected: state.disabled.includes(item.id) }));
+      // Do not return old private repository metadata after access is revoked.
+      const selected = [];
+      for (const item of accounts) {
+        if (item.suspended || item.disconnected || !Object.values(state.repos).some(repo => repo.installationId === item.id)) continue;
+        const available = await app.repos(item.id, token);
+        selected.push(...available.filter(repo => repo.canRead && state.repos[String(repo.id)]?.installationId === item.id));
+      }
+      return { configured: true, installUrl: app.installUrl, accounts, selected, plans };
     }
     if (action === 'discover') {
-      const installation = await account(data.installationId, state);
-      const repos = await app.repos(installation.id);
-      return { repos: repos.map(repo => ({ ...repo, selected: Boolean(state.repos[String(repo.id)]) })) };
+      const installation = await account(data.installationId, state, token);
+      const repos = await app.repos(installation.id, token);
+      return { repos: repos.filter(repo => repo.canRead).map(repo => ({ ...repo, selected: state.repos[String(repo.id)]?.installationId === installation.id })) };
     }
     if (action === 'select') {
-      const installation = await account(data.installationId, state);
+      const installation = await account(data.installationId, state, token);
       const id = positiveId(data.repoId);
-      const repo = (await app.repos(installation.id)).find(item => item.id === id);
+      const repo = (await app.repos(installation.id, token)).find(item => item.id === id && item.canRead);
       if (!repo) throw new WorkspaceError('GitHub has not granted access to this repository.', 403);
       state.repos[String(id)] = repo;
       await store.save(state);
@@ -77,14 +75,14 @@ export function createWorkspaceHandler(env = process.env, app = githubApp(env), 
       return { ok: true, output: 'Workspace access removed. Working files and GitHub repository retained.' };
     }
     if (action === 'disconnect' || action === 'reconnect') {
-      const item = await account(data.installationId, state, true);
+      const item = await account(data.installationId, state, token, true);
       state.disabled = state.disabled.filter(id => id !== item.id);
       if (action === 'disconnect') state.disabled.push(item.id);
       await store.save(state);
       return { ok: true, output: action === 'disconnect' ? 'Installation disabled locally. Revoke access in GitHub to uninstall it.' : 'Installation enabled locally.' };
     }
     if (action === 'usage' || action === 'saveUsage') {
-      const item = await account(data.installationId, state);
+      const item = await account(data.installationId, state, token);
       if (action === 'saveUsage') {
         try { state.usage[String(item.id)] = manualUsage(data.usage); }
         catch (error) { throw new WorkspaceError(error.message); }
@@ -93,9 +91,10 @@ export function createWorkspaceHandler(env = process.env, app = githubApp(env), 
       let rate = null;
       let rateError = null;
       try {
-        const result = await app.rateLimit(await app.token(item.id));
+        const result = await app.rateLimit(token);
         rate = result.resources;
       } catch (error) {
+        if (error.status === 401) throw error;
         rateError = error instanceof WorkspaceError ? error.message : 'Rate-limit information unavailable.';
       }
       const login = encodeURIComponent(item.login);
@@ -106,8 +105,7 @@ export function createWorkspaceHandler(env = process.env, app = githubApp(env), 
     }
     const writeActions = new Set(['save', 'createFile', 'renameFile', 'deleteFile', 'stage', 'unstage', 'commit', 'push', 'createBranch', 'switchBranch', 'trackBranch', 'renameBranch', 'deleteBranch', 'merge', 'rebase', 'continue', 'abort', 'syncMerge', 'syncRebase', 'pull']);
     const needsWrite = writeActions.has(action);
-    const remoteWrite = action === 'push';
-    const repo = await selected(data.repoId, state, remoteWrite);
+    const repo = await selected(data.repoId, state, store, session);
     if (needsWrite && repo.readOnly) throw new WorkspaceError('Repository is read only.', 403);
     if (action === 'clone') {
       const result = await repo.git.clone(repo.fullName, repo.token);
@@ -136,7 +134,7 @@ export function createWorkspaceHandler(env = process.env, app = githubApp(env), 
         let source;
         if (['syncCompare', 'syncMerge', 'syncRebase'].includes(action)) {
           if (positiveId(data.sourceId) === positiveId(data.repoId)) throw new WorkspaceError('Choose a different source repository.');
-          source = await selected(data.sourceId, state);
+          source = await selected(data.sourceId, state, store, session);
         }
         if (['deleteBranch', 'renameBranch'].includes(action) && data.branch === repo.defaultBranch) throw new WorkspaceError('The default branch cannot be renamed or deleted here.');
         const result = await repo.git.run(action, data, { token: repo.token, fullName: repo.fullName, source });
@@ -148,28 +146,30 @@ export function createWorkspaceHandler(env = process.env, app = githubApp(env), 
 
   return async function workspaceHandler(req, res) {
     res.set('Cache-Control', 'no-store');
-    const owner = env.GITHUB_WORKSPACE_EMAIL?.trim().toLowerCase();
-    if (!owner) return res.status(503).json({ error: 'Set GITHUB_WORKSPACE_EMAIL to the Google account authorized to manage GitHub.' });
-    if (req.user?.email?.toLowerCase() !== owner) return res.status(403).json({ error: 'This session cannot manage GitHub repositories.' });
+    const session = req.github;
+    if (!session?.identity || !session.accessToken) return res.status(401).json({ error: 'Separate GitHub sign-in required.' });
     const origin = new URL(env.FRONTEND_ORIGIN || 'http://localhost:5173').origin;
     if (req.get('origin') !== origin || !req.is('application/json')) return res.status(403).json({ error: 'Origin or content type is not allowed.' });
-    if (busy) return res.status(409).json({ error: 'Another workspace operation is running. Try again shortly.' });
+    const identityId = positiveId(session.identity.id);
     const data = req.body;
     if (!data || typeof data.action !== 'string' || data.action.length > 50) return res.status(400).json({ error: 'Invalid workspace action.' });
-    busy = true;
+    if (data.identityId !== identityId) return res.status(409).json({ error: 'GitHub account changed. Sign in again.', code: 'GITHUB_IDENTITY_CHANGED' });
+    if (busy.has(identityId)) return res.status(409).json({ error: 'Another workspace operation is running. Try again shortly.' });
+    busy.add(identityId);
+    const store = new WorkspaceState(join(env.GITHUB_WORKSPACE_DIR || defaultRoot, 'users', String(identityId)));
+    const audit = { actor: identityId, action: data.action, repoId: Number(data.repoId) || null };
     try {
       const state = await store.load();
-      const audit = { actor: owner, action: data.action, repoId: Number(data.repoId) || null };
       await store.audit({ ...audit, result: 'started' });
-      const result = await dispatch(data, state);
+      const result = await dispatch(data, state, store, session);
       await store.audit({ ...audit, result: result?.ok === false ? 'failed' : 'completed' });
       return res.json(result);
     } catch (error) {
       const known = error instanceof WorkspaceError;
-      await store.audit({ actor: owner, action: data.action, repoId: Number(data.repoId) || null, result: 'failed' }).catch(() => {});
+      await store.audit({ ...audit, result: 'failed' }).catch(() => {});
       return res.status(known ? error.status : 500).json({ error: known ? error.message : 'Workspace operation failed. Check server configuration and storage.' });
     } finally {
-      busy = false;
+      busy.delete(identityId);
     }
   };
 }

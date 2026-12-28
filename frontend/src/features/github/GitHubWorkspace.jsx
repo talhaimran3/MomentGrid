@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { workspaceRequest } from './githubApi.js';
+import { useEffect, useRef, useState } from 'react';
+import { githubSession, githubLogin, githubLogout, workspaceRequest as requestWorkspace } from './githubApi.js';
 import './workspace.css';
 
 const sections = ['Overview', 'Repositories', 'File Explorer', 'Branches', 'Commit History', 'Changes & Diffs', 'Git Operations', 'Sync & Rebase', 'Usage & Limits', 'Settings'];
@@ -43,7 +43,98 @@ function Tree({ node, onOpen, selected, changes, search }) {
   </ul>;
 }
 
+const authMessages = {
+  invalid_state: 'GitHub sign-in could not be verified. Try again using the same MomentGrid browser tab.',
+  cancelled: 'GitHub sign-in was cancelled.',
+  failed: 'GitHub sign-in failed. Check the GitHub App settings and try again.',
+  busy: 'Sign-in is temporarily busy. Try again shortly.'
+};
+
 export default function GitHubWorkspace() {
+  const [auth, setAuth] = useState(null);
+  const [authError, setAuthError] = useState(() => authMessages[new URLSearchParams(window.location.search).get('githubAuth')] || '');
+  const [authBusy, setAuthBusy] = useState(false);
+  const requestVersion = useRef(0);
+
+  async function checkSession() {
+    const version = ++requestVersion.current;
+    try {
+      const result = await githubSession();
+      if (requestVersion.current === version) setAuth(result);
+    } catch (error) {
+      if (requestVersion.current !== version) return;
+      setAuth(current => current?.authenticated && error.status !== 401 ? current : { authenticated: false, configured: null });
+      setAuthError(error.message);
+    }
+  }
+
+  useEffect(() => {
+    const location = new URL(window.location.href);
+    if (location.searchParams.has('githubAuth')) {
+      location.searchParams.delete('githubAuth');
+      window.history.replaceState(window.history.state, '', location.href);
+    }
+    checkSession();
+    window.addEventListener('focus', checkSession);
+    return () => {
+      requestVersion.current++;
+      window.removeEventListener('focus', checkSession);
+    };
+  }, []);
+
+  async function signIn() {
+    requestVersion.current++;
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      const result = await githubLogin();
+      window.location.assign(result.authorizationUrl);
+    } catch (error) {
+      setAuthError(error.message);
+      setAuthBusy(false);
+    }
+  }
+
+  async function signOut() {
+    requestVersion.current++;
+    const result = await githubLogout();
+    requestVersion.current++;
+    setAuth({ authenticated: false, configured: true });
+    setAuthError(result.revoked ? '' : 'Signed out locally. GitHub token revocation could not be confirmed; review authorized apps in GitHub settings.');
+  }
+
+  function expired(message) {
+    requestVersion.current++;
+    setAuth({ authenticated: false, configured: true });
+    setAuthError(message || 'GitHub session expired. Sign in again.');
+  }
+
+  if (auth?.authenticated) return <WorkspaceContent key={auth.identity.id} identity={auth.identity} authWarning={authError} onSignOut={signOut} onExpired={expired} />;
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><span className="brand-mark">M</span><strong>MomentGrid</strong></div>
+      <nav aria-label="Main navigation"><a className="nav-link" href="/connections">Connections</a><a className="nav-active" href="/github-workspace" aria-current="page">GitHub Workspace</a></nav>
+      <div className="sidebar-bottom"><span className="workspace-dot" />Private workspace</div>
+    </aside>
+    <main className="page gh-page">
+      <header className="page-heading"><div><h1>GitHub Workspace</h1><p>Connect your GitHub account to manage repositories.</p></div></header>
+      <section className="gh-panel gh-signin">
+        <h2>Sign in to GitHub</h2>
+        <p>Your MomentGrid session is active. GitHub uses a separate sign-in, and only repositories you and the GitHub App can access will be available.</p>
+        {authError && <div role="alert" className="notice">{authError}</div>}
+        {!auth && <p role="status">Checking GitHub session…</p>}
+        {auth?.configured === false && <p>GitHub sign-in is not configured. Set the App client ID, client secret, slug and matching callback URL in the backend.</p>}
+        <button className="refresh-button" disabled={!auth?.configured || authBusy} onClick={signIn}>{authBusy ? 'Opening GitHub…' : 'Continue with GitHub'}</button>
+        {auth?.configured !== true && <button disabled={authBusy} onClick={checkSession}>Retry</button>}
+        <p className="gh-muted">Signing out of GitHub does not sign you out of MomentGrid.</p>
+        <a href="https://github.com/settings/apps/authorizations" target="_blank" rel="noreferrer">Manage GitHub App authorizations</a>
+      </section>
+    </main>
+  </div>;
+}
+
+function WorkspaceContent({ identity, authWarning, onSignOut, onExpired }) {
   const [section, setSection] = useState('Overview');
   const [overview, setOverview] = useState(null);
   const [accountId, setAccountId] = useState('');
@@ -77,6 +168,10 @@ export default function GitHubWorkspace() {
   const status = workspace?.status;
   const changes = status?.changes || [];
 
+  function workspaceRequest(action, data = {}) {
+    return requestWorkspace(action, { ...data, identityId: identity.id });
+  }
+
   function canLeave() {
     return !dirty || window.confirm('Discard unsaved editor text? Saved Git changes will remain.');
   }
@@ -85,13 +180,19 @@ export default function GitHubWorkspace() {
     if (busy) return;
     setBusy(true); setError('');
     try { await task(); }
-    catch (err) { setError(err.message); }
+    catch (err) {
+      if (err.status === 401 || err.code === 'GITHUB_IDENTITY_CHANGED') onExpired(err.message);
+      else setError(err.message);
+    }
     finally { setBusy(false); }
   }
 
   async function loadOverview() {
     const data = await workspaceRequest('overview');
     setOverview(data);
+    if (repoId && !data.selected.some(repo => String(repo.id) === repoId)) {
+      setRepoId(''); setWorkspace(null); setFile(null); setTabs([]); setDiff(''); setConflict(null); setOutput('');
+    }
     if (accountId && data.accounts.some(item => String(item.id) === accountId && !item.disconnected && !item.suspended)) {
       setRepos((await workspaceRequest('discover', { installationId: accountId })).repos);
     }
@@ -198,9 +299,13 @@ export default function GitHubWorkspace() {
     </aside>
     <main className="page gh-page">
       <header className="page-heading"><div><h1>GitHub Workspace</h1><p>Manage approved repositories and isolated working copies.</p></div>
-        <button className="refresh-button" disabled={busy} onClick={() => perform(async () => { await loadOverview(); await loadWorkspace(); })}>Refresh</button>
+        <div className="gh-user-actions">
+          <div className="gh-user">{identity.avatar && <img className="gh-avatar" src={identity.avatar} alt="" />}<div><small>GitHub signed in</small><strong>@{identity.login}</strong></div></div>
+          <button disabled={busy} onClick={() => { if (canLeave()) perform(onSignOut); }}>Sign out of GitHub</button>
+          <button className="refresh-button" disabled={busy} onClick={() => perform(async () => { const refreshed = await loadOverview(); if (refreshed.selected.some(repo => String(repo.id) === repoId)) await loadWorkspace(); })}>Refresh</button>
+        </div>
       </header>
-      {error && <div role="alert" className="notice">{error}</div>}
+      {(error || authWarning) && <div role="alert" className="notice">{error || authWarning}</div>}
       {busy && <p role="status" className="gh-muted">Working… Git operations can take up to two minutes.</p>}
       <div className="gh-toolbar">
         <label>Account / organization<select disabled={busy} value={accountId} onChange={e => chooseAccount(e.target.value)}>
@@ -213,7 +318,6 @@ export default function GitHubWorkspace() {
       </div>
       <nav className="gh-tabs" aria-label="Workspace sections">{sections.map(name =>
         <button key={name} className={section === name ? 'active' : ''} onClick={() => setSection(name)}>{name}</button>)}</nav>
-      {overview && !overview.configured && <div className="gh-panel"><h2>GitHub App setup</h2><p>Configure the GitHub App ID, slug and private key in the backend environment. Set the workspace operator email and explicitly approved account logins.</p><a href="https://github.com/settings/apps/new" target="_blank" rel="noreferrer">Register a GitHub App</a></div>}
       {section === 'Overview' && <div className="gh-panel">
         <div className="gh-metrics">{[['Installed accounts', overview?.accounts.length], ['Discovered repositories (selected account)', accountId ? repos.length : null], ['Selected repositories', selected.length], ['Local branches', status ? workspace.branches.filter(item => !item.name.startsWith('origin/')).length : null], ['Current changed files', status ? changes.length : null], ['Current conflicts', status ? changes.filter(item => item.conflicted).length : null]].map(([label,value]) => <div key={label}><small>{label}</small><strong>{format(value)}</strong></div>)}</div>
         <h2>Connected accounts</h2>{overview?.accounts.map(account => <div className="gh-row" key={account.id}>{account.avatar && <img className="gh-avatar" src={account.avatar} alt="" />}<strong>{account.login}</strong><span>{account.type} · {account.contents} · {account.disconnected ? 'Disconnected' : account.suspended ? 'Suspended' : 'Installed'}</span></div>)}
@@ -221,7 +325,7 @@ export default function GitHubWorkspace() {
         {[...selected].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')).slice(0, 5).map(repo => <div className="gh-row" key={repo.id}><div className="gh-grow"><strong>{repo.fullName}</strong><small>{repo.defaultBranch} · {repo.updatedAt ? new Date(repo.updatedAt).toLocaleDateString() : 'Unknown activity'}</small></div><button disabled={busy} onClick={() => { if (String(repo.installationId) === accountId) chooseRepo(String(repo.id)); else setError('Choose the repository’s installation first.'); }}>Open</button></div>)}
         {usable && <div className="gh-actions"><button onClick={() => setSection('File Explorer')}>Open files</button><button onClick={() => command('fetch')}>Fetch</button><button onClick={() => setSection('Git Operations')}>Pull / push / commit</button><button onClick={() => setSection('Branches')}>Manage branches</button><button onClick={() => setSection('Sync & Rebase')}>Compare repositories</button></div>}
         <p className="gh-muted">Repository counts reflect completed discovery for the selected installation. Unopened repositories are not inspected for local changes.</p>
-        {overview?.installUrl && <a href={overview.installUrl} target="_blank" rel="noreferrer">Install GitHub App on another approved account</a>}
+        {overview?.installUrl && <a href={overview.installUrl} target="_blank" rel="noreferrer">Install GitHub App on an account or organization</a>}
       </div>}
       {section === 'Repositories' && <div className="gh-panel"><h2>Discover repositories</h2>
         <div className="gh-actions"><input placeholder="Search repositories" value={search} onChange={e => setSearch(e.target.value)} /><select value={visibility} onChange={e => setVisibility(e.target.value)}><option value="all">All visibility</option><option value="private">Private</option><option value="public">Public</option></select>
@@ -270,9 +374,9 @@ export default function GitHubWorkspace() {
           <button disabled={!editable || !sourceId} onClick={() => command('syncRebase', { sourceId, sourceBranch }, 'Rebase target onto source? This may rewrite local history.')}>Rebase target</button></div>
         <ConflictActions status={status} command={command} editable={editable} />
       </div>}
-      {section === 'Usage & Limits' && <div className="gh-panel"><h2>GitHub usage & limits</h2><p>Choose a connected account. GitHub App API rate limits are live; billing figures require manual entries from the account's billing dashboard.</p>
+      {section === 'Usage & Limits' && <div className="gh-panel"><h2>GitHub usage & limits</h2><p>Choose a connected account. Signed-in GitHub user API rate limits are live; billing figures require manual entries from the account's billing dashboard.</p>
         <button disabled={busy || !accountId} onClick={() => loadUsage()}>Load usage</button>
-        {usage && <><h3>Installation API limits</h3>{usage.rateError && <p role="alert">{usage.rateError}</p>}
+        {usage && <><h3>Signed-in GitHub user API limits</h3>{usage.rateError && <p role="alert">{usage.rateError}</p>}
           {usage.rate && Object.entries(usage.rate).map(([key, value]) => <div className="gh-row" key={key}><strong>{key}</strong><span>{format(value.used)} used · {format(value.remaining)} / {format(value.limit)} remaining · reset {value.reset ? new Date(value.reset * 1000).toLocaleString() : 'Unavailable'}</span>{value.limit > 0 && value.remaining / value.limit < 0.15 && <strong className="gh-warning">Low allowance</strong>}</div>)}
           <h3>Codespaces, Actions and billing</h3><p className="gh-muted">Account plan, consumption and reset date are not automatically exposed by this least-privilege installation. Values below are manually supplied. Copilot usage is unavailable.</p>
           <a href={usage.billingUrl} target="_blank" rel="noreferrer">Open GitHub billing</a> · <a href="https://docs.github.com/en/billing/reference/product-usage-included" target="_blank" rel="noreferrer">Plan allowances</a>
@@ -284,7 +388,7 @@ export default function GitHubWorkspace() {
           <button disabled={busy} onClick={() => loadUsage(true)}>Save manual figures</button><div className="gh-metrics">{metrics.map(([key,label]) => <div key={key}><small>{label} remaining (estimated)</small><strong>{format(usage.remaining[key])}</strong><small>Included: {format(usage.allowance?.[key])}{usage.warnings.includes(key) ? ' · Approaching limit' : ''}</small></div>)}</div>
           <p>Estimated remaining machine runtime: {format(usage.machineHours)} hours. Actual machine runtime: unavailable. Account expiration: unavailable. Billing reset: {usage.manual?.resetDate || 'Unavailable'}.</p><p className="gh-muted">Recorded {usage.manual?.recordedAt ? new Date(usage.manual.recordedAt).toLocaleString() : 'never'}.</p></>}
       </div>}
-      {section === 'Settings' && <div className="gh-panel"><h2>GitHub App settings</h2><p>Install the app with Metadata read and Contents read/write, selecting only approved repositories. The workspace operator email and approved account logins are server-controlled.</p>{overview?.installUrl && <a href={overview.installUrl} target="_blank" rel="noreferrer">Manage installations</a>}
+      {section === 'Settings' && <div className="gh-panel"><h2>GitHub App settings</h2><p>Install the app with Metadata read and Contents read/write, selecting only approved repositories. You are signed in as @{identity.login}. GitHub determines which installations and repositories you may access.</p>{overview?.installUrl && <a href={overview.installUrl} target="_blank" rel="noreferrer">Manage installations</a>}
         {overview?.accounts.map(account => <div className="gh-row" key={account.id}><strong>{account.login}</strong><span>{account.disconnected ? 'Disconnected locally' : account.suspended ? 'Suspended' : 'Installed'}</span>
           <button disabled={busy || account.suspended} onClick={() => { if (canLeave() && window.confirm(account.disconnected ? 'Enable this installation locally?' : 'Disconnect locally? Working files remain.')) perform(async () => { await workspaceRequest(account.disconnected ? 'reconnect' : 'disconnect', { installationId: account.id, confirmed: true }); setAccountId(''); setRepoId(''); setWorkspace(null); setRepos([]); setFile(null); setTabs([]); await loadOverview(); }); }}>{account.disconnected ? 'Reconnect' : 'Disconnect locally'}</button></div>)}
         <p>To revoke GitHub access, uninstall the app in GitHub settings. MomentGrid never force-pushes or automatically discards changes.</p></div>}
