@@ -279,7 +279,9 @@ export default function ConnectionsPage({ email }) {
         </div>
         {categories.length === 0 && (
           <div className="empty-state">
-            {loading ? 'Loading stack status…' : services.length === 0 ? 'Stack status is unavailable.' : 'No services match your filters.'}
+            {loading && 'Loading stack status…'}
+            {!loading && services.length === 0 && 'Stack status is unavailable.'}
+            {!loading && services.length > 0 && 'No services match your filters.'}
           </div>
         )}
         {categories.map(category => (
