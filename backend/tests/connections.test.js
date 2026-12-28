@@ -53,3 +53,25 @@ test('failed YouTube probe reports failure without exposing provider errors', as
   assert.match(youtube.detail, /Check key restrictions, API enablement and quota/);
   assert.ok(!JSON.stringify(result).includes('private-youtube-key'));
 });
+
+
+test('stack catalog includes all architecture sections without duplicate IDs', async () => {
+  const check = async () => {};
+  const { services } = await getConnections({}, {
+    postgres: check, redis: check, r2: check, youtube: check
+  });
+  const ids = services.map(item => item.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual([...new Set(services.map(item => item.category))], [
+    'Application stack', 'Database', 'Queues', 'Storage', 'Media processing',
+    'AI providers', 'Research', 'Publishing', 'Authentication', 'Automation',
+    'Hosting', 'Development'
+  ]);
+  for (const id of ['react', 'vite', 'node', 'express', 'prisma', 'bullmq', 'ioredis',
+    'aws-sdk', 'ffmpeg', 'scenedetect', 'whisper', 'opencv', 'netlify', 'render', 'github', 'codespaces']) {
+    assert.ok(ids.includes(id), `Missing stack entry: ${id}`);
+  }
+  assert.equal(services.find(item => item.id === 'github').status, 'reference');
+  assert.equal(services.find(item => item.id === 'bullmq').status, 'included');
+  assert.equal(services.find(item => item.id === 'worker').status, 'planned');
+});
