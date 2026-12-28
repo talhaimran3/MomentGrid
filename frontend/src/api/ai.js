@@ -10,7 +10,7 @@ async function request(path, options = {}) {
 }
 
 export const getAIProviders = () => request('/providers');
-export const getAIModels = provider => request('/models?provider=' + encodeURIComponent(provider));
+export const getAIModels = (provider, kind = 'text') => request('/models?provider=' + encodeURIComponent(provider) + '&kind=' + encodeURIComponent(kind));
 export const testAIModel = (provider, model, csrfToken) => request('/test', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },

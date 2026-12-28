@@ -102,6 +102,9 @@ test('AI endpoints require auth and a session-bound test token', async () => {
     assert.equal((await fetch(url + '/models?provider=openai')).status, 401);
     const data = await (await fetch(url + '/providers', { headers: cookie })).json();
     assert.equal(data.providers.find(p => p.id === 'openai').ready, false);
+    assert.equal(data.providers[0].id, 'freellmapi');
+    assert.ok(data.tasks.some(t => t.id === 'highlight' && t.kind === 'text'));
+    assert.ok(data.tasks.some(t => t.id === 'video' && t.kind === 'video'));
     const body = JSON.stringify({ provider: 'openai', model: 'paid' });
     const headers = { ...cookie, 'Content-Type': 'application/json' };
     assert.equal((await fetch(url + '/test', { method: 'POST', headers, body })).status, 403);
@@ -111,4 +114,79 @@ test('AI endpoints require auth and a session-bound test token', async () => {
     if (previous === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = previous;
   }
+});
+
+test('FreeLLMAPI requires a local gateway and an explicit qualified allowlist', async () => {
+  const env = {
+    FREELLMAPI_BASE_URL: 'http://127.0.0.1:8080/v1',
+    FREELLMAPI_API_KEY: 'test',
+    FREELLMAPI_FREE_ONLY_CONFIRMED: 'true',
+    FREELLMAPI_ALLOWED_MODELS: 'groq:openai/gpt-oss-20b,auto,groq:auto,fusion'
+  };
+  const calls = [];
+  const service = createAIService(env, async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'GET') {
+      assert.equal(url, 'http://127.0.0.1:8080/v1/models?execution_status=ready');
+      return ok({ data: [{ id: 'groq:openai/gpt-oss-20b' }, { id: 'auto' }, { id: 'groq:auto' }, { id: 'other:paid' }] });
+    }
+    assert.equal(url, 'http://127.0.0.1:8080/v1/chat/completions');
+    assert.equal(JSON.parse(options.body).model, 'groq:openai/gpt-oss-20b');
+    return ok({ choices: [{ message: { content: 'READY' } }] });
+  });
+  assert.deepEqual((await service.listModels('freellmapi')).map(m => m.id), ['groq:openai/gpt-oss-20b']);
+  await assert.rejects(service.generateText('freellmapi', 'auto', 'test'));
+  assert.equal(await service.generateText('freellmapi', 'groq:openai/gpt-oss-20b', 'test'), 'READY');
+  assert.equal(calls.filter(c => c.options.method === 'POST').length, 1);
+  for (const override of [
+    { FREELLMAPI_BASE_URL: 'https://example.com/v1' },
+    { FREELLMAPI_FREE_ONLY_CONFIRMED: 'false' },
+    { FREELLMAPI_ALLOWED_MODELS: 'auto,groq:fusion' }
+  ]) {
+    assert.equal(aiProviders({ ...env, ...override }).find(p => p.id === 'freellmapi').ready, false);
+  }
+});
+
+test('Requesty rejects unknown and nonzero-cost models', async () => {
+  const service = createAIService({ REQUESTY_API_KEY: 'test', REQUESTY_FREE_TIER_CONFIRMED: 'true' }, async (url, options) => {
+    if (options.method === 'GET') return ok({ data: [
+      { id: 'google/gemma-4-31b-it', input_price: 0, output_price: 0 },
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b', input_price: 0, output_price: 1 },
+      { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', input_price: 0 },
+      { id: 'unknown', input_price: 0, output_price: 0 }
+    ] });
+    assert.equal(url, 'https://router.requesty.ai/v1/chat/completions');
+    assert.equal(JSON.parse(options.body).model, 'google/gemma-4-31b-it');
+    return ok({ choices: [{ message: { content: 'READY' } }] });
+  });
+  assert.deepEqual((await service.listModels('requesty')).map(m => m.id), ['google/gemma-4-31b-it']);
+  assert.equal(await service.generateText('requesty', 'google/gemma-4-31b-it', 'test'), 'READY');
+  await assert.rejects(service.generateText('requesty', 'unknown', 'test'));
+});
+
+test('Agnes separates media catalog selection from text inference', async () => {
+  const service = createAIService({ AGNES_API_KEY: 'test', AGNES_FREE_TIER_CONFIRMED: 'true' }, async (url, options) => {
+    if (options.method === 'GET') return ok({ data: [
+      { id: 'agnes-3.0-flash' }, { id: 'agnes-image-2.5-flash' },
+      { id: 'agnes-video-2.5-flash' }, { id: 'paid' }
+    ] });
+    assert.equal(JSON.parse(options.body).model, 'agnes-3.0-flash');
+    return ok({ choices: [{ message: { content: 'READY' } }] });
+  });
+  assert.deepEqual((await service.listModels('agnes', 'image')).map(m => m.id), ['agnes-image-2.5-flash']);
+  assert.deepEqual((await service.listModels('agnes', 'video')).map(m => m.id), ['agnes-video-2.5-flash']);
+  assert.equal(await service.generateText('agnes', 'agnes-3.0-flash', 'test'), 'READY');
+  await assert.rejects(service.generateText('agnes', 'agnes-video-2.5-flash', 'test'));
+});
+
+test('NVIDIA uses explicit prototype candidates and rejects other capabilities', async () => {
+  const service = createAIService({ NVIDIA_API_KEY: 'test', NVIDIA_FREE_TIER_CONFIRMED: 'true' }, async (url, options) => {
+    assert.equal(url, 'https://integrate.api.nvidia.com/v1/chat/completions');
+    assert.equal(JSON.parse(options.body).model, 'z-ai/glm4.7');
+    return ok({ choices: [{ message: { content: 'READY' } }] });
+  });
+  assert.ok((await service.listModels('nvidia')).some(m => m.id === 'z-ai/glm4.7'));
+  await assert.rejects(service.listModels('nvidia', 'image'), /does not support/);
+  await assert.rejects(service.generateText('nvidia', 'unknown', 'test'));
+  assert.equal(await service.generateText('nvidia', 'z-ai/glm4.7', 'test'), 'READY');
 });

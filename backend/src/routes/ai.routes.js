@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readCookie } from '../utils/cookies.js';
 import { Router } from 'express';
 import { requireAuth } from '../middleware/require-auth.js';
-import { aiProviders, createAIService } from '../services/ai.js';
+import { aiProviders, aiTasks, createAIService } from '../services/ai.js';
 
 export function createAIRouter(env = process.env, service = createAIService(env)) {
   const router = Router();
@@ -16,10 +16,10 @@ export function createAIRouter(env = process.env, service = createAIService(env)
     return createHmac('sha256', process.env.JWT_SECRET)
       .update('ai-test:' + readCookie(req, 'mg_session')).digest('hex');
   }
-  router.get('/providers', (req, res) => res.json({ providers: aiProviders(env), csrfToken: csrfToken(req) }));
+  router.get('/providers', (req, res) => res.json({ providers: aiProviders(env), tasks: aiTasks, csrfToken: csrfToken(req) }));
   router.get('/models', async (req, res) => {
     try {
-      res.json({ models: await service.listModels(req.query.provider) });
+      res.json({ models: await service.listModels(req.query.provider, req.query.kind || 'text') });
     } catch (error) {
       res.status(error.status || 502).json({ error: error.status ? error.message : 'Model catalog unavailable.' });
     }

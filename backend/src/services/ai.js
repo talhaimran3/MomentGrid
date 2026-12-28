@@ -1,29 +1,62 @@
 // Free-tier text inference only. No tools, paid fallback or automatic retries.
 const geminiModels = ['gemini-3.1-flash-lite'];
 const groqModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+const agnesModel = 'agnes-3.0-flash';
+const requestyModels = ['google/gemma-4-31b-it', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'];
+// Hosted chat models documented by NVIDIA. Access depends on the developer key.
+const nvidiaModels = ['deepseek-ai/deepseek-v4-flash', 'z-ai/glm4.7', 'minimaxai/minimax-m3'];
+const agnesMedia = { image: 'agnes-image-2.5-flash', video: 'agnes-video-2.5-flash' };
 const has = value => typeof value === 'string' && value.trim() !== '';
 
-function localUrl(value) {
+function localUrl(value, allowV1 = false) {
   try {
     const url = new URL(value);
     if (['http:', 'https:'].includes(url.protocol) &&
         ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
-        !url.username && !url.password && url.pathname === '/' &&
+        !url.username && !url.password && (url.pathname === '/' || (allowV1 && ['/v1', '/v1/'].includes(url.pathname))) &&
         !url.search && !url.hash) return url.origin;
   } catch {}
   return null;
 }
 
+function gatewayModels(env) {
+  // Only explicitly approved provider-qualified handles; never auto/fusion aliases.
+  return (env.FREELLMAPI_ALLOWED_MODELS || '').split(',').map(id => id.trim()).filter(id => {
+    const [provider, model] = id.split(':');
+    return ['groq', 'openrouter', 'google', 'nvidia', 'gemini', 'agnes', 'requesty', 'ollama'].includes(provider) &&
+      !!model && !['auto', 'fusion'].includes(model.toLowerCase()) && id.length <= 200 && !id.includes('#') && !id.includes(' ');
+  });
+}
+
+export const aiTasks = [
+  { id: 'highlight', name: 'AI highlight detection', kind: 'text' },
+  { id: 'ranking', name: 'Clip ranking and scoring', kind: 'text' },
+  { id: 'research', name: 'Content research analysis', kind: 'text' },
+  { id: 'hooks', name: 'Hooks and content ideas', kind: 'text' },
+  { id: 'quality', name: 'Clip quality review (text analysis)', kind: 'text' },
+  { id: 'script', name: 'Script and narration writing', kind: 'text' },
+  { id: 'storyboard', name: 'Storyboard and scene planning', kind: 'text' },
+  { id: 'caption-edit', name: 'Caption corrections and translation', kind: 'text' },
+  { id: 'titles', name: 'Titles and descriptions', kind: 'text' },
+  { id: 'hashtags', name: 'Hashtags and metadata', kind: 'text' },
+  { id: 'image', name: 'Image generation', kind: 'image' },
+  { id: 'video', name: 'Video generation', kind: 'video' }
+];
+
 export function aiProviders(env = process.env) {
   const providers = [
+    ['freellmapi', 'FreeLLMAPI', 'Local free-only gateway', ['FREELLMAPI_BASE_URL', 'FREELLMAPI_API_KEY', 'FREELLMAPI_FREE_ONLY_CONFIRMED', 'FREELLMAPI_ALLOWED_MODELS'], !!localUrl(env.FREELLMAPI_BASE_URL, true) && has(env.FREELLMAPI_API_KEY) && env.FREELLMAPI_FREE_ONLY_CONFIRMED === 'true' && gatewayModels(env).length > 0],
     ['gemini', 'Google Gemini', 'Free project only', ['GEMINI_API_KEY', 'GEMINI_FREE_TIER_CONFIRMED'], has(env.GEMINI_API_KEY) && env.GEMINI_FREE_TIER_CONFIRMED === 'true'],
     ['groq', 'Groq', 'Free account only', ['GROQ_API_KEY', 'GROQ_FREE_TIER_CONFIRMED'], has(env.GROQ_API_KEY) && env.GROQ_FREE_TIER_CONFIRMED === 'true'],
     ['openrouter', 'OpenRouter', 'Free model variants only', ['OPENROUTER_API_KEY'], has(env.OPENROUTER_API_KEY)],
+    ['agnes', 'Agnes AI', 'Default-user promotional models only', ['AGNES_API_KEY', 'AGNES_FREE_TIER_CONFIRMED'], has(env.AGNES_API_KEY) && env.AGNES_FREE_TIER_CONFIRMED === 'true'],
+    ['requesty', 'Requesty', 'Free account and zero-priced models only', ['REQUESTY_API_KEY', 'REQUESTY_FREE_TIER_CONFIRMED'], has(env.REQUESTY_API_KEY) && env.REQUESTY_FREE_TIER_CONFIRMED === 'true'],
+    ['nvidia', 'NVIDIA NIM', 'Developer prototype access only', ['NVIDIA_API_KEY', 'NVIDIA_FREE_TIER_CONFIRMED'], has(env.NVIDIA_API_KEY) && env.NVIDIA_FREE_TIER_CONFIRMED === 'true'],
     ['ollama', 'Ollama (optional)', 'Local only', ['OLLAMA_BASE_URL', 'OLLAMA_LOCAL_ONLY'], !!localUrl(env.OLLAMA_BASE_URL) && env.OLLAMA_LOCAL_ONLY === 'true'],
     ['openai', 'OpenAI', 'Disabled in free-only mode', [], false]
   ];
   return providers.map(([id, name, plan, settings, ready]) => ({
-    id, name, plan, settings, ready,
+    id, name, plan, settings, ready, capabilities: id === 'agnes' ? ['text', 'image', 'video'] : ['text'],
     detail: ready ? 'Configured; inference not automatically tested.' :
       id === 'openai' ? 'Direct OpenAI API is not enabled. Open-weight GPT-OSS may be available through Groq or OpenRouter.' :
       'Missing configuration or free-plan confirmation. See setup instructions.'
@@ -71,10 +104,22 @@ export function createAIService(env = process.env, fetcher = fetch) {
   const googleBase = 'https://generativelanguage.googleapis.com/v1beta';
   const openRouterBase = 'https://openrouter.ai/api/v1';
   const groqBase = 'https://api.groq.com/openai/v1';
+  const agnesBase = 'https://apihub.agnes-ai.com/v1';
+  const requestyBase = 'https://router.requesty.ai/v1';
+  const nvidiaBase = 'https://integrate.api.nvidia.com/v1';
+  const gatewayBase = () => localUrl(env.FREELLMAPI_BASE_URL, true) + '/v1';
   const zero = value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number(value) === 0;
 
-  async function listModels(id) {
+  async function listModels(id, kind = 'text') {
     requireProvider(id);
+    if (!['text', 'image', 'video'].includes(kind)) throw new AIError(400, 'Unknown model capability.');
+    if (kind !== 'text') {
+      if (id !== 'agnes') throw new AIError(400, 'Provider does not support this task in MomentGrid.');
+      // Catalog metadata for planning only; media generation is not connected yet.
+      const result = await request(agnesBase + '/models?all=true', bearer(env.AGNES_API_KEY));
+      return (result.data || []).filter(model => model.id === agnesMedia[kind])
+        .map(model => ({ id: model.id, name: model.id }));
+    }
     let models = [];
     if (id === 'gemini') {
       const result = await request(googleBase + '/models?pageSize=1000', googleHeaders());
@@ -95,6 +140,23 @@ export function createAIService(env = process.env, fetcher = fetch) {
         model.architecture?.input_modalities?.includes('text') &&
         model.architecture?.output_modalities?.includes('text')
       ).map(model => ({ id: model.id, name: model.name || model.id }));
+    } else if (id === 'agnes') {
+      const result = await request(agnesBase + '/models?all=true', bearer(env.AGNES_API_KEY));
+      models = (result.data || []).filter(model => model.id === agnesModel)
+        .map(model => ({ id: model.id, name: model.id }));
+    } else if (id === 'requesty') {
+      const result = await request(requestyBase + '/models', {});
+      models = (result.data || []).filter(model => requestyModels.includes(model.id) &&
+        zero(model.input_price) && zero(model.output_price))
+        .map(model => ({ id: model.id, name: model.id }));
+    } else if (id === 'nvidia') {
+      // These are documented candidates, not a live entitlement check.
+      models = nvidiaModels.map(id => ({ id, name: id }));
+    } else if (id === 'freellmapi') {
+      const result = await request(gatewayBase() + '/models?execution_status=ready', bearer(env.FREELLMAPI_API_KEY));
+      const allowed = gatewayModels(env);
+      models = (result.data || []).filter(model => allowed.includes(model.id))
+        .map(model => ({ id: model.id, name: model.id }));
     } else if (id === 'ollama') {
       const result = await request(localUrl(env.OLLAMA_BASE_URL) + '/api/tags', {});
       models = (result.models || []).filter(model =>
@@ -131,11 +193,21 @@ export function createAIService(env = process.env, fetcher = fetch) {
         body.max_tokens = 256;
         body.provider = { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0, image: 0 } };
         body.plugins = [];
-      } else {
+      } else if (id === 'groq') {
         body.max_completion_tokens = 256;
+      } else {
+        body.max_tokens = 256;
       }
-      result = await request((isRouter ? openRouterBase : groqBase) + '/chat/completions',
-        bearer(isRouter ? env.OPENROUTER_API_KEY : env.GROQ_API_KEY), body);
+      const endpoints = {
+        openrouter: [openRouterBase, env.OPENROUTER_API_KEY],
+        groq: [groqBase, env.GROQ_API_KEY],
+        agnes: [agnesBase, env.AGNES_API_KEY],
+        requesty: [requestyBase, env.REQUESTY_API_KEY],
+        nvidia: [nvidiaBase, env.NVIDIA_API_KEY],
+        freellmapi: [id === 'freellmapi' ? gatewayBase() : '', env.FREELLMAPI_API_KEY]
+      };
+      const [base, key] = endpoints[id];
+      result = await request(base + '/chat/completions', bearer(key), body);
       output = result.choices?.[0]?.message?.content;
     }
     if (typeof output !== 'string' || !output.trim()) throw new AIError(502, 'Model returned no text. Try another permitted model.');
