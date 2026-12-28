@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import ConnectionsPage from "./features/settings/ConnectionsPage.jsx";
+import Studio from "./features/editor/Studio.jsx";
 import GitHubWorkspace from "./features/github/GitHubWorkspace.jsx";
 import { getSession, startGoogleSignIn } from "./api/auth.js";
 
@@ -125,13 +126,14 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Navigate to="/connections" replace />} />
+        <Route path="/" element={<Navigate to="/studio" replace />} />
+        <Route path="/studio" element={<Studio />} />
         <Route
           path="/connections"
           element={<ConnectionsPage email={session.email} />}
         />
         <Route path="/github-workspace" element={<GitHubWorkspace />} />
-        <Route path="*" element={<Navigate to="/connections" replace />} />
+        <Route path="*" element={<Navigate to="/studio" replace />} />
       </Routes>
     </BrowserRouter>
   );

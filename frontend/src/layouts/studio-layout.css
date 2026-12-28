@@ -1,0 +1,38 @@
+.studio-shell {
+  --studio-bg: #10171f;
+  --studio-panel: #19232e;
+  --studio-border: #303e4c;
+  --studio-text: #e9f1f5;
+  --studio-muted: #9baebd;
+  --studio-accent: #54d6cf;
+  --studio-active: #244249;
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  color-scheme: dark;
+}
+.studio-workspace {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(340px, 2.15fr) minmax(240px, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+@media (min-width: 1100px) and (min-height: 720px) {
+  .studio-shell { height: 100dvh; overflow: hidden; }
+}
+@media (max-width: 1099px) {
+  .studio-workspace { grid-template-columns: minmax(200px, 1fr) minmax(300px, 1.6fr); }
+  .studio-inspector { grid-column: 1 / -1; }
+}
+@media (max-width: 680px) {
+  .studio-shell { padding: 8px; gap: 8px; }
+  .studio-workspace { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .studio-preview { grid-row: 1; }
+  .studio-inspector { grid-column: auto; }
+}
