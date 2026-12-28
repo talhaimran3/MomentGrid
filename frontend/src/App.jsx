@@ -33,8 +33,7 @@ function SignInPage({ authConfigured, error, loading }) {
         <p className="login-eyebrow">PRIVATE WORKSPACE</p>
         <h1>Sign in to MomentGrid</h1>
         <p className="login-description">
-          This workspace is restricted to the single Google account configured
-          by its owner.
+          This workspace is restricted to authorized Google accounts.
         </p>
         {error && (
           <div className="notice" role="alert">
@@ -56,8 +55,7 @@ function SignInPage({ authConfigured, error, loading }) {
           Continue with Google
         </button>
         <p className="login-footnote">
-          No public registration. Your Google account must match
-          GOOGLE_ALLOWED_EMAIL.
+          No public registration. Use an authorized Google account.
         </p>
       </section>
     </main>
