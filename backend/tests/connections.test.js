@@ -73,5 +73,15 @@ test('stack catalog includes all architecture sections without duplicate IDs', a
   }
   assert.equal(services.find(item => item.id === 'github').status, 'reference');
   assert.equal(services.find(item => item.id === 'bullmq').status, 'included');
-  assert.equal(services.find(item => item.id === 'worker').status, 'planned');
+  assert.equal(services.find(item => item.id === 'worker').status, 'not-configured');
+});
+
+test('worker status reflects a recent Redis heartbeat without claiming job success', async () => {
+  const check = async () => {};
+  for (const [heartbeat, expected] of [[true, 'connected'], [false, 'configured'], [undefined, 'configured']]) {
+    const { services } = await getConnections({ REDIS_URL: 'test' }, {
+      postgres: check, redis: async () => heartbeat, r2: check, youtube: check
+    });
+    assert.equal(services.find(item => item.id === 'worker').status, expected);
+  }
 });

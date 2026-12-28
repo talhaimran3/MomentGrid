@@ -1,4 +1,5 @@
 import { redisConnectionOptions } from '../config/redis.js';
+import { heartbeatKey, HEARTBEAT_TTL_SECONDS } from '../queues/media.constants.js';
 
 const labels = {
   connected: 'Connected',
@@ -54,6 +55,11 @@ async function checkRedis(env) {
   try {
     await redis.connect();
     if ((await redis.ping()) !== 'PONG') throw new Error('Unexpected Redis response');
+    try {
+      return Boolean(await redis.get(heartbeatKey()));
+    } catch {
+      return undefined;
+    }
   } finally {
     redis.disconnect();
   }
@@ -140,6 +146,7 @@ export async function getConnections(
     youtube: checkYouTube
   }
 ) {
+  let recentHeartbeat;
   const infrastructure = await Promise.all([
     liveService(
       env,
@@ -155,8 +162,8 @@ export async function getConnections(
       'redis',
       'Upstash / Managed Redis',
       ['REDIS_URL'],
-      checks.redis,
-      'Redis TCP/TLS PING succeeded. BullMQ worker availability is not verified.',
+      async () => { recentHeartbeat = await checks.redis(env); },
+      'Redis TCP/TLS PING succeeded. See the worker card for heartbeat status.',
       'Redis probe failed or timed out. Check REDIS_URL, TLS and network.'
     ),
     liveService(
@@ -184,6 +191,16 @@ export async function getConnections(
   const database = { ...infrastructure[0], category: 'Database' };
   const redis = { ...infrastructure[1], category: 'Queues' };
   const storage = { ...infrastructure[2], category: 'Storage' };
+  let worker = service('worker', 'Cloud media worker', 'Automation', 'configured', 'Worker heartbeat could not be verified.');
+  if (redis.status === 'not-configured') {
+    worker = service('worker', 'Cloud media worker', 'Automation', 'not-configured', 'REDIS_URL is required.');
+  } else if (redis.status === 'check-failed') {
+    worker = service('worker', 'Cloud media worker', 'Automation', 'check-failed', 'Redis probe failed; worker heartbeat unavailable.');
+  } else if (recentHeartbeat === true) {
+    worker = service('worker', 'Cloud media worker', 'Automation', 'connected', `Recent worker heartbeat (expires within ${HEARTBEAT_TTL_SECONDS} seconds). Diagnostic jobs only.`);
+  } else if (recentHeartbeat === false) {
+    worker = service('worker', 'Cloud media worker', 'Automation', 'configured', 'No recent heartbeat. Start the worker manually if needed.');
+  }
 
   return {
     checkedAt: new Date().toISOString(),
@@ -198,7 +215,7 @@ export async function getConnections(
       service('prisma', 'Prisma ORM', 'Database', 'included', 'Used for PostgreSQL access. The database card shows the live query result.'),
 
       redis,
-      service('bullmq', 'BullMQ', 'Queues', 'included', 'Lazy media queue producer is implemented. Worker activity is not verified.'),
+      service('bullmq', 'BullMQ', 'Queues', 'included', 'Queue producer and diagnostic job consumer are implemented. See the worker card for heartbeat status.'),
       service('ioredis', 'ioredis', 'Queues', 'included', 'Used for the Redis probe and queue connections. See Redis for the live result.'),
 
       storage,
@@ -231,7 +248,7 @@ export async function getConnections(
       configService(env, 'jwt', 'JWT sessions', 'Authentication', ['JWT_SECRET'], 'Session signing is configured. Protected routes require an authorized session.'),
 
       service('scheduler', 'Node-cron', 'Automation', 'planned', 'Dependency is declared. Scheduled work and coordination are not verified.'),
-      service('worker', 'Cloud media worker', 'Automation', 'planned', 'Worker heartbeat and queue consumer are not implemented.'),
+      worker,
 
       service('netlify', 'Netlify', 'Hosting', 'planned', 'Proposed frontend hosting. Deployment status is not checked.'),
       service('render', 'Render', 'Hosting', 'planned', 'Proposed backend hosting. Deployment status is not checked.'),

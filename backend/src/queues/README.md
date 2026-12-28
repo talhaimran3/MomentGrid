@@ -1,10 +1,14 @@
 # Queues
 
-Node.js uses BullMQ with its ioredis TCP/TLS client and the Upstash Redis database. No REST SDK or REST token is needed.
+BullMQ uses ioredis with the Redis TCP/TLS URL (rediss:// for Upstash). No REST SDK is needed. The producer remains lazy and the API does not start a worker.
 
-- Set REDIS_URL in the backend and worker environment to the TCP connection URL (rediss:// for Upstash).
-- getMediaQueue() in media.queue.js lazily creates a shared producer; use its add() method when a media job is implemented, and closeMediaQueue() at shutdown.
-- The queue is not started on web-service startup. Job processors and worker entry points are not implemented yet.
-- Queue settings cap retained completed and failed jobs and retry failed work up to three attempts. Videos stay in private R2; persistent project metadata belongs in Neon.
-- Keep Upstash on its free plan. BullMQ workers may issue commands even when idle; monitor command usage, avoid automatic paid upgrades and do not start continuous workers until the workload and budget are reviewed.
-- Disable eviction for a dedicated BullMQ Redis database to prevent loss of queue keys.
+From backend/, with REDIS_URL set, use separate terminals:
+- `npm run worker` — manually start one diagnostic worker.
+- `npm run queue:submit` — submit one harmless diagnostic job.
+- `npm run queue:status -- JOB_ID` — inspect state, progress and result.
+
+The worker supports only the diagnostic job; it does not process or publish media. Do not upload media or credentials into queue data. Completed and failed jobs are retained up to 100 each; durable media metadata belongs in Neon.
+
+The Connections page checks for a recent heartbeat, not job success. Heartbeats expire within 90 seconds, including after shutdown. A heartbeat is written every 30 seconds while the worker is running. Idle workers and heartbeat commands consume Redis allowance; start only when needed and monitor usage. Do not enable paid upgrades. A dedicated queue database should have eviction disabled.
+
+Tests: `npm test` includes unit tests. Run the isolated real Redis integration test with `TEST_REDIS_URL=redis://127.0.0.1:6379 npm run test:queue` after starting a local Redis instance. It will not use Upstash or REDIS_URL and deletes only its unique test queue and heartbeat.

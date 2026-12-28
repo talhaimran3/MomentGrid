@@ -1,0 +1,8 @@
+export const MEDIA_QUEUE_NAME = 'momentgrid-media';
+export const DIAGNOSTIC_JOB = 'diagnostic';
+export const HEARTBEAT_INTERVAL_MS = 30000;
+export const HEARTBEAT_TTL_SECONDS = 90;
+
+export function heartbeatKey(queueName = MEDIA_QUEUE_NAME) {
+  return `momentgrid:worker:heartbeat:${queueName}`;
+}
