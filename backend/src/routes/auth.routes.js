@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { google } from 'googleapis';
 import prisma from '../config/prisma.js';
+import { isAllowedEmail } from '../config/allowedEmails.js';
 import {
   YOUTUBE_SCOPES,
   encryptRefreshToken,
@@ -32,7 +33,6 @@ function authConfigurationReady() {
     'GOOGLE_CLIENT_ID',
     'GOOGLE_CLIENT_SECRET',
     'GOOGLE_REDIRECT_URI',
-    'GOOGLE_ALLOWED_EMAIL',
     'JWT_SECRET',
     'YOUTUBE_TOKEN_ENCRYPTION_KEY'
   ];
@@ -74,9 +74,8 @@ router.get('/session', (req, res) => {
   res.set('Cache-Control', 'no-store');
 
   const token = readCookie(req, SESSION_COOKIE);
-  const allowedEmail = process.env.GOOGLE_ALLOWED_EMAIL?.trim().toLowerCase();
 
-  if (!token || !process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || !allowedEmail) {
+  if (!token || !process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     return res.json({
       authenticated: false,
       authConfigured: authConfigurationReady()
@@ -92,7 +91,7 @@ router.get('/session', (req, res) => {
     if (
       session.sub !== 'owner' ||
       typeof session.email !== 'string' ||
-      session.email.toLowerCase() !== allowedEmail
+      !isAllowedEmail(session.email)
     ) {
       return res.json({
         authenticated: false,
@@ -186,9 +185,8 @@ router.get('/google/callback', async (req, res) => {
     });
     const identity = ticket.getPayload();
     const email = identity?.email?.trim().toLowerCase();
-    const allowedEmail = process.env.GOOGLE_ALLOWED_EMAIL.trim().toLowerCase();
 
-    if (!email || identity.email_verified !== true || email !== allowedEmail) {
+    if (!email || identity.email_verified !== true || !isAllowedEmail(email)) {
       return redirectWithError(res, 'account_not_allowed');
     }
 
