@@ -7,36 +7,13 @@ import {
 } from '../../api/auth.js';
 import { getConnections } from '../../api/connections.js';
 
-const catalog = [
-  ['backend', 'Web service API', 'Infrastructure'],
-  ['neon', 'Neon PostgreSQL', 'Infrastructure'],
-  ['redis', 'Managed Redis', 'Infrastructure'],
-  ['r2', 'Cloudflare R2', 'Infrastructure'],
-  ['youtube', 'YouTube Data API', 'Research & publishing'],
-  ['vidiq', 'vidIQ', 'Research & publishing'],
-  ['youtube-publishing', 'YouTube publishing', 'Research & publishing'],
-  ['instagram', 'Instagram publishing', 'Research & publishing'],
-  ['tiktok', 'TikTok publishing', 'Research & publishing'],
-  ['gemini', 'Google Gemini', 'AI providers'],
-  ['openai', 'OpenAI', 'AI providers'],
-  ['ollama', 'Ollama (optional)', 'AI providers'],
-  ['oauth', 'Google OAuth', 'Authentication'],
-  ['jwt', 'Session authentication', 'Authentication'],
-  ['worker', 'Cloud media worker', 'Processing & automation'],
-  ['ffmpeg', 'FFmpeg / scene detection', 'Processing & automation'],
-  ['whisper', 'Faster-Whisper', 'Processing & automation'],
-  ['scheduler', 'Node-cron scheduler', 'Processing & automation']
-];
-
-const initialServices = catalog.map(([id, name, category]) => ({
-  id, name, category, status: 'unknown', label: 'Not checked',
-  detail: 'Waiting for a successful status request.', settings: []
-}));
+// The backend provides the shared stack catalog and its current status.
+const initialServices = [];
 
 const statusLabels = {
   all: 'All', connected: 'Connected', configured: 'Configured, unverified',
   'not-configured': 'Not configured', 'check-failed': 'Check failed',
-  planned: 'Not implemented', unknown: 'Not checked'
+  planned: 'Not implemented', included: 'Stack component', reference: 'Reference', unknown: 'Not checked'
 };
 
 function StatusBadge({ status, label }) {
@@ -63,18 +40,75 @@ function ServiceCard({ service }) {
   );
 }
 
+// Each row uses the shared 10,000-unit daily allowance unless marked otherwise.
+const quotaOperations = [
+  ['Search videos or channels', 'search.list', 1, 'search'],
+  ['Upload a video', 'videos.insert', 1, 'upload'],
+  ['Read video details and statistics', 'videos.list', 1],
+  ['Read channel details', 'channels.list', 1],
+  ['Read playlists and playlist items', 'playlists.list, playlistItems.list', 1],
+  ['Read comments and comment threads', 'comments.list, commentThreads.list', 1],
+  ['Read subscriptions and activity', 'subscriptions.list, activities.list', 1],
+  ['Read categories and language or region lists', 'videoCategories.list, guideCategories.list, i18nLanguages.list, i18nRegions.list', 1],
+  ['Read video ratings and abuse reasons', 'videos.getRating, videoAbuseReportReasons.list', 1],
+  ['Read membership and Super Chat information', 'members.list, membershipsLevels.list, superChatEvents.list', 1],
+  ['Read caption tracks', 'captions.list', 50],
+  ['Download a caption track', 'captions.download', 200],
+  ['Upload a caption track', 'captions.insert', 400],
+  ['Update a caption track', 'captions.update', 450],
+  ['Delete a caption track', 'captions.delete', 50],
+  ['Edit or delete a video, rate or report it', 'videos.update, videos.delete, videos.rate, videos.reportAbuse', 50],
+  ['Change channel settings or banner', 'channels.update, channelBanners.insert', 50],
+  ['Manage channel sections', 'channelSections.list', 1],
+  ['Add, update or delete channel sections', 'channelSections.insert, channelSections.update, channelSections.delete', 50],
+  ['Create, edit or delete playlists and items', 'playlists.insert, playlists.update, playlists.delete, playlistItems.insert, playlistItems.update, playlistItems.delete', 50],
+  ['Post or edit comments and threads', 'comments.insert, comments.update, commentThreads.insert, commentThreads.update', 50],
+  ['Delete or moderate comments', 'comments.delete, comments.setModerationStatus', 50],
+  ['Subscribe or unsubscribe', 'subscriptions.insert, subscriptions.delete', 50],
+  ['Set a thumbnail or watermark', 'thumbnails.set, watermarks.set, watermarks.unset', 50],
+  ['Manage live broadcasts', 'liveBroadcasts.list, liveBroadcasts.insert, liveBroadcasts.update, liveBroadcasts.delete, liveBroadcasts.bind, liveBroadcasts.transition, liveBroadcasts.insertCuepoint', 1],
+  ['Manage live streams', 'liveStreams.list, liveStreams.insert, liveStreams.update, liveStreams.delete', 1],
+  ['Read live chat messages', 'liveChatMessages.list, liveChatMessages.streamList', 5],
+  ['Post or delete live chat messages', 'liveChatMessages.insert, liveChatMessages.delete, liveChatMessages.transition', 20],
+  ['Manage live chat bans and moderators', 'liveChatBans.insert, liveChatBans.delete, liveChatModerators.insert, liveChatModerators.delete', 200],
+  ['Read live chat moderators', 'liveChatModerators.list', 50]
+];
+
+function dailyMaximum(cost, bucket) {
+  if (bucket === 'search' || bucket === 'upload') return '100';
+  return Math.floor(10000 / cost).toLocaleString('en-US');
+}
+
 function GoogleQuotaGuide() {
   return (
     <section className="quota-panel" aria-labelledby="quota-title">
       <span className="panel-eyebrow">GOOGLE INTEGRATION</span>
-      <h2 id="quota-title">OAuth &amp; YouTube quota</h2>
-      <p>Google OAuth authorizes account access. YouTube API requests use the Google Cloud project's daily quota.</p>
+      <h2 id="quota-title">Free Google OAuth &amp; YouTube quota</h2>
+      <p>Google OAuth has no per-login charge. YouTube Data API has default daily quotas per Google Cloud project.</p>
       <div className="quota-grid">
-        <div><strong>100</strong><span>Search requests / day</span></div>
+        <div><strong>100</strong><span>Search calls / day</span></div>
         <div><strong>100</strong><span>Video uploads / day</span></div>
-        <div><strong>10,000</strong><span>Other API units / day</span></div>
+        <div><strong>10,000</strong><span>Shared units / day</span></div>
       </div>
-      <p>These are Google's documented default limits, shared across the project. Actual usage and limits are not measured here. Quotas reset at midnight Pacific Time.</p>
+      <p>Search and video uploads have separate buckets. All other operations below share 10,000 units. Quotas reset at midnight Pacific Time. Actual project limits can differ.</p>
+      <details className="quota-table-details" open>
+        <summary>Daily free allowance by operation</summary>
+        <p>Maximum calls assume the entire relevant allowance is spent on that operation alone. These maxima cannot be added together. Each results page is another request. Some actions require OAuth and channel permissions.</p>
+        <div className="quota-table-wrap">
+          <table className="quota-table">
+            <thead><tr><th>Operation</th><th>Cost per call</th><th>Max calls / day</th></tr></thead>
+            <tbody>
+              {quotaOperations.map(([name, method, cost, bucket]) => (
+                <tr key={method}>
+                  <td>{name}<small>{method}</small></td>
+                  <td>{cost} {bucket ? 'bucket unit' : cost === 1 ? 'unit' : 'units'}</td>
+                  <td>{dailyMaximum(cost, bucket)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
       <details>
         <summary>OAuth permissions and testing</summary>
         <ul>
@@ -83,9 +117,10 @@ function GoogleQuotaGuide() {
           <li>MomentGrid's email allowlist and Google's test-user settings are separate.</li>
         </ul>
       </details>
+      <p>These are documented default free allowances, not live usage. Invalid requests also consume quota. MomentGrid does not yet track remaining units.</p>
       <div className="quota-links">
         <a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas" target="_blank" rel="noreferrer">View actual Google Cloud quota</a>
-        <a href="https://developers.google.com/youtube/v3/determine_quota_cost" target="_blank" rel="noreferrer">Quota documentation</a>
+        <a href="https://developers.google.com/youtube/data/determine_quota_cost" target="_blank" rel="noreferrer">Quota documentation</a>
       </div>
     </section>
   );
@@ -178,7 +213,7 @@ export default function ConnectionsPage({ email }) {
         <header className="page-heading">
           <div>
             <h1>Connections &amp; services</h1>
-            <p>Monitor the infrastructure and integrations used by MomentGrid.</p>
+            <p>Review the application stack, integrations and their verification status.</p>
             {email && <p className="owner-email">Signed in as {email}</p>}
           </div>
           <div className="page-actions">
@@ -231,7 +266,7 @@ export default function ConnectionsPage({ email }) {
         </div>
         {error && <div className="notice" role="alert">{error} {checkedAt ? 'Showing the previous snapshot.' : 'Connection states remain unknown.'}</div>}
         <section className="summary-grid" aria-label="Connection summary">
-          <button className="metric" onClick={() => setFilter('all')}><span>Total services</span><strong>{services.length}</strong></button>
+          <button className="metric" onClick={() => setFilter('all')}><span>Stack entries</span><strong>{services.length}</strong></button>
           <button className="metric" onClick={() => setFilter('connected')}><span>Verified connected</span><strong className="green">{count('connected')}</strong></button>
           <button className="metric" onClick={() => setFilter('configured')}><span>Configured, unverified</span><strong className="amber">{count('configured')}</strong></button>
           <div className="metric"><span>Needs attention</span><strong className="red">{attention}</strong></div>
@@ -242,7 +277,13 @@ export default function ConnectionsPage({ email }) {
             {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
         </div>
-        {categories.length === 0 && <div className="empty-state">No services match your filters.</div>}
+        {categories.length === 0 && (
+          <div className="empty-state">
+            {loading && 'Loading stack status…'}
+            {!loading && services.length === 0 && 'Stack status is unavailable.'}
+            {!loading && services.length > 0 && 'No services match your filters.'}
+          </div>
+        )}
         {categories.map(category => (
           <section key={category} className="service-section">
             <h2>{category}</h2>

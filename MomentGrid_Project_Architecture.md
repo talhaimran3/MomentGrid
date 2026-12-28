@@ -75,8 +75,8 @@ flowchart TD
 | Module | Functionality |
 |---|---|
 | Dashboard | Production progress, workload and performance |
-| Trend research | Search trending videos using keywords and hashtags |
-| Competitor analysis | Monitor competing channels and trending content |
+| Trend research | Search public YouTube video metadata by keyword, relevance, publication date and view-count order using the official YouTube Data API |
+| Channel research | Discover channels and inspect each channel's publicly available statistics individually; do not build cross-channel aggregates |
 | Strategy engine | Recommend topics, categories and content ideas |
 | Source library | Manage authorized source videos |
 | Moment detection | Identify potentially viral timestamps |
@@ -125,7 +125,7 @@ flowchart TD
 
 ### Research output
 
-| Video | Channel | Views | Published date | Age | Views/day | Category |
+| Video | Channel | Views | Likes | Comments | Published date | Category |
 |---|---|---:|---|---|---:|---|
 
 ### Moment detection output
@@ -272,7 +272,7 @@ The R2 endpoint should be the account-level S3 endpoint without the bucket name 
 | Phase | Priority | Deliverable |
 |---|---|---|
 | 1 | P0 | Infrastructure connections and authentication |
-| 2 | P0 | YouTube trend and competitor research |
+| 2 | P0 | YouTube public video discovery and channel research (basic) |
 | 3 | P0 | AI content strategy engine |
 | 4 | P0 | Media uploads and source management |
 | 5 | P0 | Scene and viral moment detection |
@@ -283,6 +283,132 @@ The R2 endpoint should be the account-level S3 endpoint without the bucket name 
 | 10 | P2 | Interesting facts content engine |
 | 11 | P2 | Automated publishing |
 | 12 | P2 | Analytics and strategy optimization |
+
+
+## 12. YouTube research module — initial scope
+
+### Objective
+
+Build a basic, read-only YouTube research area inside the existing MomentGrid application. It supports two workflows:
+
+1. **Video discovery:** search public videos by keyword and inspect the public metadata returned by YouTube.
+2. **Channel discovery:** search for channels and inspect the public statistics for an individual channel.
+
+This is a research feature, not a replacement for YouTube, a third-party analytics product, or an automated content-downloading service. Keep it separate in the frontend from video processing and publishing. Do not create a separate microservice or introduce another database for this feature.
+
+### Approved data source and libraries
+
+- **Primary source:** official YouTube Data API v3.
+- **Backend client:** reuse the existing Google APIs Node.js client/dependency if it is present in the current implementation. Verify package availability before adding dependencies.
+- **Credential:** reuse the server-side `YOUTUBE_API_KEY` environment variable for public Data API requests. Never expose the key to the browser or commit it.
+- **Authentication distinction:** Google OAuth is separate from the API key. Public video and channel metadata requests generally use the API key. OAuth is required for private user data and YouTube Analytics API reports for the channel owner.
+- Do not use Invidious, YouTube.js internal endpoints, undocumented YouTube endpoints, scraping, or other unofficial access methods as production data sources. Open-source status does not make an unofficial access method authorized under YouTube's developer policies.
+- Do not use yt-dlp or similar download tools to acquire competitor footage. Source footage must be owned, licensed, or otherwise authorized.
+
+Official documentation:
+- YouTube Data API: https://developers.google.com/youtube/v3
+- Search list: https://developers.google.com/youtube/v3/docs/search/list
+- Videos list: https://developers.google.com/youtube/v3/docs/videos/list
+- Channels list: https://developers.google.com/youtube/v3/docs/channels/list
+- Quota calculator: https://developers.google.com/youtube/v3/determine_quota_cost
+- YouTube API Services Developer Policies: https://developers.google.com/youtube/terms/developer-policies
+- YouTube Analytics API: https://developers.google.com/youtube/analytics
+
+### Initial functionality
+
+**Video discovery**
+- Accept a keyword or phrase.
+- Search for videos using `search.list` with `type=video`.
+- Support API-provided ordering such as relevance, date, and view count. Clearly label the selected sort order; view-count ordering is not a measure of current growth or virality.
+- Retrieve video details in batches with `videos.list`, including title, description where needed, channel ID/name, published date, duration, view count, like count when available, comment count when available, and video URL/ID.
+- Display unavailable or hidden statistics as unavailable; do not infer or fabricate them.
+- Support pagination only when the user requests another page, and account for each page's quota cost.
+
+**Channel discovery**
+- Search for channels using `search.list` with `type=channel`.
+- Retrieve channel details using `channels.list`, including channel title, channel ID, custom URL/handle when returned, published date, public subscriber count when available, total public channel views, and public video count.
+- Display hidden or unavailable subscriber counts as unavailable. YouTube may hide subscriber counts or return rounded values.
+- Show channel statistics as an individual channel record. Do not combine statistics across unrelated channels or present a cross-channel aggregate.
+
+### Proposed API routes
+
+Add routes within the existing Express application, following its current route registration and validation conventions. These are proposed route names; inspect the existing implementation before choosing final file names or changing route conventions.
+
+```text
+GET /api/research/youtube/videos?q=<keyword>&sort=<relevance|date|viewCount>&pageToken=<optional>
+GET /api/research/youtube/channels/search?q=<keyword>&pageToken=<optional>
+GET /api/research/youtube/channels/:channelId
+```
+
+Keep all YouTube API calls server-side. Validate and limit query length, page size, sort values and channel IDs. Return a consistent application response shape and handle quota exhaustion, invalid keys, unavailable statistics, API errors and rate limits without exposing credentials or raw sensitive configuration.
+
+### Suggested implementation boundaries
+
+- A YouTube research service owns calls to the official API and maps API responses into stable application response objects.
+- Research routes handle HTTP validation, authorization appropriate to the existing single-user application, and response codes.
+- Reuse existing Prisma/PostgreSQL infrastructure only where persistence is needed and permitted by YouTube policy. Do not add a new database, queue, worker or paid service for basic search.
+- Reuse existing frontend layout, navigation, API client and component conventions. Add a standalone **YouTube Research** page with separate **Video Discovery** and **Channel Discovery** views.
+- Keep this module read-only. It must not publish, like, comment, subscribe, download or otherwise modify YouTube resources.
+
+### Quota and cost controls
+
+The documented default YouTube Data API allocation currently separates `search.list` and `videos.insert` into their own daily buckets (100 calls/day each) and provides 10,000 units/day combined for other methods. The current quota allocation shown in the Google Cloud Console is authoritative and may change.
+
+- `search.list` has a separate search quota bucket; each additional page is another request.
+- `videos.list` and `channels.list` are low-cost list methods under the general quota allocation.
+- Batch video IDs into `videos.list` requests (up to the API's documented limit) instead of requesting each video individually.
+- Avoid automatic repeated searches and unnecessary refreshes.
+- Add basic server-side request limits and quota/error logging. Never retry quota-exhaustion errors in a tight loop.
+- Cache only where permitted by the current YouTube API policies; apply expiry and refresh/delete rules to every stored API field.
+- Monitor actual quota use in Google Cloud Console. Do not assume that the published default quota is permanently guaranteed.
+- Do not request paid services, quota upgrades or infrastructure upgrades without the user's explicit approval.
+
+### YouTube data policy requirements
+
+The implementation must follow the current YouTube API Services Terms and Developer Policies. Recheck the official policy before release because it can change.
+
+- Non-authorized public API data may be stored only temporarily and must be refreshed or deleted within 30 calendar days. Apply a maximum 30-day retention window to cached public research data, and refresh it or delete it before expiry.
+- Do not store copies of YouTube audiovisual content through the Data API or use the research module to download competitor videos.
+- Do not aggregate API data from unrelated channels. The policy permits only narrow aggregation for channels belonging to the same content owner as recognized by YouTube under applicable content licensing agreements, and that aggregation must only be viewable by that content owner.
+- Do not calculate or display derived metrics from YouTube API data. In particular, do not calculate views-per-day, views-per-hour, growth rates, engagement rates, viral scores, rankings or composite scores using public API statistics. Sorting by an ordering value that the official API itself provides is different from calculating a new metric.
+- Display returned statistics faithfully. Do not estimate hidden subscriber counts, likes, views or other unavailable values.
+- Clearly distinguish YouTube-provided data from any independent MomentGrid information.
+- Include the required YouTube attribution, Terms of Service and privacy-policy disclosures in the product UI as required by the current developer policies.
+
+### Own-channel analytics — separate future scope
+
+The YouTube Analytics API is not a source for competitor analytics. It requires OAuth authorization and provides reports for the authenticated channel owner (or an eligible content owner). For the current single-user MomentGrid setup, consider it later for the user's own connected YouTube channel only.
+
+- Request only the minimum additional OAuth scope needed, such as `yt-analytics.readonly`, after reviewing the existing OAuth implementation.
+- Keep Analytics API reports separate from public competitor research.
+- Store and use authorized analytics data only for the consented purpose and while authorization remains active. Follow the policy's periodic authorization and data-deletion requirements.
+- Do not expand OAuth scopes or change the existing publishing authorization flow without inspecting it and obtaining approval for the scope change.
+
+### Explicitly out of scope for the initial basic release
+
+- Historical tracking of public competitor views or subscriber counts.
+- Competitor growth charts, views-per-day, velocity, engagement-rate or viral-potential calculations based on YouTube API data.
+- Cross-channel leaderboards or aggregate competitor reports.
+- AI-generated scores based on public YouTube API statistics.
+- Third-party paid analytics integrations.
+- Unofficial scraping or undocumented YouTube endpoints.
+- Automatic acquisition or downloading of source videos.
+
+These features must not be added later merely because they are technically possible. Reassess YouTube policy, data rights, and the user's requirements before considering any expansion.
+
+### Initial acceptance criteria
+
+- A user can search public videos by keyword and see returned titles, channels, publication dates and available public statistics.
+- A user can search for channels and open an individual channel's public statistics.
+- Results show unavailable/hidden statistics honestly.
+- Search ordering is limited to documented API ordering options and is labelled accurately.
+- API credentials remain server-side.
+- Search pagination and request volume are controlled and quota errors are handled.
+- Public API data has policy-compliant refresh/deletion handling and is not retained beyond the allowed period.
+- No derived metrics, cross-channel aggregation, unauthorized downloads, publishing actions or paid dependencies are introduced.
+- Existing YouTube publishing, OAuth, media processing and other application functionality remain unchanged.
+- Tests cover request validation, API response mapping, missing statistics, quota/API errors and retention behavior where persistence is implemented.
+
 
 ---
 

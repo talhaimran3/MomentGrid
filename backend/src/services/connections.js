@@ -5,7 +5,9 @@ const labels = {
   configured: 'Configured, unverified',
   'not-configured': 'Not configured',
   'check-failed': 'Check failed',
-  planned: 'Not implemented'
+  planned: 'Not implemented',
+  included: 'Stack component',
+  reference: 'Reference'
 };
 
 function service(id, name, category, status, detail, settings = []) {
@@ -179,69 +181,63 @@ export async function getConnections(
     'Research & publishing'
   );
 
+  const database = { ...infrastructure[0], category: 'Database' };
+  const redis = { ...infrastructure[1], category: 'Queues' };
+  const storage = { ...infrastructure[2], category: 'Storage' };
+
   return {
     checkedAt: new Date().toISOString(),
     services: [
-      service('backend', 'Web service API', 'Infrastructure', 'connected', 'The MomentGrid status endpoint responded.'),
-      ...infrastructure,
-      research,
+      service('backend', 'Web service API', 'Application stack', 'connected', 'The MomentGrid status endpoint responded.'),
+      service('node', 'Node.js', 'Application stack', 'included', `Backend runtime: ${process.version}.`),
+      service('express', 'Express', 'Application stack', 'included', 'Backend REST framework used by the API.'),
+      service('react', 'React', 'Application stack', 'included', 'Frontend dependency declared in package.json. Browser runtime is not checked.'),
+      service('vite', 'Vite', 'Application stack', 'included', 'Frontend build and development tool declared in package.json.'),
+
+      database,
+      service('prisma', 'Prisma ORM', 'Database', 'included', 'Used for PostgreSQL access. The database card shows the live query result.'),
+
+      redis,
+      service('bullmq', 'BullMQ', 'Queues', 'included', 'Lazy media queue producer is implemented. Worker activity is not verified.'),
+      service('ioredis', 'ioredis', 'Queues', 'included', 'Used for the Redis probe and queue connections. See Redis for the live result.'),
+
+      storage,
+      service('aws-sdk', 'AWS SDK v3', 'Storage', 'included', 'S3 client used for the R2 bucket probe and signed URL integration.'),
+
+      service('ffmpeg', 'FFmpeg', 'Media processing', 'planned', 'Rendering runtime has not been verified on a worker.'),
+      service('scenedetect', 'PySceneDetect', 'Media processing', 'included', 'Declared in the Python worker requirements. Scene processing is not verified.'),
+      service('whisper', 'Faster-Whisper', 'Media processing', 'included', 'Declared in the Python worker requirements. Transcription is not verified.'),
+      service('opencv', 'OpenCV / perceptual hashing', 'Media processing', 'included', 'OpenCV is declared in Python requirements. Duplicate detection is not verified.'),
+
+      configService(env, 'gemini', 'Google Gemini', 'AI providers', ['GEMINI_API_KEY'], 'API key is set. No model request was made.'),
+      configService(env, 'openai', 'OpenAI', 'AI providers', ['OPENAI_API_KEY'], 'API key is set. No model request was made.'),
+      configService(env, 'ollama', 'Ollama (optional)', 'AI providers', ['OLLAMA_BASE_URL'], 'Endpoint is set. No model request was made.'),
+
+      { ...research, category: 'Research' },
       service(
-        'vidiq',
-        'vidIQ',
-        'Research & publishing',
+        'vidiq', 'vidIQ', 'Research',
         env.VIDIQ_ENABLED === 'true' ? 'configured' : 'not-configured',
-        env.VIDIQ_ENABLED === 'true'
-          ? 'Optional provider enabled; server-side integration not verified.'
-          : 'Optional provider is disabled.',
+        env.VIDIQ_ENABLED === 'true' ? 'Optional provider enabled; integration is unverified.' : 'Optional provider is disabled.',
         ['VIDIQ_ENABLED']
       ),
-      service(
-        'youtube-publishing',
-        'YouTube publishing',
-        'Research & publishing',
-        'planned',
-        'The owner channel can be connected. Video uploads, human approval and verified publishing receipts are not implemented.'
-      ),
-      service('instagram', 'Instagram publishing', 'Research & publishing', 'planned', 'Not implemented.'),
-      service('tiktok', 'TikTok publishing', 'Research & publishing', 'planned', 'Not implemented.'),
-      configService(
-        env, 'gemini', 'Google Gemini', 'AI providers', ['GEMINI_API_KEY'],
-        'API key is set. No model request was made.'
-      ),
-      configService(
-        env, 'openai', 'OpenAI', 'AI providers', ['OPENAI_API_KEY'],
-        'API key is set. No model request was made.'
-      ),
-      configService(
-        env, 'ollama', 'Ollama (optional)', 'AI providers', ['OLLAMA_BASE_URL'],
-        'Endpoint is set. No model request was made.'
-      ),
-      configService(
-        env,
-        'oauth',
-        'Google OAuth',
-        'Authentication',
-        [
-          'DATABASE_URL',
-          'GOOGLE_CLIENT_ID',
-          'GOOGLE_CLIENT_SECRET',
-          'GOOGLE_REDIRECT_URI',
-          'YOUTUBE_TOKEN_ENCRYPTION_KEY'
-        ],
-        'Google OAuth configuration is present. Authorized emails are checked by the application. A saved YouTube connection is shown separately.'
-      ),
-      configService(
-        env,
-        'jwt',
-        'Session authentication',
-        'Authentication',
-        ['JWT_SECRET'],
-        'Session signing is configured. Protected API routes require an authorized session.'
-      ),
-      service('worker', 'Cloud media worker', 'Processing & automation', 'planned', 'Worker heartbeat and queue consumer are not implemented.'),
-      service('ffmpeg', 'FFmpeg / scene detection', 'Processing & automation', 'planned', 'Runtime capabilities must be checked on the cloud worker.'),
-      service('whisper', 'Faster-Whisper', 'Processing & automation', 'planned', 'Transcription worker has not been implemented.'),
-      service('scheduler', 'Node-cron scheduler', 'Processing & automation', 'planned', 'Scheduled work and worker coordination are not implemented.')
+
+      service('youtube-publishing', 'YouTube publishing', 'Publishing', 'planned', 'Channel connection is available. Upload workflow and publishing receipts are not implemented.'),
+      service('instagram', 'Instagram publishing', 'Publishing', 'planned', 'Not implemented.'),
+      service('tiktok', 'TikTok publishing', 'Publishing', 'planned', 'Not implemented.'),
+
+      configService(env, 'oauth', 'Google OAuth', 'Authentication',
+        ['DATABASE_URL', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URI', 'YOUTUBE_TOKEN_ENCRYPTION_KEY'],
+        'OAuth configuration is present. The YouTube panel shows the saved channel connection.'),
+      configService(env, 'jwt', 'JWT sessions', 'Authentication', ['JWT_SECRET'], 'Session signing is configured. Protected routes require an authorized session.'),
+
+      service('scheduler', 'Node-cron', 'Automation', 'planned', 'Dependency is declared. Scheduled work and coordination are not verified.'),
+      service('worker', 'Cloud media worker', 'Automation', 'planned', 'Worker heartbeat and queue consumer are not implemented.'),
+
+      service('netlify', 'Netlify', 'Hosting', 'planned', 'Proposed frontend hosting. Deployment status is not checked.'),
+      service('render', 'Render', 'Hosting', 'planned', 'Proposed backend hosting. Deployment status is not checked.'),
+
+      service('github', 'GitHub', 'Development', 'reference', 'Source code repository. Account and deployment status are not checked.'),
+      service('codespaces', 'GitHub Codespaces', 'Development', 'reference', 'Cloud development environment. Usage is not checked.')
     ]
   };
 }
