@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import StudioLayout from '../../layouts/StudioLayout.jsx';
-import StudioToolbar from './StudioToolbar.jsx';
+import { useSearchParams } from 'react-router-dom';
+import StudioToolbar, { MODES } from './StudioToolbar.jsx';
 import MediaPanel from './MediaPanel.jsx';
 import VideoPreview from './VideoPreview.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
@@ -39,7 +40,9 @@ function newClip(asset) {
 
 export default function Studio() {
   const [name, setName] = useState('Untitled project');
-  const [mode, setMode] = useState('AI Clipping');
+  const [params] = useSearchParams();
+  const [initialMode] = useState(() => MODES.includes(params.get('mode')) ? params.get('mode') : MODES[0]);
+  const [mode, setMode] = useState(initialMode);
   const [assets, setAssets] = useState([]);
   const [history, setHistory] = useState({ past: [], present: [], future: [] });
   const [selectedId, setSelectedId] = useState(null);
@@ -55,7 +58,7 @@ export default function Studio() {
   const selectedIndex = clips.findIndex(clip => clip.id === selected?.id);
   const duration = clips.reduce((total, clip) => total + clip.end - clip.start, 0);
   const hasDraft = assets.length > 0 || script !== '' || name !== 'Untitled project' ||
-    mode !== 'AI Clipping' || Object.keys(initialDesign).some(key => design[key] !== initialDesign[key]);
+    mode !== initialMode || Object.keys(initialDesign).some(key => design[key] !== initialDesign[key]);
 
   useEffect(() => () => {
     urls.current.forEach(url => URL.revokeObjectURL(url));

@@ -22,6 +22,7 @@ export default function StudioToolbar({ name, setName, mode, setMode, clipCount,
         <span className="studio-draft-status" title="This draft lasts until you leave or reload Studio">Local draft · {clipCount} clips · {Math.round(duration)}s</span>
         <button className="studio-button studio-icon-button" disabled={!canUndo} onClick={onUndo} title="Undo last timeline edit" aria-label="Undo last timeline edit">↶</button>
         <button className="studio-button studio-icon-button" disabled={!canRedo} onClick={onRedo} title="Redo last timeline edit" aria-label="Redo last timeline edit">↷</button>
+        <Link className="studio-button" to="/" onClick={onLeave}>Home</Link>
         <Link className="studio-button" to="/connections" onClick={onLeave}>Connections</Link>
         <Link className="studio-button" to="/github-workspace" onClick={onLeave}>GitHub</Link>
         <button className="studio-button studio-primary" disabled title="Worker export is not connected to Studio yet">Export video</button>

@@ -1,0 +1,57 @@
+.mg-dashboard { display:flex; flex-direction:column; gap:28px; min-width:0; }
+.mg-dashboard-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.mg-dashboard-heading h1 { font-size:clamp(25px,3vw,34px); letter-spacing:-.04em; font-weight:680; }
+.mg-dashboard-heading p { color:var(--mg-muted); font-size:13px; margin-top:7px; line-height:1.55; }
+.mg-dashboard-heading .mg-primary-button { font-size:13px; padding:11px 16px; }
+.mg-dashboard-section { display:grid; gap:12px; }
+.mg-section-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:7px; }
+.mg-section-heading h2,.mg-panel-heading h2 { font-size:17px; font-weight:650; letter-spacing:-.025em; }
+.mg-muted { font-size:11px; color:var(--mg-muted); }
+.mg-creation-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.mg-creation-card { display:flex; align-items:center; gap:15px; padding:20px; min-height:104px; background:var(--mg-panel); border:1px solid var(--mg-border); border-radius:11px; transition:background .15s,border-color .15s; min-width:0; }
+.mg-creation-card:hover { background:#20343c; border-color:#52878a; }
+.mg-creation-icon { display:grid; place-items:center; width:48px; height:48px; border-radius:11px; background:#21454a; color:#67e2d8; flex-shrink:0; }
+.mg-creation-icon.violet { background:#36364d; color:#c5adf3; }
+.mg-creation-icon.amber { background:#443c2e; color:#f4ce80; }
+.mg-creation-icon.blue { background:#273e56; color:#9dcaff; }
+.mg-creation-copy { flex:1; min-width:0; }
+.mg-creation-copy h3 { font-size:16px; font-weight:650; margin-bottom:6px; }
+.mg-creation-copy p { color:var(--mg-muted); font-size:12px; line-height:1.45; }
+.mg-creation-card > svg { flex-shrink:0; color:#779ca7; }
+.mg-creation-card:hover > svg { color:var(--mg-accent); }
+.mg-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.mg-metric { display:flex; flex-direction:column; gap:12px; background:var(--mg-panel); border:1px solid var(--mg-border); border-radius:10px; min-width:0; padding:15px; }
+.mg-metric-label { display:flex; align-items:center; justify-content:space-between; gap:5px; color:#b2c4d1; font-size:12px; }
+.mg-metric-label svg { color:#6fa3ad; flex-shrink:0; }
+.mg-metric strong { font-size:30px; line-height:1; font-weight:650; color:#acbfcc; }
+.mg-metric-note { color:#94a9b8; font-size:11px; line-height:1.4; }
+.mg-dashboard-lower { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.mg-dashboard-panel { background:var(--mg-panel); border:1px solid var(--mg-border); border-radius:11px; min-width:0; }
+.mg-panel-heading { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:16px 18px; border-bottom:1px solid var(--mg-border); flex-wrap:wrap; }
+.mg-panel-heading a { display:inline-flex; align-items:center; gap:5px; color:var(--mg-accent); font-size:12px; }
+.mg-empty-state { display:flex; flex-direction:column; align-items:center; text-align:center; gap:9px; padding:29px 18px; }
+.mg-empty-icon { background:#233b43; color:#73d4cf; border-radius:11px; width:50px; height:50px; display:grid; place-items:center; margin-bottom:3px; }
+.mg-empty-state h3,.mg-empty-state h2 { font-size:14px; font-weight:650; }
+.mg-empty-state p { color:var(--mg-muted); max-width:325px; font-size:12px; line-height:1.5; }
+.mg-empty-state a { margin-top:5px; }
+.mg-pending-section .mg-empty-state { padding:65px 20px; }
+.mg-pending-section .mg-empty-state h2 { font-size:18px; }
+@media(max-width:1000px) {
+ .mg-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .mg-creation-card { padding:15px; gap:10px; }
+ .mg-creation-icon { width:40px; height:40px; }
+}
+@media(max-width:820px) {
+ .mg-dashboard-lower { grid-template-columns:1fr; }
+}
+@media(max-width:700px) {
+ .mg-dashboard { gap:22px; }
+ .mg-dashboard-heading { align-items:flex-start; }
+ .mg-dashboard-heading .mg-primary-button { padding:8px 10px; font-size:11px; }
+ .mg-creation-card { min-height:135px; padding:12px; align-items:flex-start; flex-direction:column; gap:8px; position:relative; }
+ .mg-creation-card > svg { position:absolute; top:17px; right:12px; width:17px; }
+ .mg-creation-copy h3 { font-size:14px; }
+ .mg-creation-copy p { font-size:11px; }
+ .mg-metric { padding:12px; gap:9px; }
+ .mg-dashboard-heading .mg-primary-button svg { display:none; }
+}

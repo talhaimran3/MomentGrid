@@ -1,0 +1,55 @@
+.mg-app {
+  --mg-background:#10171f; --mg-panel:#19232e; --mg-border:#303e4c;
+  --mg-text:#e9f1f5; --mg-muted:#9baebd; --mg-accent:#54d6cf; --mg-active:#244249;
+  display:grid; grid-template-columns:228px minmax(0,1fr); min-height:100dvh;
+  background:var(--mg-background); color:var(--mg-text); color-scheme:dark;
+}
+.mg-app h1,.mg-app h2,.mg-app h3,.mg-app p { margin:0; }
+.mg-app a { text-decoration:none; }
+.mg-app a:focus-visible,.mg-app button:focus-visible { outline:2px solid var(--mg-accent); outline-offset:3px; }
+.mg-sidebar { background:#151f29; border-right:1px solid var(--mg-border); padding:24px 15px; display:flex; flex-direction:column; gap:24px; min-width:0; position:sticky; top:0; height:100dvh; overflow:auto; }
+.mg-brand { display:flex; align-items:center; justify-content:space-between; min-width:0; }
+.mg-brand a { display:flex; align-items:center; gap:10px; padding:0 6px; }
+.mg-brand strong { font-size:17px; letter-spacing:-.035em; }
+.mg-logo { position:relative; display:grid; place-items:center; background:#236e73; color:#dffefa; width:37px; height:37px; border-radius:10px; font-size:20px; font-weight:800; flex-shrink:0; }
+.mg-logo span { position:absolute; width:6px; height:6px; border-radius:50%; background:#a1fff3; top:6px; right:6px; }
+.mg-nav { display:grid; gap:20px; }
+.mg-nav-group { display:grid; gap:4px; }
+.mg-nav-label { font-size:10px; font-weight:650; letter-spacing:.07em; text-transform:uppercase; color:#8da4b3; margin:0 10px 5px; }
+.mg-nav-link { display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:7px; color:#b3c3ce; font-size:13px; line-height:1.3; min-height:36px; }
+.mg-nav-link svg { flex-shrink:0; }
+.mg-nav-link:hover { color:var(--mg-text); background:#25353f; }
+.mg-nav-link.is-active { color:#6bebe1; background:var(--mg-active); font-weight:650; }
+.mg-workspace-status { display:flex; align-items:center; gap:7px; font-size:11px; color:var(--mg-muted); margin-top:auto; padding:8px 8px 0; }
+.mg-workspace-status span { width:7px; height:7px; background:#54d6cf; border-radius:50%; }
+.mg-workspace { min-width:0; }
+.mg-topbar { min-height:70px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--mg-border); padding:14px 32px; }
+.mg-workspace-name { color:var(--mg-muted); font-size:13px; }
+.mg-account { display:flex; align-items:center; justify-content:flex-end; gap:9px; min-width:0; }
+.mg-account-avatar { display:grid; place-items:center; width:30px; height:30px; border-radius:50%; background:#26434c; color:#83e9df; font-size:13px; font-weight:650; flex-shrink:0; }
+.mg-account-email { color:#d0dee7; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mg-secondary-button,.mg-primary-button,.mg-menu-toggle { display:inline-flex; align-items:center; justify-content:center; gap:8px; border-radius:8px; font-size:12px; font-weight:650; padding:9px 13px; line-height:1.4; white-space:nowrap; }
+.mg-secondary-button,.mg-menu-toggle { background:#202e39; color:var(--mg-text); border:1px solid var(--mg-border); }
+.mg-secondary-button:hover,.mg-menu-toggle:hover { background:#30454f; border-color:#53717b; }
+.mg-primary-button { background:#49bdb5; color:#092c2d; border:1px solid #5dd6ce; }
+.mg-primary-button:hover { background:#65d5cb; }
+.mg-account-error { color:#ffb0ba; font-size:12px; padding:12px 32px; }
+.mg-menu-toggle { display:none; }
+.mg-main { width:100%; max-width:1480px; margin:0 auto; padding:32px; }
+@media(max-width:950px) { .mg-app { grid-template-columns:196px minmax(0,1fr); } .mg-sidebar { padding:20px 10px; } .mg-topbar { padding:12px 20px; } .mg-main { padding:24px 20px; } }
+@media(max-width:700px) {
+  .mg-app { display:block; }
+  .mg-sidebar { position:static; height:auto; overflow:visible; padding:12px 14px; gap:14px; border-right:0; border-bottom:1px solid var(--mg-border); }
+  .mg-brand a { padding:0; }
+  .mg-menu-toggle { display:inline-flex; }
+  .mg-nav,.mg-workspace-status { display:none; }
+  .mg-menu-open .mg-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 8px; }
+  .mg-nav-link { padding:7px 5px; font-size:12px; gap:6px; }
+  .mg-nav-link svg { width:16px; height:16px; }
+  .mg-nav-label { margin-left:5px; }
+  .mg-topbar { min-height:53px; padding:10px 14px; }
+  .mg-workspace-name { display:none; }
+  .mg-account { width:100%; justify-content:flex-start; }
+  .mg-account-email { flex:1; }
+  .mg-main { padding:20px 14px; }
+}

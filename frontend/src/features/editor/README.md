@@ -1,6 +1,6 @@
 # MomentGrid Studio
 
-Authenticated full-screen workspace at `/studio`. It is the default authenticated route; Connections and GitHub Workspace remain accessible.
+Authenticated full-screen workspace at `/studio`. Home is the default authenticated route. Creation cards open Studio with the selected mode; Connections and GitHub Workspace remain accessible.
 
 ## Current implementation
 

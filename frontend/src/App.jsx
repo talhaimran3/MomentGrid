@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import ConnectionsPage from "./features/settings/ConnectionsPage.jsx";
+import AppLayout from "./layouts/AppLayout.jsx";
+import Dashboard from "./features/dashboard/Dashboard.jsx";
+import WorkspaceSection, { pendingSections } from "./features/dashboard/WorkspaceSection.jsx";
 import Studio from "./features/editor/Studio.jsx";
 import GitHubWorkspace from "./features/github/GitHubWorkspace.jsx";
-import { getSession, startGoogleSignIn } from "./api/auth.js";
+import { getSession, startGoogleSignIn, finishGoogleSignIn } from "./api/auth.js";
 
 const authErrors = {
   invalid_state:
@@ -52,7 +55,7 @@ function SignInPage({ authConfigured, error, loading }) {
           className="google-signin-button"
           type="button"
           disabled={!authConfigured || loading}
-          onClick={startGoogleSignIn}
+          onClick={() => startGoogleSignIn("home")}
         >
           Continue with Google
         </button>
@@ -78,6 +81,7 @@ export default function App() {
     getSession()
       .then((result) => {
         if (!active) return;
+        if (result.authenticated === true) finishGoogleSignIn();
         setSession({
           loading: false,
           authenticated: result.authenticated === true,
@@ -126,14 +130,17 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Navigate to="/studio" replace />} />
+        <Route path="/" element={<AppLayout email={session.email}><Dashboard /></AppLayout>} />
+        {pendingSections.map(section => (
+          <Route key={section.path} path={section.path} element={<AppLayout email={session.email}><WorkspaceSection section={section} /></AppLayout>} />
+        ))}
         <Route path="/studio" element={<Studio />} />
         <Route
           path="/connections"
           element={<ConnectionsPage email={session.email} />}
         />
         <Route path="/github-workspace" element={<GitHubWorkspace />} />
-        <Route path="*" element={<Navigate to="/studio" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );
