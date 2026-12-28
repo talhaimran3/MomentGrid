@@ -11,7 +11,7 @@ MomentGrid is a cloud-based, AI-powered video research, clipping, editing and co
 - **Development environment:** GitHub Codespaces.
 - **Initial infrastructure budget:** £0/month. No paid services, commitments or automatic upgrades without approval.
 - **Hardware:** Cloud-first; do not depend on the user's personal PC, office computer or RTX 3070. Local storage and GPU execution may be optional future providers.
-
+ 
 ## 2. Final technology stack
 
 | Component | Technology | Purpose |

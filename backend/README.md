@@ -24,6 +24,9 @@ git push origin main
 # Push to GitHub
 git push origin main
 
+
+unset GITHUB_TOKEN
+unset GH_TOKEN
 ---------------------------------------------
 gh auth switch --hostname github.com --user talhatlh3
 gh auth setup-git
