@@ -65,6 +65,22 @@ async function checkR2(env) {
   }
 }
 
+async function checkYouTube(env) {
+  const { google } = await import('googleapis');
+  const youtube = google.youtube({
+    version: 'v3',
+    auth: env.YOUTUBE_API_KEY
+  });
+
+  // Public metadata only. This one videos.list request costs 1 quota unit.
+  await youtube.videos.list({
+    part: ['id'],
+    chart: 'mostPopular',
+    regionCode: 'US',
+    maxResults: 1
+  });
+}
+
 async function boundedCheck(check) {
   let timer;
   try {
@@ -79,21 +95,21 @@ async function boundedCheck(check) {
   }
 }
 
-async function liveService(env, id, name, keys, check, success, failure) {
+async function liveService(env, id, name, keys, check, success, failure, category = 'Infrastructure') {
   if (!configured(env, keys)) {
-    return service(id, name, 'Infrastructure', 'not-configured', 'Required server configuration is missing.', keys);
+    return service(id, name, category, 'not-configured', 'Required server configuration is missing.', keys);
   }
   try {
     await boundedCheck(() => check(env));
-    return service(id, name, 'Infrastructure', 'connected', success, keys);
+    return service(id, name, category, 'connected', success, keys);
   } catch {
     // Never expose raw provider errors, connection strings or credentials.
-    return service(id, name, 'Infrastructure', 'check-failed', failure, keys);
+    return service(id, name, category, 'check-failed', failure, keys);
   }
 }
 
 export async function getConnections(env = process.env, checks = {
-  postgres: checkPostgres, redis: checkRedis, r2: checkR2
+  postgres: checkPostgres, redis: checkRedis, r2: checkR2, youtube: checkYouTube
 }) {
   const infrastructure = await Promise.all([
     liveService(env, 'neon', 'Neon PostgreSQL', ['DATABASE_URL'], checks.postgres,
@@ -107,12 +123,17 @@ export async function getConnections(env = process.env, checks = {
       'Bucket probe failed or timed out. Check bucket, endpoint and token permissions.')
   ]);
 
+  const research = await liveService(env, 'youtube', 'YouTube Data API', ['YOUTUBE_API_KEY'], checks.youtube,
+    'Public YouTube Data API request succeeded. API key is accepted; OAuth account access is not verified.',
+    'YouTube API probe failed or timed out. Check key restrictions, API enablement and quota.',
+    'Research & publishing');
+
   return {
     checkedAt: new Date().toISOString(),
     services: [
       service('backend', 'Web service API', 'Infrastructure', 'connected', 'The MomentGrid status endpoint responded.'),
       ...infrastructure,
-      configService(env, 'youtube', 'YouTube Data API', 'Research & publishing', ['YOUTUBE_API_KEY'], 'API key is set. No quota-consuming research request was made.'),
+      research,
       service('vidiq', 'vidIQ', 'Research & publishing', env.VIDIQ_ENABLED === 'true' ? 'configured' : 'not-configured',
         env.VIDIQ_ENABLED === 'true' ? 'Optional provider enabled; server-side integration not verified.' : 'Optional provider is disabled.', ['VIDIQ_ENABLED']),
       service('publishing', 'Platform publishing', 'Research & publishing', 'planned', 'Authorized platform accounts and publishing workflow are not implemented.'),
