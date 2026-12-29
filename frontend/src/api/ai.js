@@ -23,3 +23,14 @@ export const updateAIConfiguration = (provider, body, csrfToken) => request('/co
   headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
   body: JSON.stringify(body)
 });
+
+const post = (path, body, csrfToken) => request(path, {
+  method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
+  body: JSON.stringify(body)
+});
+export const getAIUsage = () => request('/usage');
+export const saveAIRouting = (body, csrfToken) => post('/routing', body, csrfToken);
+export const searchResearchVideos = (body, csrfToken) => post('/research/search', body, csrfToken);
+export const startResearchRun = (body, csrfToken) => post('/research/runs', body, csrfToken);
+export const getResearchRuns = () => request('/research/runs');
+export const getResearchRun = id => request('/research/runs/' + encodeURIComponent(id));

@@ -1,7 +1,7 @@
 import { resolveAIEnvironment } from './ai-configuration.js';
 import { describeAIModel } from './ai-model-catalog.js';
 
-// Free-tier text inference only. No tools, paid fallback or automatic retries.
+// Free-tier text inference only. Routing between explicitly approved models is handled separately.
 const geminiModels = ['gemini-3.1-flash-lite', 'gemma-4-26b-a4b-it', 'gemma-4-31b-it'];
 const groqModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
 const agnesModel = 'agnes-3.0-flash';
@@ -103,6 +103,10 @@ export function createAIService(env = process.env, fetcher = fetch, db) {
       return createAIServiceForEnvironment(await resolveAIEnvironment(env, db, id), fetcher).listModels(id, kind);
     },
     async generateText(id, model, prompt, maxTokens) {
+      const service = createAIServiceForEnvironment(await resolveAIEnvironment(env, db, id), fetcher);
+      return (await service.generateText(id, model, prompt, maxTokens)).output;
+    },
+    async generateTextDetailed(id, model, prompt, maxTokens) {
       return createAIServiceForEnvironment(await resolveAIEnvironment(env, db, id), fetcher).generateText(id, model, prompt, maxTokens);
     }
   };
@@ -116,7 +120,7 @@ function createAIServiceForEnvironment(env, fetcher) {
     return provider;
   }
 
-  async function request(url, headers, body) {
+  async function request(url, headers, body, onHeaders) {
     let response;
     try {
       response = await fetcher(url, {
@@ -126,6 +130,7 @@ function createAIServiceForEnvironment(env, fetcher) {
         redirect: 'error',
         signal: AbortSignal.timeout(30000)
       });
+      if (onHeaders) onHeaders(response.headers);
       if (!response.ok) {
         if (response.status === 402) throw new AIError(402, 'Provider requires payment or credits. No paid fallback was attempted.');
         if (response.status === 429) throw new AIError(429, 'Provider quota or rate limit reached. No paid fallback was attempted.');
@@ -216,9 +221,10 @@ function createAIServiceForEnvironment(env, fetcher) {
     }
     const models = await listModels(id);
     requireProvider(id);
-    if (!models.some(item => item.id === model)) throw new AIError(400, 'Model is not in the permitted free model list.');
+    if (!models.some(item => item.id === model)) throw new AIError(409, 'Model is not in the permitted free model list.');
     let result;
     let output;
+    let quota;
     if (id === 'gemini') {
       result = await request(googleBase + '/models/' + encodeURIComponent(model) + ':generateContent', googleHeaders(), {
         contents: [{ parts: [{ text: prompt }] }],
@@ -239,8 +245,12 @@ function createAIServiceForEnvironment(env, fetcher) {
         if (account.data?.is_free_tier !== true) {
           throw new AIError(409, 'OpenRouter must report an unfunded free account.');
         }
-        if (account.data.free_model_daily_requests?.remaining === 0) {
-          throw new AIError(429, 'Free model daily quota exhausted.');
+        const daily = account.data.free_model_daily_requests;
+        quota = quotaSnapshot('requests/day', daily?.limit, daily?.remaining, 'Before request');
+        if (daily?.remaining === 0) {
+          const error = new AIError(429, 'Free model daily quota exhausted.');
+          error.quota = quota;
+          throw error;
         }
         body.max_tokens = maxTokens;
         body.provider = { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0, image: 0 } };
@@ -259,12 +269,55 @@ function createAIServiceForEnvironment(env, fetcher) {
         freellmapi: [id === 'freellmapi' ? gatewayBase() : '', env.FREELLMAPI_API_KEY]
       };
       const [base, key] = endpoints[id];
-      result = await request(base + '/chat/completions', bearer(key), body);
+      try {
+        result = await request(base + '/chat/completions', bearer(key), body, headers => {
+          if (id === 'groq') {
+            const tokenLimit = headers.get('x-ratelimit-limit-tokens');
+            const remaining = headers.get('x-ratelimit-remaining-tokens');
+            if (tokenLimit !== null && remaining !== null) quota = quotaSnapshot('tokens/minute', Number(tokenLimit), Number(remaining), 'Response headers');
+          }
+        });
+      } catch (error) {
+        error.quota = quota;
+        throw error;
+      }
       output = result.choices?.[0]?.message?.content;
     }
-    if (typeof output !== 'string' || !output.trim()) throw new AIError(502, 'Model returned no text. Try another permitted model.');
-    return output.trim().slice(0, 8000);
+    const usage = reportedTokenUsage(id, result);
+    if (typeof output !== 'string' || !output.trim()) {
+      const error = new AIError(502, 'Model returned no text. Try another permitted model.');
+      error.usage = usage;
+      error.quota = quota;
+      throw error;
+    }
+    return { output: output.trim().slice(0, 8000), usage, ...(quota ? { quota } : {}) };
   }
 
   return { listModels, generateText };
+}
+
+// Only report counts that actually came back from the provider. Missing is not zero.
+export function reportedTokenUsage(provider, result) {
+  const count = value => Number.isInteger(value) && value >= 0 && value <= 2147483647 ? value : null;
+  let inputTokens, outputTokens, totalTokens;
+  if (provider === 'gemini') {
+    inputTokens = count(result.usageMetadata?.promptTokenCount);
+    outputTokens = count(result.usageMetadata?.candidatesTokenCount);
+    totalTokens = count(result.usageMetadata?.totalTokenCount);
+  } else if (provider === 'ollama') {
+    inputTokens = count(result.prompt_eval_count);
+    outputTokens = count(result.eval_count);
+    totalTokens = inputTokens !== null && outputTokens !== null ? count(inputTokens + outputTokens) : null;
+  } else {
+    inputTokens = count(result.usage?.prompt_tokens);
+    outputTokens = count(result.usage?.completion_tokens);
+    totalTokens = count(result.usage?.total_tokens);
+  }
+  return { inputTokens, outputTokens, totalTokens };
+}
+
+// Provider snapshots have different units and windows; never treat them as daily token balances.
+function quotaSnapshot(unit, limit, remaining, source) {
+  if (!Number.isSafeInteger(limit) || limit <= 0 || !Number.isSafeInteger(remaining) || remaining < 0 || remaining > limit) return undefined;
+  return { unit, limit, remaining, source, observedAt: new Date().toISOString() };
 }

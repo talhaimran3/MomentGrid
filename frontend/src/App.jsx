@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import ResearchPage from "./features/research/ResearchPage.jsx";
 import AIModelsPage from "./features/settings/AIModelsPage.jsx";
 import ConnectionsPage from "./features/settings/ConnectionsPage.jsx";
 import AppLayout from "./layouts/AppLayout.jsx";
@@ -179,10 +180,11 @@ export default function App() {
           !session.authenticated ? <Route path="*" element={<Navigate to={"/login" + window.location.search} replace />} /> :
           <>
             <Route path="/dashboard" element={<AppLayout email={session.email}><Dashboard /></AppLayout>} />
-            {pendingSections.filter(section => section.path !== "/projects").map(section => (
+            {pendingSections.filter(section => section.path !== "/projects" && section.path !== "/research").map(section => (
           <Route key={section.path} path={section.path} element={<AppLayout email={session.email}><WorkspaceSection section={section} /></AppLayout>} />
         ))}
         <Route path="/approvals" element={<Navigate to="/publishing" replace />} />
+        <Route path="/research" element={<AppLayout email={session.email}><ResearchPage /></AppLayout>} />
         <Route path="/publishing" element={<AppLayout email={session.email}><PublishingPage /></AppLayout>} />
         <Route path="/projects" element={<AppLayout email={session.email}><Projects /></AppLayout>} />
         <Route path="/ai-models" element={<AppLayout email={session.email}><AIModelsPage /></AppLayout>} />

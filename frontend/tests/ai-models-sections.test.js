@@ -52,3 +52,14 @@ test('diagnostics cannot run without an explicitly loaded eligible text model', 
   assert.match(html, /<button[^>]*disabled=""[^>]*>Run text diagnostic/);
   assert.ok(html.includes('No model lists loaded or diagnostics run yet.'));
 });
+
+test('usage and fallback layout exposes measured data, ordered models and accessible switch notifications', async () => {
+  const usage = await server.ssrLoadModule('/src/features/settings/AIUsageView.jsx');
+  const html = renderToStaticMarkup(createElement(usage.default, { providers, entries, csrfToken: 'fixture', busy: '' }));
+  for (const label of ["AI usage", 'Free-only fallback chain', 'Save chain and thresholds', 'Recent model activity', 'provider account balance']) assert.ok(html.includes(label), label);
+  const events = [{ provider: 'gemini', model: 'gemini-model', status: 'failed', reason: 'Quota reached' }, { provider: 'groq', model: 'groq-model', status: 'running' }];
+  const status = renderToStaticMarkup(createElement(usage.AttemptHistory, { attempts: events }));
+  assert.match(status, /Switched to /);
+  assert.match(status, /aria-live="polite"/);
+  assert.match(status, /Quota reached/);
+});

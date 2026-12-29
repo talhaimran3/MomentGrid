@@ -88,6 +88,7 @@ model PublishingJob {
   analysisState   String              @default("idle")
   analysis        Json?
   analysisError   String?
+  analysisAttempts Json?
   uploadWarning   String?
   status          PublishingStatus    @default(DRAFT)
   title           String
@@ -166,4 +167,42 @@ model AiProviderConfiguration {
   confirmedFingerprint String?
   revision             String
   updatedAt            DateTime @updatedAt
+}
+
+
+// Workspace-wide free-only routing settings and measured inference attempts.
+model AiRoutingPolicy {
+  id             String   @id
+  chain          Json
+  providerLimits Json
+  updatedAt      DateTime @updatedAt
+}
+
+model AiUsageEvent {
+  id           String   @id @default(cuid())
+  runId        String
+  task         String
+  provider     String
+  model        String
+  status       String
+  reason       String?
+  inputTokens  Int?
+  outputTokens Int?
+  totalTokens  Int?
+  quota        Json?
+  createdAt    DateTime @default(now())
+  @@index([createdAt, provider, model])
+  @@index([runId, createdAt])
+}
+
+model ResearchRun {
+  id        String   @id
+  owner     String
+  topic     String
+  status    String
+  result    String?  @db.Text
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([owner, createdAt])
 }

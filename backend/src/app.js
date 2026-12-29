@@ -22,9 +22,9 @@ export function createApp(github = githubApp()) {
   app.use(express.json({ limit: '1mb' }));
   // Do not let Express's development error page echo malformed credential JSON.
   app.use((error, req, res, next) => {
-    if (!req.path.startsWith('/api/ai/configuration')) return next(error);
+    if (!req.path.startsWith('/api/ai/')) return next(error);
     res.set('Cache-Control', 'no-store');
-    return res.status(error.status === 413 ? 413 : 400).json({ error: 'Invalid AI configuration request body.' });
+    return res.status(error.status === 413 ? 413 : 400).json({ error: req.path.startsWith('/api/ai/configuration') ? 'Invalid AI configuration request body.' : 'Invalid AI request body.' });
   });
   app.use('/api', healthRouter);
   app.use('/api/auth', authRouter);

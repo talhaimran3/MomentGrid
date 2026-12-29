@@ -116,3 +116,18 @@ Optional environment settings: `OLLAMA_BINARY` (path to installed executable), `
 Separate worker on the same host: use the existing `OLLAMA_BASE_URL=http://127.0.0.1:11434` and `OLLAMA_LOCAL_ONLY=true` environment settings, then run `npm run worker`. A separate worker host needs Ollama and the same installed model on that host; launch it with `npm run worker:ollama`. Do not launch two managed daemons on the same port. A hosted web service cannot access Ollama on your desktop through localhost.
 
 In Connections → AI providers → Ollama, refresh configuration, load installed text models and explicitly run a diagnostic. The existing free-only filters reject cloud and remote variants. Publishing uses the same adapter. The model must fit the host: small free web-service instances may not have sufficient RAM or disk, and ephemeral hosting may require manually reinstalling weights after redeployment. No paid API, subscription, or infrastructure upgrade is enabled by the launcher.
+
+### Research and free-only AI routing
+
+Apply the additive database migration in the backend (using your existing Neon connection):
+```bash
+npx prisma migrate deploy
+npx prisma generate
+```
+Restart both the API and BullMQ media worker. No new paid service is required.
+
+In **AI Models → Usage & fallback**, load models from a configured provider, choose your preferred primary and up to four alternatives, order the chain and save. The existing daily free-tier confirmations, live model allowlists, gateway checks and local Ollama restrictions apply to every attempt. No automatic paid fallback. Diagnostic tests stay on the selected model. Publishing can use the chain only after explicitly approving sharing the transcript and notes with the displayed alternatives. Existing upload approval is unchanged.
+
+Usage is recorded for Research, Publishing analysis and diagnostics with PostgreSQL configured. The page shows UTC-day totals of provider-reported tokens, attempts and failures by provider/model. Missing token totals are unknown, not zero. OpenRouter free-request counters (before a request) and Groq token-per-minute headers (at response time) are shown as timestamped snapshots when returned; they are not interchangeable with the daily ledger. Set optional provider or per-model daily tracked-token thresholds to skip exhausted entries; these are local thresholds based on recorded totals, not live external account balances or guaranteed hard caps. A request can cross a threshold, and usage outside MomentGrid or unreported usage is not visible. All providers may still enforce independent quotas. The app stops after the approved chain is exhausted. No keys, prompt text, responses or upstream error payloads enter the usage ledger.
+
+In **Research**, use the existing server-side YouTube Data API key (YOUTUBE_API_KEY) or connect YouTube with read-only access, then search a keyword or hashtag. Each explicit search retrieves one page of up to 25 videos and a batched statistics lookup. The page displays source counts and upload dates; the optional duration filter is not a verified Shorts category. The shortlist is page-session-only. AI Strategy uses your own topic and observations, not competitor video files or raw YouTube API metrics. It queues one approved task and shows model switches and suggestions for review. No automatic scraping, downloading, uploads or publishing.

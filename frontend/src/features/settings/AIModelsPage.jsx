@@ -2,17 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getAIProviders, getAIModels, testAIModel } from '../../api/ai.js';
 import { CatalogueView, ConnectionsView, DiagnosticsView, TaskAssignmentsView, emptyFilters } from './AIModelSections.jsx';
 import { buildCatalogue, catalogueKey, combineProviders, liveKey, makeTaskPreference, readTaskPreferences, taskPreferenceKey } from './ai-models-catalogue.js';
+import AIUsageView from './AIUsageView.jsx';
 import './ai-models.css';
 
 const tabs = [
   ['catalogue', 'Model catalogue'],
   ['connections', 'Connections'],
   ['assignments', 'Task assignments'],
+  ['usage', 'Usage & fallback'],
   ['diagnostics', 'Diagnostics']
 ];
 
 export default function AIModelsPage() {
-  const [tab, setTab] = useState('catalogue');
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'usage' ? 'usage' : 'catalogue');
   const [providers, setProviders] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [labels, setLabels] = useState({});
@@ -182,7 +184,7 @@ export default function AIModelsPage() {
       <div className="mg-ai-metric"><small>Configured adapters</small><strong>{configuredCount}</strong></div>
       <div className="mg-ai-metric"><small>Assigned tasks</small><strong>{assignedCount} <span>/ {tasks.length}</span></strong></div>
     </div>
-    <div className="mg-ai-policy"><div><strong>Free-only mode · £0 paid API budget</strong><p>No automatic inference or paid fallback. Trial, browser, local and unverified catalogue options are not guaranteed free APIs. Keep paid billing disabled.</p></div><small>Catalogue documentation checked: {checkedOn || '—'}</small></div>
+    <div className="mg-ai-policy"><div><strong>Free-only mode · £0 paid API budget</strong><p>No paid fallback. AI tasks run only after authorization. Trial, browser, local and unverified catalogue options are not guaranteed free APIs. Keep paid billing disabled.</p></div><small>Catalogue documentation checked: {checkedOn || '—'}</small></div>
     <nav className="mg-ai-tabs" aria-label="AI Models sections">{tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} className={tab === id ? 'selected' : ''} onClick={() => setTab(id)}>{label}</button>)}</nav>
     {error && <p className="mg-ai-error" role="alert">{error}</p>}
     {notice && <p className="mg-ai-notice" role="status">{notice}</p>}
@@ -190,6 +192,7 @@ export default function AIModelsPage() {
       {tab === 'catalogue' && <CatalogueView {...shared} tasks={tasks} filters={filters} onFilters={setFilters} activeTaskId={taskId} onTask={chooseTask} selectedKey={selectedKey} onSelect={setSelectedKey} onAssign={assignFromCatalogue} onDiagnostic={openDiagnostic}/>}
       {tab === 'connections' && <ConnectionsView {...shared} onBrowse={browseProvider}/>}
       {tab === 'assignments' && <TaskAssignmentsView {...shared} tasks={tasks} saved={saved} taskId={taskId} providerId={assignmentProvider} modelId={assignmentModel} onTask={chooseTask} onProvider={id => { setAssignmentProvider(id); setAssignmentModel(''); }} onModel={setAssignmentModel} onSave={savePreference} onClear={clearPreference} onBrowse={browseKind}/>}
+      {tab === 'usage' && <AIUsageView {...shared} csrfToken={csrfToken}/>}
       {tab === 'diagnostics' && <DiagnosticsView {...shared} providerId={diagnosticProvider} modelId={diagnosticModel} onProvider={id => { setDiagnosticProvider(id); setDiagnosticModel(''); }} onModel={setDiagnosticModel} onTest={runDiagnostic} history={history}/>}
     </>}
   </div>;

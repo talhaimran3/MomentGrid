@@ -7,6 +7,7 @@ import { createR2Storage } from '../integrations/storage/r2.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { resolveAIEnvironment } from '../services/ai-configuration.js';
 import { aiProviders } from '../services/ai.js';
+import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { validId } from '../services/studio-document.js';
 import { exportFiles, thumbnailFiles, validateMetadata, fail } from '../services/publishing.js';
 
@@ -95,12 +96,19 @@ export function createPublishingRouter(db = prisma, storage = createR2Storage, q
   router.post('/drafts/:id/analyze', wrap(async (req, res) => {
     const job = await draft(req);
     if (job.status !== 'DRAFT' || ['queued','running'].includes(job.analysisState)) fail(409, 'Draft is not available for analysis.');
-    const { provider, model, context = '', consent } = req.body;
+    const { provider, model, context = '', consent, fallbackChain } = req.body;
     if (consent !== true || typeof context !== 'string' || context.length > 2000 || typeof model !== 'string' || model.length > 200 || !aiProviders(await resolveAIEnvironment(process.env, db, provider)).some(p => p.id === provider && p.ready)) fail(400, 'Choose a configured free model and confirm transcript sharing.');
+    let chain;
+    if (fallbackChain !== undefined) {
+      const approved = validateChain(fallbackChain);
+      const current = (await getRoutingPolicy(db)).chain;
+      if (JSON.stringify(approved) !== JSON.stringify(current)) fail(409, 'Fallback chain changed. Refresh and consent to the current models.');
+      chain = validateChain([{ provider, model }, ...approved.filter(item => item.provider !== provider || item.model !== model).slice(0, 4)]);
+    }
     const queueId = 'analysis-' + randomUUID();
-    const claimed = await db.publishingJob.updateMany({ where: { id: job.id, status: 'DRAFT', analysisState: { notIn: ['queued','running'] } }, data: { analysisState: 'queued', analysisError: null, analysisQueueId: queueId } });
+    const claimed = await db.publishingJob.updateMany({ where: { id: job.id, status: 'DRAFT', analysisState: { notIn: ['queued','running'] } }, data: { analysisState: 'queued', analysisError: null, analysisAttempts: [], analysisQueueId: queueId } });
     if (!claimed.count) fail(409, 'Analysis already queued.');
-    try { await queue().add('publishing-analysis', { id: job.id, provider, model, context }, { jobId: queueId, attempts: 1 }); }
+    try { await queue().add('publishing-analysis', { id: job.id, provider, model, context, ...(chain ? { chain } : {}) }, { jobId: queueId, attempts: 1 }); }
     catch { await db.publishingJob.updateMany({ where: { id: job.id, analysisState: 'queued', analysisQueueId: queueId }, data: { analysisState: 'failed', analysisError: 'Queue unavailable.' } }); fail(503, 'Queue unavailable.'); }
     res.json({ ok: true });
   }));

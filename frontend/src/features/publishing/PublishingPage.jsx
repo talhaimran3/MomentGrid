@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getYoutubeUploadCount } from '../../api/auth.js';
-import { getAIProviders, getAIModels } from '../../api/ai.js';
+import { getAIProviders, getAIModels, getAIUsage } from '../../api/ai.js';
 import { getPublishing, createDraft, getPreview, updateDraft } from '../../api/publishing.js';
+import { AttemptHistory } from '../settings/AIUsageView.jsx';
+import '../settings/ai-models.css';
 import './publishing.css';
 
 const categories = [
@@ -45,6 +47,8 @@ function DraftEditor({ job, channel, source, refresh }) {
   const [model, setModel] = useState(() => readPreference().model || '');
   const [context, setContext] = useState('');
   const [consent, setConsent] = useState(false);
+  const [useFallback, setUseFallback] = useState(false);
+  const [fallbackChain, setFallbackChain] = useState([]);
   const [approval, setApproval] = useState(false);
   const [rights, setRights] = useState(false);
   const [pending, setPending] = useState('');
@@ -58,6 +62,7 @@ function DraftEditor({ job, channel, source, refresh }) {
   };
   useEffect(() => {
     let active = true;
+    getAIUsage().then(data => { if (active) setFallbackChain(data.policy.chain || []); }).catch(() => {});
     getAIProviders().then(data => { if (active) setProviders(data.providers.filter(p => p.ready && p.capabilities.includes('text'))); })
       .catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
@@ -77,7 +82,7 @@ function DraftEditor({ job, channel, source, refresh }) {
   async function act(action) {
     setPending(action); setError(''); setNotice('');
     try {
-      const body = action === 'analyze' ? { provider, model, context, consent } : {
+      const body = action === 'analyze' ? { provider, model, context, consent, ...(useFallback ? { fallbackChain } : {}) } : {
         ...form, tags: form.tags.split(',').map(t => t.trim()).filter(Boolean), hashtags: form.hashtags.split(/\s+/).filter(Boolean),
         scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : null,
         madeForKids: form.madeForKids === '' ? null : form.madeForKids === 'true',
@@ -106,14 +111,17 @@ function DraftEditor({ job, channel, source, refresh }) {
       <h3>Analyze video &amp; generate metadata</h3>
       <p>Transcribes the rendered video locally with Whisper, then sends speech text and optional visual notes to a selected free model. Does not inspect video frames or verify trending keywords.</p>
       <div className="pub-two">
-        <label>AI provider<select value={provider} onChange={e => { setProvider(e.target.value); setModel(''); }} disabled={locked}><option value="">Select configured provider</option>{providers.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        <label>Model<select value={model} onChange={e => setModel(e.target.value)} disabled={locked}><option value="">Select model</option>{models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+        <label>AI provider<select value={provider} onChange={e => { setProvider(e.target.value); setModel(''); setConsent(false); }} disabled={locked}><option value="">Select configured provider</option>{providers.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label>Model<select value={model} onChange={e => { setModel(e.target.value); setConsent(false); }} disabled={locked}><option value="">Select model</option>{models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
       </div>
       <label>Visual context / target audience (optional)<textarea rows={3} maxLength={2000} value={context} onChange={e => setContext(e.target.value)} disabled={locked} placeholder="Describe visuals or audience, especially for silent videos." /></label>
-      <label className="pub-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={locked}/> Allow sharing this transcript and notes with the selected AI provider.</label>
+      <label className="pub-check"><input type="checkbox" checked={useFallback} disabled={locked || !fallbackChain.length} onChange={e => { setUseFallback(e.target.checked); setConsent(false); }}/> Use my approved free-only fallback chain if the primary model fails.</label>
+      {useFallback && <p>Approved alternatives: {fallbackChain.filter(c => c.provider !== provider || c.model !== model).slice(0, 4).map(c => c.provider + ' · ' + c.model).join(' → ') || 'None besides the selected model'}</p>}
+      <label className="pub-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={locked}/> Allow sharing this transcript and notes with the selected model{useFallback ? ' and the listed fallback models' : ''}.</label>
       <div className="pub-actions"><button className="mg-primary-button" disabled={locked || !consent || !models.some(m => m.id === model)} onClick={() => act('analyze')}>{busyAnalysis(job) || pending === 'analyze' ? 'Analyzing / queued…' : 'Generate suggestions'}</button><Link to="/ai-models">Configure free models</Link></div>
+      <AttemptHistory attempts={job.analysisAttempts || []}/>
       {job.analysisError && <p role="alert" className="pub-error">{job.analysisError}</p>}
-      {job.analysis && <article className="pub-suggestion"><h3>AI suggestions</h3><p>{job.analysis.basis} · {job.analysis.model}</p><strong>{job.analysis.title}</strong><p>{job.analysis.description}</p><p>Tags: {job.analysis.tags.join(', ')}</p><p>{job.analysis.hashtags.join(' ')}</p><details><summary>Transcript used</summary><p>{job.analysis.transcript || 'No speech detected.'}</p></details><button className="mg-secondary-button" disabled={locked} onClick={applySuggestions}>Apply suggestions</button></article>}
+      {job.analysis && <article className="pub-suggestion"><h3>AI suggestions</h3><p>{job.analysis.basis} · {job.analysis.provider} · {job.analysis.model}</p><strong>{job.analysis.title}</strong><p>{job.analysis.description}</p><p>Tags: {job.analysis.tags.join(', ')}</p><p>{job.analysis.hashtags.join(' ')}</p><details><summary>Transcript used</summary><p>{job.analysis.transcript || 'No speech detected.'}</p></details><button className="mg-secondary-button" disabled={locked} onClick={applySuggestions}>Apply suggestions</button></article>}
     </section>}
     <h3>Video details</h3>
     <fieldset disabled={locked}>
