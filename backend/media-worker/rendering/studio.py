@@ -203,7 +203,7 @@ def render(doc, resolution, output_format="mp4"):
         filters.append("[0:v]" + ",".join(video_filters) + "[v]")
     if len(labels) > 1:
         filters.append("".join(f"[{label}]" for label in labels) +
-                       f"amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.95[a]")
+                       f"amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.95[a]")
     if filters:
         args += ["-filter_complex", ";".join(filters)]
     args += ["-map", "[v]" if video_filters else "0:v", "-map", "[a]" if len(labels) > 1 else "0:a",
