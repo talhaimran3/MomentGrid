@@ -8,7 +8,7 @@ import InspectorPanel from './InspectorPanel.jsx';
 import Timeline from './Timeline.jsx';
 import ClipDialog from './ClipDialog.jsx';
 import './studio.css';
-import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob } from '../../api/studio.js';
+import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob, downloadVoiceover } from '../../api/studio.js';
 import ClippingTools from './ClippingTools.jsx';
 import RankingTools from './RankingTools.jsx';
 import { MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
@@ -119,13 +119,11 @@ export default function Studio() {
   }, [job?.id, projectId]);
 
   useEffect(() => {
-    if (job?.kind !== 'voiceover' || job.state !== 'completed' || !job.downloadUrl ||
+    if (job?.kind !== 'voiceover' || job.state !== 'completed' || !projectId ||
         voiceoverImportJob.current === job.id) return;
     voiceoverImportJob.current = job.id;
     (async () => {
-      const response = await fetch(job.downloadUrl);
-      if (!response.ok) throw new Error('Could not download the generated voiceover.');
-      const audio = await response.blob();
+      const audio = await downloadVoiceover(projectId, job.id);
       const file = new File([audio], 'momentgrid-voiceover.wav', { type: 'audio/wav' });
       await importFiles([file]);
       setNotice('English voiceover generated and added to your media library.');
@@ -133,7 +131,7 @@ export default function Studio() {
       voiceoverImportJob.current = null;
       setError(e.message);
     });
-  }, [job?.id, job?.kind, job?.state, job?.downloadUrl]);
+  }, [job?.id, job?.kind, job?.state, projectId]);
 
   useEffect(() => {
     if (!projectId || loadFailed) return;
