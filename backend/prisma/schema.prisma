@@ -124,6 +124,8 @@ model StudioAsset {
   projectId String
   mimeType  String
   sizeBytes Int
+  ready     Boolean @default(true)
+  uploadExpiresAt DateTime?
   project   StudioProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
   @@id([projectId, id])
 }

@@ -1,5 +1,6 @@
-export default function Timeline({ clips, assets, selectedId, onSelect, onMove, onRemove, onSplit, canSplit, caption }) {
-  const duration = clips.reduce((sum, clip) => sum + clip.end - clip.start, 0);
+import { clipDuration, timelineDuration } from './studio-tools.js';
+export default function Timeline({ clips, assets, selectedId, onSelect, onMove, onRemove, onSplit, canSplit, caption, ranking }) {
+  const duration = timelineDuration(clips);
   const selectedIndex = clips.findIndex(clip => clip.id === selectedId);
   return (
     <section className="studio-timeline studio-panel" aria-label="Timeline">
@@ -20,8 +21,8 @@ export default function Timeline({ clips, assets, selectedId, onSelect, onMove, 
             {clips.map((clip, index) => {
               const asset = assets.find(item => item.id === clip.assetId);
               return <button key={clip.id} aria-pressed={clip.id === selectedId} className={'studio-timeline-clip ' + (clip.id === selectedId ? 'is-selected' : '')}
-                style={{ width: Math.max(100, Math.min(420, (clip.end - clip.start) * 35)) }} onClick={() => onSelect(clip.id)}>
-                <small>{String(index + 1).padStart(2, '0')} · {(clip.end - clip.start).toFixed(1)}s</small><strong title={asset?.name}>{asset?.name || 'Media'}</strong>
+                style={{ width: Math.max(100, Math.min(420, clipDuration(clip) * 35)) }} onClick={() => onSelect(clip.id)}>
+                <small>{ranking && clip.rank ? "#" + clip.rank : String(index + 1).padStart(2, "0")} · {clipDuration(clip).toFixed(1)}s</small><strong title={asset?.name}>{clip.label || asset?.name || 'Media'}</strong>
               </button>;
             })}
           </div>

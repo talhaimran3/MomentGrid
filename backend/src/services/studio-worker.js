@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, rm, writeFile, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, stat, rename } from 'node:fs/promises';
 import { createWriteStream, createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { tmpdir } from 'node:os';
@@ -8,30 +8,45 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import prisma from '../config/prisma.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
-import { validateDocument, validId, assetKey, outputKey, MAX_FILE } from './studio-document.js';
+import { validateDocument, validateSelection, documentForClip, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT } from './studio-document.js';
 
 const run = promisify(execFile);
 const worker = fileURLToPath(new URL('../../media-worker/', import.meta.url));
+const inputFormats = 'mov,matroska,webm,avi,mpegts';
 export async function processStudioJob(job, db = prisma, makeStorage = createR2Storage) {
-  const { id, projectId, doc, clipId, resolution } = job.data;
+  const { id, projectId, doc, clipId, clipIds, resolution, sourceId, scanStart, scanEnd } = job.data;
   if (!validId(id) || !validId(projectId)) throw new Error('Invalid Studio job.');
   const record = await db.studioJob.findFirst({ where: { id, projectId } });
   if (!record || record.kind !== job.name.slice(7)) throw new Error('Unknown Studio job.');
   let directory;
+  let storage;
+  const uploaded = [];
+  let uploadedBytes = 0;
   async function update(state, progress, result) {
     await db.studioJob.update({ where: { id }, data: { state, progress, ...(result ? { result } : {}) } });
     await job.updateProgress(progress);
   }
   try {
-    if (!validateDocument(doc)) throw new Error('Empty project.');
-    const storage = makeStorage();
+    const duration = validateDocument(doc);
+    if (record.kind !== 'scenes' && !duration) throw new Error('Empty project.');
+    const selection = record.kind === 'extract' ? validateSelection(doc, clipIds) : [];
+    const clip = doc.clips.find(c => c.id === clipId);
+    if (record.kind === 'transcription' && !clip) throw new Error('Missing clip.');
+    if (record.kind === 'scenes') {
+      const asset = doc.assets.find(a => a.id === sourceId && a.kind === 'video');
+      if (!asset || !Number.isFinite(scanStart) || !Number.isFinite(scanEnd) || scanStart < 0 ||
+          scanEnd > asset.duration || scanEnd - scanStart < 1 || scanEnd - scanStart > 600) throw new Error('Invalid scene range.');
+    }
+    storage = makeStorage();
     const root = process.env.MEDIA_WORK_DIR || tmpdir();
     await mkdir(root, { recursive: true });
     directory = await mkdtemp(join(root, 'momentgrid-studio-'));
     await update('active', 5);
-    const clip = doc.clips.find(c => c.id === clipId);
-    const ids = record.kind === 'transcription' ? [clip.assetId] :
-      [...new Set([...doc.clips, ...doc.tracks].map(c => c.assetId).filter(Boolean))];
+    let inputs = [doc];
+    if (selection.length) inputs = selection.map(item => documentForClip(doc, item));
+    let ids = [...new Set(inputs.flatMap(input => [...input.clips, ...input.tracks].map(c => c.assetId).filter(Boolean)))];
+    if (record.kind === 'transcription') ids = [clip.assetId];
+    if (record.kind === 'scenes') ids = [sourceId];
     for (const asset of ids) {
       const response = await storage.get(assetKey(projectId, asset));
       if (!response.ContentLength || response.ContentLength > MAX_FILE) {
@@ -43,30 +58,82 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
     await update('active', 25);
     const options = { cwd: directory, timeout: 900000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
       env: { ...process.env, HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1' } };
+    const python = process.env.PYTHON_PATH || 'python';
+    const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
     if (record.kind === 'transcription') {
-      // Extract only the selected trim range before transcribing.
-      await run(process.env.FFMPEG_PATH || 'ffmpeg', ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
-        '-format_whitelist', 'mov,matroska,webm,avi,mpegts', '-ss', String(clip.start), '-i', 'media-' + clip.assetId, '-t', String(clip.end - clip.start),
+      await run(ffmpeg, ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
+        '-format_whitelist', inputFormats, '-ss', String(clip.start), '-i', 'media-' + clip.assetId, '-t', String(clip.end - clip.start),
         '-vn', '-ar', '16000', '-ac', '1', 'speech.wav'], { ...options, timeout: 120000 });
-      const response = await run(process.env.PYTHON_PATH || 'python', [join(worker, 'analysis_cli.py'), 'transcription', join(directory, 'speech.wav')], options);
-      const result = JSON.parse(response.stdout);
-      await update('completed', 100, { ...result, clip });
+      const response = await run(python, [join(worker, 'analysis_cli.py'), 'transcription', join(directory, 'speech.wav')], options);
+      await update('completed', 100, { ...JSON.parse(response.stdout), clip });
+    } else if (record.kind === 'scenes') {
+      // Analyze a bounded low-resolution copy; the original remains untouched.
+      await run(ffmpeg, ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
+        '-format_whitelist', inputFormats, '-ss', String(scanStart), '-i', 'media-' + sourceId,
+        '-t', String(scanEnd - scanStart), '-an', '-vf', 'scale=-2:360,fps=15', '-c:v', 'libx264', '-threads', '2', 'scene.mp4'], options);
+      const response = await run(python, [join(worker, 'analysis_cli.py'), 'scene', join(directory, 'scene.mp4')], options);
+      const scenes = JSON.parse(response.stdout).map(scene => ({ start: scanStart + scene.start, end: Math.min(scanEnd, scanStart + scene.end) }))
+        .filter(scene => scene.end - scene.start >= 0.1).slice(0, 1000);
+      await update('completed', 100, { sourceId, scenes });
     } else {
       if (![720, 1080].includes(resolution)) throw new Error('Invalid resolution.');
-      await writeFile(join(directory, 'document.json'), JSON.stringify(doc));
-      await run(process.env.PYTHON_PATH || 'python', [join(worker, 'rendering/studio.py'), String(resolution)], options);
-      const output = join(directory, 'output.mp4');
-      const { size } = await stat(output);
-      const previous = await db.studioJob.findMany({ where: { projectId, kind: 'render', state: 'completed' }, select: { result: true } });
+      const previous = await db.studioJob.findMany({ where: { projectId, kind: { in: ['render', 'extract'] }, state: { in: ['completed', 'failed'] } }, select: { result: true } });
       const used = previous.reduce((sum, row) => sum + (row.result?.size || 0), 0);
-      if (!size || size + used > 250 * 1024 * 1024) throw new Error('Export exceeds output limit.');
-      await update('active', 90);
-      await storage.put(outputKey(projectId, id), createReadStream(output), 'video/mp4', size);
-      await update('completed', 100, { size });
+      let total = used;
+      const files = [];
+      const deadline = Date.now() + 900000;
+      for (let i = 0; i < inputs.length; i++) {
+        if (Date.now() >= deadline) throw new Error('Processing time limit reached.');
+        await writeFile(join(directory, 'document.json'), JSON.stringify(inputs[i]));
+        await run(python, [join(worker, 'rendering/studio.py'), String(resolution)], { ...options, timeout: Math.max(1, deadline - Date.now()) });
+        const source = join(directory, 'output.mp4');
+        const { size } = await stat(source);
+        total += size;
+        if (!size || total > MAX_OUTPUT) throw new Error('Export exceeds output limit.');
+        const fileId = selection[i]?.id || id;
+        const path = join(directory, 'export-' + fileId + '.mp4');
+        await rename(source, path);
+        files.push({ id: fileId, label: selection[i]?.label || 'Clip ' + (i + 1), size, path });
+        await update('active', 25 + Math.round(55 * (i + 1) / inputs.length));
+      }
+      if (record.kind === 'render') {
+        const key = outputKey(projectId, id);
+        uploaded.push(key);
+        uploadedBytes += files[0].size;
+        await storage.put(key, createReadStream(files[0].path), 'video/mp4', files[0].size);
+        await update('completed', 100, { size: files[0].size });
+      } else {
+        let zipSize = 0;
+        const zipPath = join(directory, 'clips.zip');
+        // Store independent clips and a ZIP when both fit the shared output allowance.
+        if (files.length > 1 && total + (total - used) + 65536 <= MAX_OUTPUT) {
+          await run(python, ['-m', 'zipfile', '-c', zipPath, ...files.map(file => file.path)], options);
+          zipSize = (await stat(zipPath)).size;
+          if (total + zipSize > MAX_OUTPUT) zipSize = 0;
+        }
+        for (const file of files) {
+          const key = clipKey(projectId, id, file.id);
+          uploaded.push(key);
+          uploadedBytes += file.size;
+          await storage.put(key, createReadStream(file.path), 'video/mp4', file.size);
+        }
+        if (zipSize) {
+          const key = zipKey(projectId, id);
+          uploaded.push(key);
+          uploadedBytes += zipSize;
+          await storage.put(key, createReadStream(zipPath), 'application/zip', zipSize);
+        }
+        await update('completed', 100, { size: total - used + zipSize, zipSize, files: files.map(({ path, ...file }) => file) });
+      }
     }
     return { ok: true };
   } catch {
-    await db.studioJob.update({ where: { id }, data: { state: 'failed' } });
+    // Remove incomplete batch outputs. If cleanup fails, persist keys for project deletion.
+    const leftovers = [];
+    for (const key of uploaded) {
+      try { await storage.remove(key); } catch { leftovers.push(key); }
+    }
+    await db.studioJob.update({ where: { id }, data: { state: 'failed', ...(leftovers.length ? { result: { leftovers, size: uploadedBytes } } : {}) } });
     throw new Error('Studio processing failed. Check worker dependencies, source media and resource limits.');
   } finally {
     if (directory) await rm(directory, { recursive: true, force: true });

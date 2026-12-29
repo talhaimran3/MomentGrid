@@ -1,8 +1,16 @@
-export const MAX_FILE = 50 * 1024 * 1024;
+export const MAX_FILE = 400 * 1024 * 1024;
+export const MAX_PROJECT_MEDIA = 500 * 1024 * 1024;
+export const MAX_OUTPUT = 250 * 1024 * 1024;
+export const MAX_SOURCE_DURATION = 4 * 60 * 60;
 export const MAX_DURATION = 600;
+export const MAX_BATCH = 20;
+export const MAX_RANKS = 20;
 export const validId = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value);
 export const assetKey = (project, asset) => 'studio/' + project + '/media/' + asset;
 export const outputKey = (project, job) => 'studio/' + project + '/exports/' + job + '.mp4';
+export const clipKey = (project, job, clip) => 'studio/' + project + '/exports/' + job + '/' + clip + '.mp4';
+export const zipKey = (project, job) => 'studio/' + project + '/exports/' + job + '/clips.zip';
+export const validMime = value => typeof value === 'string' && /^(video|audio|image)\/[a-zA-Z0-9.+-]+$/.test(value) && value !== 'image/svg+xml';
 const modes = ['AI Clipping', 'Ranking Videos', 'Faceless Content', 'Manual Editing'];
 function check(ok) {
   if (!ok) throw Object.assign(new Error('Invalid Studio project or unsupported limits.'), { status: 400 });
@@ -10,25 +18,44 @@ function check(ok) {
 const number = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 const text = (value, max) => typeof value === 'string' && value.length <= max;
 const color = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+export const clipDuration = clip => (clip.end - clip.start) / (clip.speed || 1);
+
 export function validateDocument(doc) {
   check(doc && text(doc.name, 80) && modes.includes(doc.mode) && text(doc.script, 20000));
   const { assets, clips, tracks, design } = doc;
   check(Array.isArray(assets) && assets.length <= 30 && Array.isArray(clips) && clips.length <= 100);
   check(Array.isArray(tracks) && tracks.length <= 1000 && design);
+  if (doc.mode === 'Ranking Videos') check(clips.length <= MAX_RANKS);
   const byId = new Map();
   for (const asset of assets) {
     check(asset && validId(asset.id) && !byId.has(asset.id) && text(asset.name, 255) &&
-      ['video', 'image', 'audio'].includes(asset.kind) && number(asset.duration, 0.01, MAX_DURATION));
+      ['video', 'image', 'audio'].includes(asset.kind) && number(asset.duration, 0.01, MAX_SOURCE_DURATION));
     byId.set(asset.id, asset);
   }
   let duration = 0;
   const ids = new Set();
+  const ranks = new Set();
+  const rankCount = clips.filter(c => c && (!c.role || c.role === 'rank')).length;
   for (const clip of clips) {
     const asset = byId.get(clip?.assetId);
     check(asset && asset.kind !== 'audio' && validId(clip.id) && !ids.has(clip.id) && number(clip.start, 0, asset.duration) &&
       number(clip.end, clip.start + 0.01, asset.duration));
+    check(clip.label === undefined || text(clip.label, 60));
+    check(clip.caption === undefined || text(clip.caption, 180));
+    check(clip.speed === undefined || number(clip.speed, 0.5, 2));
+    check(clip.volume === undefined || number(clip.volume, 0, 100));
+    check(clip.fit === undefined || ['contain', 'cover'].includes(clip.fit));
+    check(clip.cropX === undefined || number(clip.cropX, 0, 100));
+    check(clip.cropY === undefined || number(clip.cropY, 0, 100));
+    check(clip.zoom === undefined || number(clip.zoom, 1, 2));
+    check(clip.fade === undefined || typeof clip.fade === 'boolean');
+    check(clip.role === undefined || ['rank', 'intro', 'outro'].includes(clip.role));
+    if (clip.rank !== undefined && (!clip.role || clip.role === 'rank')) {
+      check(Number.isInteger(clip.rank) && number(clip.rank, 1, rankCount) && !ranks.has(clip.rank));
+      ranks.add(clip.rank);
+    }
     ids.add(clip.id);
-    duration += clip.end - clip.start;
+    duration += clipDuration(clip);
   }
   check(duration <= MAX_DURATION);
   for (const track of tracks) {
@@ -45,5 +72,38 @@ export function validateDocument(doc) {
     color(design.background) && color(design.textColor) && text(design.title, 100) &&
     text(design.caption, 180) && text(design.watermark, 50) && number(design.fontSize, 24, 96) &&
     number(design.volume, 0, 100) && typeof design.muted === 'boolean');
+  if (design.ranking !== undefined) {
+    const r = design.ranking;
+    check(r && color(r.activeColor) && color(r.hiddenColor) && color(r.listColor) &&
+      text(r.highlight, 60) && ['sans-serif', 'serif', 'monospace'].includes(r.font) &&
+      number(r.fontSize, 20, 64) && number(r.videoTop, 0, 90) &&
+      number(r.videoHeight, 10, 100 - r.videoTop) && number(r.listTop, 0, 90) &&
+      typeof r.reveal === 'boolean');
+  }
   return duration;
+}
+
+export function validateSelection(doc, clipIds) {
+  check(Array.isArray(clipIds) && clipIds.length > 0 && clipIds.length <= MAX_BATCH &&
+    new Set(clipIds).size === clipIds.length && clipIds.every(id => doc.clips.some(c => c.id === id)));
+  return doc.clips.filter(c => clipIds.includes(c.id));
+}
+
+// Individual exports preserve overlapping project-relative overlays, captions and audio.
+export function documentForClip(doc, clip) {
+  let start = 0;
+  for (const item of doc.clips) {
+    if (item.id === clip.id) break;
+    start += clipDuration(item);
+  }
+  const end = start + clipDuration(clip);
+  const tracks = doc.tracks.flatMap(track => {
+    const from = Math.max(track.start, start);
+    const to = Math.min(track.end, end);
+    if (to - from < 0.01) return [];
+    const next = { ...track, start: from - start, end: to - start };
+    if (track.offset !== undefined) next.offset = track.offset + from - track.start;
+    return [next];
+  });
+  return { ...doc, mode: 'AI Clipping', clips: [clip], tracks };
 }

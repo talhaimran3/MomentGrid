@@ -15,7 +15,7 @@ export default function StudioToolbar({ name, setName, mode, setMode, clipCount,
       <div className="studio-mode-select">
         <label htmlFor="creation-mode">Creation mode</label>
         <select id="creation-mode" value={mode} onChange={event => setMode(event.target.value)}>
-          {MODES.map(item => <option key={item}>{item}</option>)}
+          {MODES.map(item => <option key={item} value={item}>{item === "AI Clipping" ? "Clipping Studio" : item === "Ranking Videos" ? "Ranking Studio" : item}</option>)}
         </select>
       </div>
       <div className="studio-toolbar-actions">
@@ -25,7 +25,7 @@ export default function StudioToolbar({ name, setName, mode, setMode, clipCount,
         <Link className="studio-button" to="/dashboard" onClick={onLeave}>Dashboard</Link>
         <Link className="studio-button" to="/connections" onClick={onLeave}>Connections</Link>
         <Link className="studio-button" to="/github-workspace" onClick={onLeave}>GitHub</Link>
-        <Link className="studio-button" to="/projects" onClick={onLeave}>Projects</Link><button className="studio-button" disabled={saving} onClick={onSave}>{saving ? "Saving…" : "Save project"}</button><button className="studio-button studio-primary" disabled={exportDisabled} onClick={onExport}>Export video</button>
+        <Link className="studio-button" to="/projects" onClick={onLeave}>Projects</Link><button className="studio-button" disabled={saving} onClick={onSave}>{saving ? "Saving…" : "Save project"}</button><button className="studio-button studio-primary" disabled={exportDisabled} onClick={onExport}>{mode === "AI Clipping" ? "Export current clip" : "Export video"}</button>
       </div>
     </header>
   );

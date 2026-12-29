@@ -1,14 +1,23 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-const TABS = ['Media', 'AI moments', 'Scenes', 'Script', 'Voiceover', 'Ranking'];
+const TABS = ['Media', 'Clipping', 'Ranking', 'AI moments', 'Script', 'Voiceover'];
 const descriptions = {
   'AI moments': 'AI moment selection is not connected to Studio yet.',
-  Scenes: 'PySceneDetect is available on the worker, but scene results are not connected to this editor.',
   Voiceover: 'Import a recorded voiceover as an audio file, then add a Voiceover track below.'
 };
 
-export default function MediaPanel({ assets, onImport, onAdd, mode, script, setScript, onError }) {
+export default function MediaPanel({ assets, onImport, onAdd, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking }) {
   const [tab, setTab] = useState('Media');
+  function selectTab(value) {
+    if (value === 'Clipping' && !openClipping()) return;
+    if (value === 'Ranking' && !openRanking()) return;
+    setTab(value);
+  }
+  useEffect(() => {
+    if (mode === 'AI Clipping' && assets.some(a => a.kind === 'video')) setTab('Clipping');
+    else if (mode === 'Ranking Videos' && assets.length) setTab('Ranking');
+    else setTab('Media');
+  }, [mode]);
   const [dragging, setDragging] = useState(false);
   const input = useRef(null);
 
@@ -23,7 +32,7 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
     <aside className="studio-panel studio-library" aria-label="Media and content tools">
       <div className="studio-panel-heading"><span className="studio-panel-mark">▦</span><h2>Content</h2><span className="studio-counter">{assets.length}</span></div>
       <div className="studio-tabs studio-library-tabs" aria-label="Content tools">
-        {TABS.map(item => <button key={item} className={tab === item ? 'is-active' : ''} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}
+        {TABS.map(item => <button key={item} className={tab === item ? 'is-active' : ''} aria-pressed={tab === item} onClick={() => selectTab(item)}>{item}</button>)}
       </div>
       <div className="studio-panel-body">
         {tab === 'Media' && <>
@@ -36,7 +45,7 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
             <strong>Import media</strong>
             <small>Drag files here or browse</small>
           </button>
-          <p className="studio-muted studio-small">Video and images enter the timeline. Audio is available for separate tracks. Save project uploads media to private storage.</p>
+          <p className="studio-muted studio-small">{mode === 'AI Clipping' ? 'Videos enter your source library. Open Clipping to choose ranges.' : 'Video and images enter the timeline. Audio is available for separate tracks.'} Save project uploads media to private storage.</p>
           <div className="studio-section-heading"><h3>Media library</h3><span>{assets.length} files</span></div>
           {!assets.length && <p className="studio-empty-small">Import your approved footage to begin.</p>}
           <div className="studio-assets">
@@ -52,11 +61,8 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
           <textarea className="studio-input" rows={10} placeholder="Write your narration or content outline…" value={script} onChange={event => setScript(event.target.value)} />
           <p className="studio-muted studio-small">{script.trim() ? script.trim().split(/\s+/).length : 0} words · Local notes only</p>
         </>}
-        {tab === 'Ranking' && <>
-          <h3>Ranking videos</h3>
-          <p className="studio-muted">Use the Ranking Videos creation mode to display clip positions in the preview. Reorder clips in the timeline.</p>
-          <p className="studio-small">{mode === 'Ranking Videos' ? 'Ranking mode is active.' : 'Select Ranking Videos in the top bar.'}</p>
-        </>}
+        {tab === 'Clipping' && clippingTools}
+        {tab === 'Ranking' && rankingTools}
         {descriptions[tab] && <div className="studio-pending"><strong>{tab}</strong><p>{descriptions[tab]}</p><a href="/connections">Check worker connections</a></div>}
       </div>
     </aside>

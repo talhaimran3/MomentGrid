@@ -11,7 +11,7 @@ const creationModes = [
 ];
 
 const metrics = [
-  { name: 'Active projects', icon: 'folder', note: 'Project storage pending' },
+  { name: 'Active projects', icon: 'folder', note: 'Saved projects' },
   { name: 'Processing', icon: 'queue', note: 'Queue monitoring pending' },
   { name: 'Awaiting approval', icon: 'check', note: 'Approval workflow pending' },
   { name: 'Published', icon: 'calendar', note: 'Publishing workflow pending' }
@@ -35,7 +35,7 @@ export default function Dashboard() {
           {creationModes.map(mode => <Link className="mg-creation-card" key={mode.name}
             to={'/studio?mode=' + encodeURIComponent(mode.name)}>
             <span className={'mg-creation-icon ' + mode.color}><WorkspaceIcon name={mode.icon} size={24}/></span>
-            <div className="mg-creation-copy"><h3>{mode.name}</h3><p>{mode.desc}</p></div>
+            <div className="mg-creation-copy"><h3>{mode.name === "AI Clipping" ? "Clipping Studio" : mode.name === "Ranking Videos" ? "Ranking Studio" : mode.name}</h3><p>{mode.desc}</p></div>
             <WorkspaceIcon name="arrow" size={21}/>
           </Link>)}
         </div>
@@ -55,7 +55,7 @@ export default function Dashboard() {
       <div className="mg-dashboard-lower">
         <section className="mg-dashboard-panel" aria-labelledby="recent-heading">
           <div className="mg-panel-heading"><h2 id="recent-heading">Recent projects</h2><Link to="/projects">All projects <WorkspaceIcon name="arrow" size={14}/></Link></div>
-          <div className="mg-empty-state"><span className="mg-empty-icon"><WorkspaceIcon name="folder" size={26}/></span><h3>Project saving is not connected</h3><p>Studio drafts currently stay in your browser session.</p><Link className="mg-secondary-button" to="/studio">Open Studio</Link></div>
+          <div className="mg-empty-state"><span className="mg-empty-icon"><WorkspaceIcon name="folder" size={26}/></span><h3>Manage saved projects</h3><p>Open and manage your private projects from the Projects page.</p><Link className="mg-secondary-button" to="/studio">Open Studio</Link></div>
         </section>
         <section className="mg-dashboard-panel" aria-labelledby="processing-heading">
           <div className="mg-panel-heading"><h2 id="processing-heading">Processing queue</h2><Link to="/processing">View queue <WorkspaceIcon name="arrow" size={14}/></Link></div>

@@ -1,24 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
+import { rankingDefaults } from './studio-tools.js';
 
 function clock(seconds) {
   const time = Math.max(0, Math.floor(seconds || 0));
   return String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(time % 60).padStart(2, '0');
 }
 
-export default function VideoPreview({ asset, clip, position, onPosition, onPrevious, onNext, design, mode, rank, count, tracks = [], assets = [], absolutePosition = 0 }) {
+export default function VideoPreview({ asset, clip, position, onPosition, onPrevious, onNext, design, mode, rank, count, clips = [], tracks = [], assets = [], absolutePosition = 0 }) {
   const video = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
+  const [playSequence, setPlaySequence] = useState(false);
+  const advance = useRef(false);
   const audioElements = useRef(new Map());
   const activeTracks = tracks.filter(t => absolutePosition >= t.start && absolutePosition < t.end);
   const duration = clip ? clip.end - clip.start : 0;
 
   useEffect(() => {
-    setPlaying(false);
+    const continuePlaying = advance.current;
+    setPlaying(continuePlaying && asset?.kind === 'image');
     setError('');
     if (video.current) {
       video.current.pause();
       if (video.current.readyState >= 1) video.current.currentTime = clip?.start || 0;
+    } else if (continuePlaying && asset?.kind === 'image') {
+      advance.current = false;
     }
   }, [clip?.id]);
 
@@ -30,8 +36,8 @@ export default function VideoPreview({ asset, clip, position, onPosition, onPrev
   }, [position, clip?.start, clip?.end]);
 
   useEffect(() => {
-    if (video.current) video.current.volume = design.volume / 100;
-  }, [design.volume, clip?.id]);
+    if (video.current) { video.current.volume = design.volume * (clip?.volume ?? 100) / 10000; video.current.playbackRate = clip?.speed || 1; }
+  }, [design.volume, clip?.id, clip?.volume, clip?.speed]);
 
   useEffect(() => {
     for (const track of tracks.filter(t => ['Audio','Voiceover'].includes(t.kind))) {
@@ -53,19 +59,20 @@ export default function VideoPreview({ asset, clip, position, onPosition, onPrev
     const started = performance.now();
     const initial = position;
     const timer = setInterval(() => {
-      const next = Math.min(duration, initial + (performance.now() - started) / 1000);
+      const next = Math.min(duration, initial + (performance.now() - started) / 1000 * (clip?.speed || 1));
       onPosition(next);
-      if (next >= duration) setPlaying(false);
+      if (next >= duration) { setPlaying(false); if (playSequence && rank < count - 1) { advance.current = true; onNext(); } }
     }, 80);
     return () => clearInterval(timer);
-  }, [asset?.kind, clip?.id, playing, duration]);
+  }, [asset?.kind, clip?.id, clip?.speed, playing, duration, playSequence, rank, count]);
 
   function stopAtBoundary() {
     const element = video.current;
     if (!element || !clip) return;
-    if (element.currentTime >= clip.end) {
+    if (element.currentTime >= clip.end || element.ended) {
       element.pause();
       onPosition(duration);
+      if (playSequence && rank < count - 1 && !advance.current && (playing || element.ended)) { advance.current = true; onNext(); }
       return;
     }
     onPosition(Math.max(0, element.currentTime - clip.start));
@@ -85,28 +92,67 @@ export default function VideoPreview({ asset, clip, position, onPosition, onPrev
     } else element.pause();
   }
 
+  const isRank = mode === 'Ranking Videos' && clip && (!clip.role || clip.role === 'rank');
+  const settings = { ...rankingDefaults, ...design.ranking };
+  const ranked = clips.filter(c => c.rank).slice().sort((a,b) => a.rank-b.rank);
+  const revealed = new Set(clips.slice(0, rank + 1).map(c => c.id));
+  const frameStyle = isRank ? { top: settings.videoTop + '%', height: settings.videoHeight + '%', bottom: 'auto' } : {};
+  const crop = (clip?.cropX ?? 50) + '% ' + (clip?.cropY ?? 50) + '%';
+  const elapsed = position / (clip?.speed || 1);
+  const length = duration / (clip?.speed || 1);
+  const fadeTime = Math.min(0.25, length / 3);
+  const opacity = clip?.fade && fadeTime > 0 ? Math.min(1, elapsed / fadeTime, Math.max(0, length - elapsed) / fadeTime) : 1;
+  const mediaStyle = { objectFit: clip?.fit || design.fit, objectPosition: crop,
+    transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: crop, opacity };
+  const listSpace = settings.videoTop > settings.listTop ? settings.videoTop - settings.listTop : 100 - settings.listTop;
+  const fontSize = Math.min(settings.fontSize / 1080 * 100, listSpace / Math.max(1, ranked.length) * (design.ratio === '9:16' ? 16/9 : design.ratio === '16:9' ? 9/16 : 1) * 0.85);
   return (
     <section className="studio-preview studio-panel" aria-label="Video preview">
       <div className="studio-panel-heading"><span className="studio-panel-mark">◫</span><h2>Preview</h2><span className="studio-preview-ratio">{design.ratio}</span></div>
       <div className="studio-viewport">
         <div className={'studio-canvas ratio-' + design.ratio.replace(':', '-')} style={{ background: design.background }}>
+          {asset && <div className="studio-media-frame" style={frameStyle}>
           {asset?.kind === 'video' && <video ref={video} key={clip.id} src={asset.url} playsInline preload="metadata" muted={design.muted}
-            style={{ objectFit: design.fit }}
-            onLoadedMetadata={() => { if (video.current) { video.current.currentTime = clip.start; video.current.volume = design.volume / 100; } }}
-            onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={stopAtBoundary}
+            style={mediaStyle}
+            onLoadedMetadata={() => {
+              if (!video.current) return;
+              video.current.currentTime = clip.start;
+              video.current.volume = design.volume * (clip.volume ?? 100) / 10000;
+              video.current.playbackRate = clip.speed || 1;
+              if (advance.current) { advance.current = false; video.current.play().catch(() => setError('Press Play to continue.')); }
+            }}
+            onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={stopAtBoundary} onEnded={stopAtBoundary}
             onError={() => setError('Unsupported video or media could not be decoded.')} />}
-          {asset?.kind === 'image' && <img src={asset.url} alt={asset.name} onError={() => setError("This image could not be decoded.")} style={{ objectFit: design.fit }}/>}
+          {asset?.kind === 'image' && <img src={asset.url} alt={asset.name} onError={() => setError("This image could not be decoded.")} style={mediaStyle}/>}
+          </div>}
           {!asset && <div className="studio-preview-empty"><span className="studio-empty-symbol">▷</span><strong>Start with media</strong><small>Import a video or image to preview your clip.</small></div>}
-          {asset && mode === 'Ranking Videos' && <div className="studio-rank">#{rank + 1} / {count}</div>}
-          {asset && design.title && <div className="studio-overlay-title" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.title}</div>}
+          {asset && isRank && <>
+            <div className="studio-ranked-title" style={{ color: design.textColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{design.title}</div>
+            <div className="studio-ranked-highlight" style={{ color: settings.activeColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{settings.highlight}</div>
+            <div className="studio-ranking-list" style={{ top: settings.listTop + '%', fontFamily: settings.font, fontSize: fontSize + 'cqw' }}>
+              {ranked.map(item => {
+                const visible = !settings.reveal || revealed.has(item.id);
+                return <div key={item.id} style={{ color: item.id === clip.id ? settings.activeColor : visible ? settings.listColor : settings.hiddenColor }}>
+                  #{item.rank}{visible ? '  ' + (item.label || assets.find(a => a.id === item.assetId)?.name || 'Clip') : ''}
+                </div>;
+              })}
+            </div>
+          </>}
+          {asset && mode === 'Ranking Videos' && clip?.role === 'intro' && <>
+            <div className="studio-ranked-title" style={{ top:'30%', color:design.textColor, fontFamily:settings.font, fontSize:design.fontSize/1080*100+'cqw' }}>{design.title}</div>
+            <div className="studio-ranked-highlight" style={{ top:'43%', color:settings.activeColor, fontFamily:settings.font, fontSize:design.fontSize/1080*100+'cqw' }}>{settings.highlight}</div>
+          </>}
+          {asset && mode !== 'Ranking Videos' && design.title && <div className="studio-overlay-title" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.title}</div>}
           {asset && design.caption && <div className="studio-overlay-caption" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.caption}</div>}
           {asset && activeTracks.filter(t => t.kind === 'Overlay').map(t => <div key={t.id} className="studio-overlay-title" style={{top: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
           {asset && activeTracks.filter(t => t.kind === 'Captions').map(t => <div key={t.id} className="studio-overlay-caption" style={{bottom: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
+          {asset && clip?.caption && <div className="studio-overlay-caption" style={{bottom:'10%', color: design.textColor, fontSize: design.fontSize / 3}}>{clip.caption}</div>}
           {asset && design.watermark && <div className="studio-watermark">{design.watermark}</div>}
         </div>
       </div>
       {tracks.filter(t => ['Audio','Voiceover'].includes(t.kind)).map(track => <audio key={track.id} ref={element => { if (element) audioElements.current.set(track.id, element); else audioElements.current.delete(track.id); }} src={assets.find(a => a.id === track.assetId)?.url} preload="auto"/>)}
       <div className="studio-playback">
+        <label className="studio-check"><input type="checkbox" checked={playSequence} onChange={e => setPlaySequence(e.target.checked)}/> Play entire timeline</label>
         {error && <p className="studio-error" role="alert">{error}</p>}
         <input aria-label="Preview seek" type="range" min="0" max={duration || 1} step=".1" value={Math.min(position, duration)} disabled={!asset} onChange={event => {
           const value = Number(event.target.value);
@@ -114,7 +160,7 @@ export default function VideoPreview({ asset, clip, position, onPosition, onPrev
           if (video.current) video.current.currentTime = clip.start + value;
           onPosition(value);
         }} />
-        <div className="studio-playback-row"><span>{clock(position)} / {clock(duration)}</span><div className="studio-play-buttons"><button className="studio-button studio-icon-button" onClick={onPrevious} disabled={rank <= 0} aria-label="Previous clip">◀|</button><button className="studio-button studio-play" onClick={togglePlay} disabled={!asset} aria-label={playing ? 'Pause' : 'Play'}>{playing ? 'Ⅱ' : '▶'}</button><button className="studio-button studio-icon-button" onClick={onNext} disabled={rank < 0 || rank >= count - 1} aria-label="Next clip">|▶</button></div><span className="studio-muted">{design.muted ? 'Muted' : 'Audio on'}</span></div>
+        <div className="studio-playback-row"><span>{clock(elapsed)} / {clock(length)}</span><div className="studio-play-buttons"><button className="studio-button studio-icon-button" onClick={() => { advance.current = false; onPrevious(); }} disabled={rank <= 0} aria-label="Previous clip">◀|</button><button className="studio-button studio-play" onClick={togglePlay} disabled={!asset} aria-label={playing ? 'Pause' : 'Play'}>{playing ? 'Ⅱ' : '▶'}</button><button className="studio-button studio-icon-button" onClick={() => { advance.current = false; onNext(); }} disabled={rank < 0 || rank >= count - 1} aria-label="Next clip">|▶</button></div><span className="studio-muted">{design.muted ? 'Muted' : 'Audio on'}</span></div>
       </div>
     </section>
   );

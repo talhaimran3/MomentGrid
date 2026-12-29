@@ -1,0 +1,2 @@
+ALTER TABLE "StudioAsset" ADD COLUMN "ready" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN "uploadExpiresAt" TIMESTAMP(3);

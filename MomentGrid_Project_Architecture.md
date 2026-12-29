@@ -442,3 +442,13 @@ with estimated allowances; it does not assume actual Codespaces/Actions
 consumption. No additional paid infrastructure is required for Codespaces
 development. See `github-workspace/README.md` for setup, safety constraints
 and unverified live integration steps.
+
+## Studio implementation update (29 December 2026)
+
+The Studio now has independent manual Clipping and Ranking workflows. See
+[docs/studio.md](docs/studio.md) for current limits, migration and private R2 CORS setup.
+Clipping supports multiple ranges, fixed intervals, bounded scene-scan jobs and
+independent MP4/ZIP exports. Ranking supports independent rank and reveal order,
+progressive ranking graphics and 1080×1920 rendering. AI-assisted viral scoring
+and subject tracking remain later phases. Existing cloud-first architecture and
+human publishing-approval requirement are unchanged.

@@ -5,7 +5,7 @@ import { readCookie } from '../utils/cookies.js';
 import prisma from '../config/prisma.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { getMediaQueue } from '../queues/media.queue.js';
-import { MAX_FILE, validId, assetKey, outputKey, validateDocument } from '../services/studio-document.js';
+import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, validateDocument, validateSelection } from '../services/studio-document.js';
 
 export function createStudioRouter(db = prisma, storage = createR2Storage, queue = getMediaQueue) {
   const router = Router();
@@ -37,53 +37,114 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     validateDocument(req.body);
     if (req.body.assets.length) fail(400, 'Save an empty project before uploading media.');
     const owner = req.user.email.toLowerCase();
-    if (await db.studioProject.count() >= 10) fail(409, 'Workspace project limit reached (10).');
-    const item = await db.studioProject.create({ data: { id: randomUUID(), owner, document: req.body } });
+    const item = await db.$transaction(async tx => {
+      if (await tx.studioProject.count() >= 10) fail(409, 'Workspace project limit reached (10).');
+      return tx.studioProject.create({ data: { id: randomUUID(), owner, document: req.body } });
+    }, { isolationLevel: 'Serializable' });
     res.json({ id: item.id });
   }));
   router.get('/:id', wrap(async (req, res) => {
     const item = await project(req);
-    const saved = new Set(item.assets.map(a => a.id));
+    const saved = new Set(item.assets.filter(a => a.ready !== false).map(a => a.id));
     const assets = await Promise.all(item.document.assets.map(async a => ({
       ...a, url: saved.has(a.id) ? await storage().createDownloadUrl(assetKey(item.id, a.id)) : null
     })));
-    const jobs = await db.studioJob.findMany({ where: { projectId: item.id }, orderBy: { createdAt: 'desc' }, take: 10 });
+    const jobs = await db.studioJob.findMany({ where: { projectId: item.id }, orderBy: { createdAt: 'desc' }, take: 20 });
     res.json({ ...item.document, assets, jobs });
   }));
-  router.put('/:id/media/:assetId', raw({ type: 'application/octet-stream', limit: MAX_FILE }), wrap(async (req, res) => {
+  router.post('/:id/media/:assetId/upload', wrap(async (req, res) => {
+    const item = await project(req);
+    const id = req.params.assetId;
+    const { mimeType, sizeBytes } = req.body || {};
+    if (!validId(id) || !validMime(mimeType) || !Number.isInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_FILE) fail(400, 'Invalid media or file exceeds 400 MB.');
+    const expires = new Date(Date.now() + 15 * 60 * 1000);
+    // Reserve bytes before returning an upload URL; serializable transaction prevents quota races.
+    const reservation = await db.$transaction(async tx => {
+      const rows = await tx.studioAsset.findMany({ where: { projectId: item.id } });
+      const existing = rows.find(a => a.id === id);
+      if (existing) {
+        if (existing.mimeType !== mimeType || existing.sizeBytes !== sizeBytes) fail(409, 'Media ID already reserved for a different file.');
+        if (existing.ready) return existing;
+        return tx.studioAsset.update({ where: { projectId_id: { projectId: item.id, id } }, data: { uploadExpiresAt: expires } });
+      }
+      if (rows.length >= 30 || rows.reduce((sum, a) => sum + a.sizeBytes, 0) + sizeBytes > MAX_PROJECT_MEDIA) fail(413, 'Project media limit reached (500 MB).');
+      return tx.studioAsset.create({ data: { id, projectId: item.id, mimeType, sizeBytes, ready: false, uploadExpiresAt: expires } });
+    }, { isolationLevel: 'Serializable' });
+    if (reservation.ready) return res.json({ ready: true });
+    const r2 = storage();
+    const key = assetKey(item.id, id);
+    // A previous PUT may have succeeded even if the browser lost the response.
+    const found = await r2.head(key);
+    if (found) {
+      if (found.ContentLength !== sizeBytes || found.ContentType !== mimeType) fail(409, 'Existing media does not match reservation.');
+      await db.studioAsset.update({ where: { projectId_id: { projectId: item.id, id } }, data: { ready: true } });
+      return res.json({ ready: true });
+    }
+    res.json({ url: await r2.createUploadUrl(key, mimeType, sizeBytes) });
+  }));
+  router.post('/:id/media/:assetId/complete', wrap(async (req, res) => {
+    const item = await project(req);
+    const asset = item.assets.find(a => a.id === req.params.assetId);
+    if (!asset) fail(404, 'Upload reservation not found.');
+    const found = await storage().head(assetKey(item.id, asset.id));
+    if (!found || found.ContentLength !== asset.sizeBytes || found.ContentType !== asset.mimeType) fail(409, 'Upload not verified. Retry the file.');
+    await db.studioAsset.update({ where: { projectId_id: { projectId: item.id, id: asset.id } }, data: { ready: true } });
+    res.json({ ok: true });
+  }));
+  router.put('/:id/media/:assetId', raw({ type: 'application/octet-stream', limit: 50 * 1024 * 1024 }), wrap(async (req, res) => {
     const item = await project(req);
     const id = req.params.assetId;
     const mimeType = req.get('X-Media-Type') || '';
     if (!validId(id) || !/^(video|audio|image)\/[a-zA-Z0-9.+-]+$/.test(mimeType) ||
         mimeType === 'image/svg+xml' || !Buffer.isBuffer(req.body) || !req.body.length) fail(400, 'Unsupported media.');
-    if (item.assets.some(a => a.id === id)) return res.json({ ok: true });
-    if (item.assets.length >= 30 || item.assets.reduce((sum, a) => sum + a.sizeBytes, 0) + req.body.length > 250 * 1024 * 1024) fail(413, 'Project media limit reached (250 MB).');
-    await storage().put(assetKey(item.id, id), req.body, mimeType);
-    await db.studioAsset.create({ data: { id, projectId: item.id, mimeType, sizeBytes: req.body.length } });
+    const reservation = await db.$transaction(async tx => {
+      const rows = await tx.studioAsset.findMany({ where: { projectId: item.id } });
+      const existing = rows.find(a => a.id === id);
+      if (existing) {
+        if (existing.mimeType !== mimeType || existing.sizeBytes !== req.body.length || existing.uploadExpiresAt) fail(409, 'Media ID reserved for another upload.');
+        return existing;
+      }
+      if (rows.length >= 30 || rows.reduce((sum, a) => sum + a.sizeBytes, 0) + req.body.length > MAX_PROJECT_MEDIA) fail(413, 'Project media limit reached (500 MB).');
+      return tx.studioAsset.create({ data: { id, projectId: item.id, mimeType, sizeBytes: req.body.length, ready: false } });
+    }, { isolationLevel: 'Serializable' });
+    if (!reservation.ready) {
+      await storage().put(assetKey(item.id, id), req.body, mimeType);
+      await db.studioAsset.update({ where: { projectId_id: { projectId: item.id, id } }, data: { ready: true } });
+    }
     res.json({ ok: true });
   }));
   router.put('/:id', wrap(async (req, res) => {
     const item = await project(req);
     validateDocument(req.body);
     for (const asset of req.body.assets) {
-      if (!item.assets.some(a => a.id === asset.id && a.mimeType.startsWith(asset.kind + '/'))) fail(400, 'Upload all project media before saving.');
+      if (!item.assets.some(a => a.id === asset.id && a.ready !== false && a.mimeType.startsWith(asset.kind + '/'))) fail(400, 'Upload all project media before saving.');
     }
     await db.studioProject.update({ where: { id: item.id }, data: { document: req.body } });
     res.json({ ok: true });
   }));
   router.post('/:id/jobs', wrap(async (req, res) => {
     const item = await project(req);
-    const { kind, clipId, resolution } = req.body || {};
+    const { kind, clipId, clipIds, resolution, sourceId, scanStart, scanEnd } = req.body || {};
     const doc = item.document;
-    if (!validateDocument(doc)) fail(400, 'Add a video or image before processing.');
-    if (!['render', 'transcription'].includes(kind)) fail(400, 'Unsupported job.');
-    if (kind === 'render' && ![720, 1080].includes(resolution)) fail(400, 'Unsupported resolution.');
+    const duration = validateDocument(doc);
+    if (!['render', 'transcription', 'extract', 'scenes'].includes(kind)) fail(400, 'Unsupported job.');
+    if (kind !== 'scenes' && !duration) fail(400, 'Add a video or image before processing.');
+    if (['render', 'extract'].includes(kind) && ![720, 1080].includes(resolution)) fail(400, 'Unsupported resolution.');
     if (kind === 'transcription' && !doc.clips.some(c => c.id === clipId && doc.assets.find(a => a.id === c.assetId)?.kind === 'video')) fail(400, 'Select a video clip.');
-    if (await db.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting', 'active'] } } })) fail(409, 'A project job is already running.');
-    if (await db.studioJob.count({ where: { projectId: item.id } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+    if (kind === 'extract') validateSelection(doc, clipIds);
+    if (kind === 'scenes') {
+      const source = doc.assets.find(a => a.id === sourceId && a.kind === 'video');
+      if (!source || !Number.isFinite(scanStart) || !Number.isFinite(scanEnd) || scanStart < 0 ||
+          scanEnd > Math.min(source.duration, MAX_SOURCE_DURATION) || scanEnd - scanStart < 1 ||
+          scanEnd - scanStart > MAX_DURATION) fail(400, 'Select a valid scan range of up to 10 minutes.');
+    }
     const id = randomUUID();
-    await db.studioJob.create({ data: { id, projectId: item.id, kind } });
-    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, resolution }, { jobId: id, attempts: 1 }); }
+    await db.$transaction(async tx => {
+      if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting', 'active'] } } })) fail(409, 'A project job is already running.');
+      if (await tx.studioJob.count({ where: { projectId: item.id } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+      await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
+    }, { isolationLevel: 'Serializable' });
+    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, sourceId, scanStart, scanEnd }, { jobId: id, attempts: 1 }); }
     catch { await db.studioJob.update({ where: { id }, data: { state: 'failed' } }); fail(503, 'Queue unavailable. Try again later.'); }
     res.json({ id });
   }));
@@ -99,7 +160,11 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
         }
       } catch { /* Durable status remains available if Redis is temporarily down. */ }
     }
-    res.json({ ...job, downloadUrl: job.kind === 'render' && job.state === 'completed' ? await storage().createDownloadUrl(outputKey(item.id, job.id), 'momentgrid-' + job.id + '.mp4') : null });
+    const downloads = job.kind === 'extract' && job.state === 'completed' ? await Promise.all((job.result?.files || []).map(async file => ({
+      ...file, url: await storage().createDownloadUrl(clipKey(item.id, job.id, file.id), 'clip-' + file.id + '.mp4')
+    }))) : [];
+    const zipUrl = downloads.length > 1 && job.result?.zipSize ? await storage().createDownloadUrl(zipKey(item.id, job.id), 'momentgrid-clips.zip') : null;
+    res.json({ ...job, downloads, zipUrl, downloadUrl: job.kind === 'render' && job.state === 'completed' ? await storage().createDownloadUrl(outputKey(item.id, job.id), 'momentgrid-' + job.id + '.mp4') : null });
   }));
   router.delete('/:id/jobs/:jobId', wrap(async (req, res) => {
     const item = await project(req);
@@ -115,10 +180,16 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const item = await project(req);
     const jobs = await db.studioJob.findMany({ where: { projectId: item.id } });
     if (jobs.some(j => ['waiting', 'active'].includes(j.state))) fail(409, 'Wait for processing to finish before deleting.');
-    if (item.assets.length || jobs.some(j => j.kind === 'render')) {
+    if (item.assets.some(a => a.uploadExpiresAt && new Date(a.uploadExpiresAt).getTime() > Date.now())) fail(409, 'Wait for outstanding upload links to expire before deleting.');
+    if (item.assets.length || jobs.some(j => ['render', 'extract'].includes(j.kind))) {
       const r2 = storage();
       for (const a of item.assets) await r2.remove(assetKey(item.id, a.id));
       for (const j of jobs.filter(j => j.kind === 'render')) await r2.remove(outputKey(item.id, j.id));
+      for (const j of jobs) for (const key of j.result?.leftovers || []) await r2.remove(key);
+      for (const j of jobs.filter(j => j.kind === 'extract')) {
+        for (const file of j.result?.files || []) await r2.remove(clipKey(item.id, j.id, file.id));
+        if (j.result?.zipSize) await r2.remove(zipKey(item.id, j.id));
+      }
     }
     await db.studioProject.delete({ where: { id: item.id } });
     res.json({ ok: true });

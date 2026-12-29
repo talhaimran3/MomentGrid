@@ -105,3 +105,164 @@ test('Studio worker renders source video, still image, audio and timed text', { 
     assert.equal(states.at(-1), 'completed');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('long sources, bounded trim output, independent ranking, and clipped track offsets', async () => {
+  const { validateSelection, documentForClip } = await import('../src/services/studio-document.js');
+  const { normalizeRanks, assignRank, orderRanks, rangesForInterval } = await import('../../frontend/src/features/editor/studio-tools.js');
+  const doc = document();
+  doc.assets[0].duration = 7200;
+  doc.clips[0] = { ...doc.clips[0], start: 3600, end: 3603, speed: 1.5, rank: 2 };
+  const other = { id: randomUUID(), assetId: doc.assets[0].id, start: 6500, end: 6502, rank: 1 };
+  doc.clips.push(other);
+  doc.tracks = [{ id: randomUUID(), kind: 'Captions', start: 1.5, end: 3, text: 'test' }];
+  doc.mode = 'Ranking Videos';
+  assert.equal(validateDocument(doc), 4);
+  assert.deepEqual(validateSelection(doc, [other.id]), [other]);
+  assert.throws(() => validateSelection(doc, [other.id, other.id]));
+  const cut = documentForClip(doc, other);
+  assert.equal(cut.mode, 'AI Clipping');
+  assert.equal(cut.tracks[0].start, 0);
+  assert.equal(cut.tracks[0].end, 1);
+  assert.equal(cut.clips.length, 1);
+  const ranked = normalizeRanks(doc.clips);
+  assert.deepEqual(orderRanks(ranked, 'ascending').map(c => c.rank), [1,2]);
+  assert.deepEqual(assignRank(ranked, other.id, 2).map(c => c.rank), [1,2]);
+  assert.deepEqual(rangesForInterval(3600, 3665, 30), [{start:3600,end:3630},{start:3630,end:3660},{start:3660,end:3665}]);
+  doc.clips[1].rank = 2;
+  assert.throws(() => validateDocument(doc));
+});
+
+test('private R2 upload signs size, type and no-overwrite header', async () => {
+  const { createR2Storage } = await import('../src/integrations/storage/r2.js');
+  const storage = createR2Storage({ R2_ENDPOINT: 'https://example.r2.cloudflarestorage.com', R2_BUCKET:'test', R2_ACCESS_KEY_ID:'test', R2_SECRET_ACCESS_KEY:'test' });
+  const url = new URL(await storage.createUploadUrl('test/asset','video/mp4',12345));
+  assert.equal(url.searchParams.get('X-Amz-SignedHeaders'), 'content-length;content-type;host;if-none-match');
+  assert.equal(url.searchParams.get('X-Amz-Expires'), '900');
+});
+
+test('real FFmpeg creates ranked compilation and independent batch MP4s plus ZIP', { skip: process.env.TEST_FFMPEG !== '1', timeout: 120000 }, async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { Readable } = await import('node:stream');
+  const { processStudioJob } = await import('../src/services/studio-worker.js');
+  const { rankingDefaults } = await import('../../frontend/src/features/editor/studio-tools.js');
+  const directory = await mkdtemp(join(tmpdir(), 'studio-ranking-'));
+  try {
+    const fixture = join(directory, 'source.mp4');
+    execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','testsrc2=size=160x120:rate=30','-t','3','-c:v','libx264','-threads','1',fixture]);
+    const data = await readFile(fixture);
+    const doc = document();
+    doc.assets = [doc.assets[0]];
+    doc.clips = [
+      { id:randomUUID(), assetId:doc.assets[0].id, start:0, end:1, rank:2, label:'Second', caption:'First shown', speed:1, fade:true, zoom:1.2, cropX:30, fit:'cover' },
+      { id:randomUUID(), assetId:doc.assets[0].id, start:1, end:3, rank:1, label:'Winner', speed:2 }
+    ];
+    doc.tracks = [];
+    doc.mode = 'Ranking Videos';
+    doc.design = { ...doc.design, title:'Ranking test', ranking:{ ...rankingDefaults, highlight:'Synthetic' } };
+    const outputs = new Map();
+    let result;
+    let kind = 'render';
+    const db = { studioJob: { findFirst: async () => ({kind}), findMany: async () => [], update: async ({data}) => { if (data.result) result=data.result; } } };
+    const storage = {
+      get: async () => ({ ContentLength:data.length, Body:Readable.from(data) }),
+      put: async (key, body) => {
+        const parts=[]; for await(const chunk of body) parts.push(chunk);
+        const path=join(directory, 'output-'+outputs.size); await writeFile(path,Buffer.concat(parts)); outputs.set(key,path);
+      },
+      remove: async key => outputs.delete(key)
+    };
+    const job = { name:'studio-render', data:{ id:randomUUID(),projectId:randomUUID(),doc,resolution:1080 }, updateProgress:async()=>{} };
+    await processStudioJob(job,db,()=>storage);
+    const probe = path => JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',path]));
+    const ranked = probe([...outputs.values()][0]);
+    assert.equal(ranked.streams[0].width,1080);
+    assert.equal(ranked.streams[0].height,1920);
+    assert.ok(Math.abs(Number(ranked.format.duration)-2)<0.15);
+    assert.ok(result.size);
+    // Confirm the active rank highlight changes position between the first and second frames.
+    const activeRows = time => {
+      const frame = execFileSync('ffmpeg',['-v','error','-ss',String(time),'-i',[...outputs.values()][0],'-vf','crop=1080:800:0:0,scale=270:200','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:1000000});
+      let count=0, rows=0;
+      for(let y=52;y<123;y++) for(let x=0;x<270;x++) {
+        const i=(y*270+x)*3;
+        if(frame[i]>170 && frame[i+1]>100 && frame[i+1]<235 && frame[i+2]<140 && frame[i]-frame[i+2]>65) { count++; rows+=y; }
+      }
+      assert.ok(count>5,'rank accent pixels found');
+      return rows/count;
+    };
+    assert.ok(activeRows(0.35)>activeRows(1.35), 'rank #2 highlights below rank #1');
+    outputs.clear();
+    kind='extract';
+    job.name='studio-extract';
+    job.data={...job.data,id:randomUUID(),resolution:720,clipIds:doc.clips.map(c=>c.id)};
+    await processStudioJob(job,db,()=>storage);
+    assert.equal(result.files.length,2);
+    assert.ok(result.zipSize>0);
+    assert.equal(outputs.size,3);
+    for(const [key,path] of outputs) if(key.endsWith('.mp4')) assert.ok(Math.abs(Number(probe(path).format.duration)-1)<0.15);
+    const zip=[...outputs.entries()].find(([key])=>key.endsWith('.zip'))[1];
+    const listing=execFileSync('python',['-m','zipfile','-l',zip],{encoding:'utf8'});
+    assert.equal((listing.match(/\.mp4/g)||[]).length,2);
+  } finally { await rm(directory,{recursive:true,force:true}); }
+});
+
+test('Studio upload reservation, verification and batch job selection enforce limits', async () => {
+  const previous = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-secret-very-long-for-studio-route-tests';
+  const projectId = randomUUID();
+  const doc = document();
+  doc.assets = [doc.assets[0]];
+  doc.tracks = [];
+  const item = { id:projectId, owner:'talhatlh3@gmail.com', document:doc, assets:[] };
+  const records = [];
+  let head = null;
+  let submitted;
+  const db = {
+    $transaction: async fn => fn(db),
+    studioProject: {
+      findMany: async () => [],
+      findFirst: async ({where}) => where.owner===item.owner && where.id===item.id ? item : null,
+      update: async ({data}) => { item.document=data.document; }
+    },
+    studioAsset:{
+      findMany:async()=>item.assets,
+      create:async({data})=>{item.assets.push(data);return data;},
+      update:async({where,data})=>Object.assign(item.assets.find(a=>a.id===where.projectId_id.id),data)
+    },
+    studioJob:{count:async()=>records.length,create:async({data})=>records.push(data),findFirst:async({where})=>records.find(j=>j.id===where.id && j.projectId===where.projectId)}
+  };
+  const storage = () => ({ head:async()=>head, createUploadUrl:async(key,mime,size)=>'https://example.test/upload?size='+size });
+  const queue = () => ({add:async(name,data)=>{submitted={name,data};}});
+  const app=express();app.use(express.json());app.use('/studio',createStudioRouter(db,storage,queue));
+  const server=app.listen(0,'127.0.0.1');
+  await new Promise(resolve=>server.once('listening',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/studio';
+  const cookie='mg_session='+jwt.sign({sub:'owner',email:item.owner},process.env.JWT_SECRET,{issuer:'momentgrid',audience:'momentgrid-app'});
+  try {
+    const list=await (await fetch(url,{headers:{cookie}})).json();
+    const request=(path,method,body)=>fetch(url+path,{method,headers:{cookie,'Content-Type':'application/json','X-MomentGrid-Studio':list.csrfToken},body:JSON.stringify(body)});
+    const base='/'+projectId, path=base+'/media/'+doc.assets[0].id;
+    const size=100*1024*1024;
+    assert.equal((await request(path+'/upload','POST',{sizeBytes:401*1024*1024,mimeType:'video/mp4'})).status,400);
+    const reservation=await (await request(path+'/upload','POST',{sizeBytes:size,mimeType:'video/mp4'})).json();
+    assert.match(reservation.url,/example\.test/);
+    assert.equal(item.assets[0].ready,false);
+    assert.equal((await request(base,'PUT',doc)).status,400);
+    head={ContentLength:size-1,ContentType:'video/mp4'};
+    assert.equal((await request(path+'/complete','POST',{})).status,409);
+    head={ContentLength:size,ContentType:'video/mp4'};
+    assert.equal((await request(path+'/complete','POST',{})).status,200);
+    assert.equal(item.assets[0].ready,true);
+    assert.equal((await request(base,'PUT',doc)).status,200);
+    assert.equal((await request(base+'/jobs','POST',{kind:'extract',clipIds:[randomUUID()],resolution:1080})).status,400);
+    assert.equal((await request(base+'/jobs','POST',{kind:'extract',clipIds:[doc.clips[0].id],resolution:1080})).status,200);
+    assert.equal(submitted.name,'studio-extract');
+    assert.deepEqual(submitted.data.clipIds,[doc.clips[0].id]);
+  } finally {
+    await new Promise(resolve=>server.close(resolve));
+    if(previous===undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET=previous;
+  }
+});

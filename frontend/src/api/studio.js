@@ -24,7 +24,21 @@ export const saveProject = (id, doc) => mutation('/' + id, 'PUT', doc);
 export const deleteProject = id => mutation('/' + id, 'DELETE');
 export async function uploadAsset(id, asset) {
   if (!csrfToken) await listProjects();
-  return request('/' + id + '/media/' + asset.id, {
+  const path = '/' + id + '/media/' + asset.id;
+  if (asset.file.size > 50 * 1024 * 1024) {
+    const reservation = await mutation(path + '/upload', 'POST', { mimeType: asset.file.type, sizeBytes: asset.file.size });
+    if (reservation.ready) return reservation;
+    try {
+      const response = await fetch(reservation.url, { method: 'PUT', headers: { 'Content-Type': asset.file.type, 'If-None-Match': '*' }, body: asset.file });
+      if (!response.ok && response.status !== 412) throw new Error('Upload failed (' + response.status + ').');
+    } catch (error) {
+      // A successful PUT with a lost CORS response can still be verified server-side.
+      try { return await mutation(path + '/complete', 'POST', {}); }
+      catch { throw new Error('Direct upload failed. Check private R2 CORS configuration and retry.'); }
+    }
+    return mutation(path + '/complete', 'POST', {});
+  }
+  return request(path, {
     method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', 'X-Media-Type': asset.file.type },
     body: asset.file
   });

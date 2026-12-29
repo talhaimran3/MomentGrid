@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 // Server-side integration only. Pass keys already generated and authorized by the asset service.
@@ -47,11 +47,25 @@ export function createR2Storage(config = process.env) {
       validateKey(key);
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
-    async createUploadUrl(key, contentType) {
+    async head(key) {
+      validateKey(key);
+      try { return await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key })); }
+      catch (error) { if (error.$metadata?.httpStatusCode === 404) return null; throw error; }
+    },
+    async createUploadUrl(key, contentType, sizeBytes) {
       validateKey(key);
       if (!contentType) throw new Error('Content type is required');
-      const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType });
-      return getSignedUrl(client, command, { expiresIn: 900 });
+      const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType,
+        ...(sizeBytes ? { ContentLength: sizeBytes, IfNoneMatch: '*' } : {}) });
+      const signableHeaders = new Set(['content-type', 'content-length', 'if-none-match']);
+      const url = await getSignedUrl(client, command, { expiresIn: 900, signableHeaders });
+      if (sizeBytes) {
+        const signed = new URL(url).searchParams.get('X-Amz-SignedHeaders')?.split(';') || [];
+        if (!['content-type', 'content-length', 'if-none-match'].every(header => signed.includes(header))) {
+          throw new Error('Upload signature does not constrain media.');
+        }
+      }
+      return url;
     },
 
     async createDownloadUrl(key, filename) {
