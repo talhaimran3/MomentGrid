@@ -49,4 +49,4 @@ Google documents that refresh tokens issued to an external OAuth app left in Tes
 - Access tokens and refresh tokens are never returned to the frontend.
 - The connected channel is saved as the single fixed `owner` record.
 
-YouTube video uploads, media-asset selection, approval records and publishing receipts are not implemented yet. When upload support is added, the implementation must explicitly set the video's privacy status; YouTube documents that omitting it defaults the upload to public.
+The Publishing workspace selects completed private R2 exports and records explicit approval before submitting a background YouTube upload. It defaults to Private and explicitly sets visibility, and stores an upload receipt only after YouTube returns a video ID. See the publishing module README for database and worker setup. Live upload access must be tested by the owner.

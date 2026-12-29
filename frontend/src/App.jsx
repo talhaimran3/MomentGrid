@@ -6,6 +6,7 @@ import AppLayout from "./layouts/AppLayout.jsx";
 import Projects from "./features/dashboard/Projects.jsx";
 import Dashboard from "./features/dashboard/Dashboard.jsx";
 import WorkspaceSection, { pendingSections } from "./features/dashboard/WorkspaceSection.jsx";
+import PublishingPage from "./features/publishing/PublishingPage.jsx";
 import Studio from "./features/editor/Studio.jsx";
 import GitHubWorkspace from "./features/github/GitHubWorkspace.jsx";
 import { getSession, startGoogleSignIn, finishGoogleSignIn } from "./api/auth.js";
@@ -181,6 +182,8 @@ export default function App() {
             {pendingSections.filter(section => section.path !== "/projects").map(section => (
           <Route key={section.path} path={section.path} element={<AppLayout email={session.email}><WorkspaceSection section={section} /></AppLayout>} />
         ))}
+        <Route path="/approvals" element={<Navigate to="/publishing" replace />} />
+        <Route path="/publishing" element={<AppLayout email={session.email}><PublishingPage /></AppLayout>} />
         <Route path="/projects" element={<AppLayout email={session.email}><Projects /></AppLayout>} />
         <Route path="/ai-models" element={<AppLayout email={session.email}><AIModelsPage /></AppLayout>} />
         <Route path="/studio" element={<Studio />} />

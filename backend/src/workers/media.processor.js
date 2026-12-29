@@ -1,9 +1,12 @@
+import { processPublishingAnalysis, processPublishingUpload } from '../services/publishing-worker.js';
 import { processStudioJob } from '../services/studio-worker.js';
 import { DIAGNOSTIC_JOB, FFMPEG_DIAGNOSTIC_JOB, ANALYSIS_JOBS } from '../queues/media.constants.js';
 import { runPythonDiagnostic } from '../integrations/media/python-analysis.js';
 import { runFFmpegDiagnostic } from '../integrations/media/ffmpeg.js';
 
 export async function processMediaJob(job, recordRenderCheck = async () => {}) {
+  if (job.name === 'publishing-analysis') return processPublishingAnalysis(job);
+  if (job.name === 'publishing-upload') return processPublishingUpload(job);
   if (['studio-render', 'studio-transcription', 'studio-extract', 'studio-scenes', 'studio-voiceover'].includes(job.name)) return processStudioJob(job);
   if (job.name === FFMPEG_DIAGNOSTIC_JOB) {
     await job.updateProgress(10);

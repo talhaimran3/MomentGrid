@@ -75,6 +75,20 @@ model MediaAsset {
 model PublishingJob {
   id              String              @id @default(cuid())
   mediaAssetId    String
+  owner           String?
+  channelId       String?
+  scheduledAt     DateTime?
+  hashtags        String[]            @default([])
+  categoryId      String              @default("22")
+  madeForKids     Boolean?
+  containsSyntheticMedia Boolean?
+  thumbnailKey    String?
+  analysisQueueId String?
+  lastAttemptAt   DateTime?
+  analysisState   String              @default("idle")
+  analysis        Json?
+  analysisError   String?
+  uploadWarning   String?
   status          PublishingStatus    @default(DRAFT)
   title           String
   description     String              @db.Text
@@ -93,6 +107,7 @@ model PublishingJob {
 
   @@index([status, createdAt])
   @@index([mediaAssetId, createdAt])
+  @@unique([owner, mediaAssetId])
 }
 
 model PublishingReceipt {

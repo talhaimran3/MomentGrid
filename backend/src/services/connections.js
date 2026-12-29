@@ -208,7 +208,7 @@ export async function getConnections(
   } else if (redis.status === 'check-failed') {
     worker = service('worker', 'Cloud media worker', 'Automation', 'check-failed', 'Redis probe failed; worker heartbeat unavailable.');
   } else if (recentHeartbeat === true) {
-    worker = service('worker', 'Cloud media worker', 'Automation', 'connected', `Recent worker heartbeat (expires within ${HEARTBEAT_TTL_SECONDS} seconds). Diagnostic jobs only.`);
+    worker = service('worker', 'Cloud media worker', 'Automation', 'connected', `Recent worker heartbeat (expires within ${HEARTBEAT_TTL_SECONDS} seconds). Studio and publishing jobs require their own successful execution.`);
   } else if (recentHeartbeat === false) {
     worker = service('worker', 'Cloud media worker', 'Automation', 'configured', 'No recent heartbeat. Start the worker manually if needed.');
   }
@@ -279,7 +279,7 @@ export async function getConnections(
         ['VIDIQ_ENABLED']
       ),
 
-      service('youtube-publishing', 'YouTube publishing', 'Publishing', 'planned', 'Channel connection is available. Upload workflow and publishing receipts are not implemented.'),
+      configService(env, 'youtube-publishing', 'YouTube publishing', 'Publishing', ['DATABASE_URL', 'REDIS_URL', 'R2_ENDPOINT', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URI', 'YOUTUBE_TOKEN_ENCRYPTION_KEY'], 'Publishing drafts, approval, uploads and receipts are implemented. Verify the saved channel and worker in Publishing; upload access is not automatically tested.'),
       service('instagram', 'Instagram publishing', 'Publishing', 'planned', 'Not implemented.'),
       service('tiktok', 'TikTok publishing', 'Publishing', 'planned', 'Not implemented.'),
 

@@ -290,7 +290,7 @@ export default function ConnectionsPage({ email }) {
             <div className="service-grid">{matching.filter(service => service.category === category).map(service => <ServiceCard key={service.id} service={service} />)}</div>
           </section>
         ))}
-        <footer className="page-footer">Diagnostics require your private session. YouTube account connection is enabled; video uploads and publishing receipts are not implemented yet. Instagram and TikTok are not implemented.</footer>
+        <footer className="page-footer">Diagnostics require your private session. YouTube uploads and receipts are available in Publishing; live upload access is verified during upload. Instagram and TikTok are not implemented.</footer>
       </main>
     </div>
   );

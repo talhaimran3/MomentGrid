@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { createPublishingRouter } from './routes/publishing.routes.js';
 import { createStudioRouter } from './routes/studio.routes.js';
 import healthRouter from './routes/health.routes.js';
 import authRouter from './routes/auth.routes.js';
@@ -25,6 +26,7 @@ export function createApp(github = githubApp()) {
   app.use('/api', connectionsRouter);
   app.use('/api/ai', createAIRouter());
   app.use('/api/studio', createStudioRouter());
+  app.use('/api/publishing', createPublishingRouter());
   const githubAuth = createGitHubSession(github);
   app.get('/api/github/auth/session', requireAuth, githubAuth.session);
   app.post('/api/github/auth/login', requireAuth, githubAuth.checkPost, githubAuth.login);

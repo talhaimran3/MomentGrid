@@ -196,7 +196,8 @@ export function createAIService(env = process.env, fetcher = fetch) {
       .map(model => ({ ...describeAIModel(provider, model, kind), testable: true, candidateOnly: id === 'nvidia' }));
   }
 
-  async function generateText(id, model, prompt) {
+  async function generateText(id, model, prompt, maxTokens = 256) {
+    if (![256, 768].includes(maxTokens)) throw new AIError(400, 'Invalid output limit.');
     if (typeof model !== 'string' || model.length > 200 || typeof prompt !== 'string' || !prompt.length || prompt.length > 12000) {
       throw new AIError(400, 'Invalid model or text.');
     }
@@ -207,12 +208,12 @@ export function createAIService(env = process.env, fetcher = fetch) {
     if (id === 'gemini') {
       result = await request(googleBase + '/models/' + encodeURIComponent(model) + ':generateContent', googleHeaders(), {
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 256 }
+        generationConfig: { maxOutputTokens: maxTokens }
       });
       output = result.candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text || '').join('');
     } else if (id === 'ollama') {
       result = await request(localUrl(env.OLLAMA_BASE_URL) + '/api/chat', {}, {
-        model, messages: [{ role: 'user', content: prompt }], stream: false, options: { num_predict: 256 }
+        model, messages: [{ role: 'user', content: prompt }], stream: false, options: { num_predict: maxTokens }
       });
       output = result.message?.content;
     } else {
@@ -227,13 +228,13 @@ export function createAIService(env = process.env, fetcher = fetch) {
         if (account.data.free_model_daily_requests?.remaining === 0) {
           throw new AIError(429, 'Free model daily quota exhausted.');
         }
-        body.max_tokens = 256;
+        body.max_tokens = maxTokens;
         body.provider = { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0, image: 0 } };
         body.plugins = [];
       } else if (id === 'groq') {
-        body.max_completion_tokens = 256;
+        body.max_completion_tokens = maxTokens;
       } else {
-        body.max_tokens = 256;
+        body.max_tokens = maxTokens;
       }
       const endpoints = {
         openrouter: [openRouterBase, env.OPENROUTER_API_KEY],

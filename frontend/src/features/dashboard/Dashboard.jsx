@@ -13,8 +13,8 @@ const creationModes = [
 const metrics = [
   { name: 'Active projects', icon: 'folder', note: 'Saved projects' },
   { name: 'Processing', icon: 'queue', note: 'Queue monitoring pending' },
-  { name: 'Awaiting approval', icon: 'check', note: 'Approval workflow pending' },
-  { name: 'Published', icon: 'calendar', note: 'Publishing workflow pending' }
+  { name: 'Awaiting approval', icon: 'check', note: 'Review drafts in Publishing' },
+  { name: 'Uploaded', icon: 'calendar', note: 'See Publishing history' }
 ];
 
 export default function Dashboard() {
