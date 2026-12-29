@@ -168,7 +168,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       ...file, url: await storage().createDownloadUrl(clipKey(item.id, job.id, file.id, file.format), 'clip-' + file.id + (file.format === 'webm' ? '.webm' : '.mp4'))
     }))) : [];
     const zipUrl = downloads.length > 1 && job.result?.zipSize ? await storage().createDownloadUrl(zipKey(item.id, job.id), 'momentgrid-clips.zip') : null;
-    res.json({ ...job, downloads, zipUrl, downloadUrl: job.kind === 'render' && job.state === 'completed' ? await storage().createDownloadUrl(outputKey(item.id, job.id), 'momentgrid-' + job.id + '.mp4') : job.kind === 'voiceover' && job.state === 'completed' ? await storage().createDownloadUrl(voiceoverKey(item.id, job.id), 'momentgrid-voiceover.wav') : null });
+    res.json({ ...job, downloads, zipUrl, downloadUrl: job.kind === 'render' && job.state === 'completed' ? await storage().createDownloadUrl(outputKey(item.id, job.id), 'momentgrid-' + job.id + '.mp4') : null });
   }));
   router.get('/:id/jobs/:jobId/download', async (req, res) => {
     try {
