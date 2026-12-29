@@ -11,6 +11,8 @@ export default function ClipDialog({ dialog, setDialog, clip, asset, job, busy, 
   }
   const splitting = dialog.kind === 'split';
   const file = job?.downloads?.find(item => item.id === dialog.clipId);
+  const diagnostic = job?.result?.diagnostic;
+  const diagnosticText = diagnostic ? ['Job: ' + job.id, 'Stage: ' + diagnostic.stage, 'Code: ' + diagnostic.code, diagnostic.detail].join('\n') : 'Job: ' + job?.id + '\nNo worker diagnostic recorded. Check the worker terminal.';
   const running = job && ['waiting', 'active'].includes(job.state);
   return <dialog ref={element} className="studio-clip-dialog" onCancel={event => { event.preventDefault(); if (!busy) setDialog(null); }} aria-labelledby="studio-dialog-title">
     <div className="studio-section-heading">
@@ -28,10 +30,10 @@ export default function ClipDialog({ dialog, setDialog, clip, asset, job, busy, 
     </> : <>
       <p className="studio-muted studio-small">Exports only this clip with its edits and overlapping tracks, without ranking graphics.</p>
       <div className="studio-field-row">
-        <label>Format<select className="studio-input" value={dialog.format} disabled={Boolean(job) || busy} onChange={e => change('format', e.target.value)}>
+        <label>Format<select className="studio-input" value={dialog.format} disabled={Boolean(running || job?.state === 'completed') || busy} onChange={e => change('format', e.target.value)}>
           <option value="mp4">MP4 (H.264)</option><option value="webm">WebM (VP9)</option>
         </select></label>
-        <label>Resolution<select className="studio-input" value={dialog.resolution} disabled={Boolean(job) || busy} onChange={e => change('resolution', Number(e.target.value))}>
+        <label>Resolution<select className="studio-input" value={dialog.resolution} disabled={Boolean(running || job?.state === 'completed') || busy} onChange={e => change('resolution', Number(e.target.value))}>
           <option value={720}>720p</option><option value={1080}>1080p</option>
         </select></label>
       </div>
@@ -39,6 +41,7 @@ export default function ClipDialog({ dialog, setDialog, clip, asset, job, busy, 
       {busy && <p role="status">Saving project and preparing export…</p>}
       {job && <div className="studio-pending" role="status">
         <strong>Export: {job.state}</strong><progress max="100" value={job.progress || 0}/>
+        {job.state === 'failed' && <div role="alert"><strong>Export error details</strong><textarea className="studio-input" aria-label="Export error details" readOnly rows={7} value={diagnosticText} onFocus={e=>e.target.select()}/><button className="studio-button" onClick={async e=>{const button=e.currentTarget;try{await navigator.clipboard.writeText(diagnosticText);button.textContent='Copied';}catch{button.textContent='Select and copy the error above';}}}>Copy error</button></div>}
         {job.state === 'waiting' && <button className="studio-button" onClick={onCancel}>Cancel queued export</button>}
         {file && <a className="studio-button studio-primary studio-download-link" href={file.url} download>Download {dialog.format.toUpperCase()} again</a>}
         {job.state === 'completed' && <button className="studio-button" onClick={onRefresh}>Refresh download link</button>}

@@ -148,7 +148,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
     try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd }, { jobId: id, attempts: 1 }); }
-    catch { await db.studioJob.update({ where: { id }, data: { state: 'failed' } }); fail(503, 'Queue unavailable. Try again later.'); }
+    catch { await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { stage: 'Queue submission', code: 'QUEUE_UNAVAILABLE', detail: 'Queue unavailable. Check Redis and worker configuration.' } } } }); fail(503, 'Queue unavailable. Try again later.'); }
     res.json({ id });
   }));
   router.get('/:id/jobs/:jobId', wrap(async (req, res) => {
@@ -159,7 +159,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       try {
         const queued = await queue().getJob(job.id);
         if (queued && await queued.getState() === 'failed') {
-          job = await db.studioJob.update({ where: { id: job.id }, data: { state: 'failed' } });
+          job = await db.studioJob.update({ where: { id: job.id }, data: { state: 'failed', result: job.result || { diagnostic: { stage: 'Queue processing', code: 'QUEUE_FAILED', detail: 'Job failed before worker diagnostics were saved. Check worker terminal.' } } } });
         }
       } catch { /* Durable status remains available if Redis is temporarily down. */ }
     }
