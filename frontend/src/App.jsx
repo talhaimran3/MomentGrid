@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import AIModelsPage from "./features/settings/AIModelsPage.jsx";
 import ConnectionsPage from "./features/settings/ConnectionsPage.jsx";
 import AppLayout from "./layouts/AppLayout.jsx";
@@ -25,6 +25,61 @@ const authErrors = {
   insufficient_scopes:
     "The required YouTube read-only and upload permissions were not granted. Please connect again and approve both.",
 };
+
+function PublicNav({ authenticated, loading }) {
+  return <header className="public-nav">
+    <span className="public-brand">MomentGrid<span aria-hidden="true">.</span></span>
+    <nav aria-label="Public navigation">
+      <Link to="/">Home</Link>
+      {loading ? <span role="status">Checking session…</span> :
+        <Link className="public-button" to={authenticated ? "/dashboard" : "/login"}>{authenticated ? "Dashboard" : "Login"}</Link>}
+    </nav>
+  </header>;
+}
+
+function PublicHome({ session }) {
+  const destination = session.authenticated ? "/dashboard" : "/login";
+  return <div className="public-site">
+    <PublicNav authenticated={session.authenticated} loading={session.loading} />
+    <main className="public-content">
+      <section className="public-hero">
+        <div>
+          <p className="public-kicker">YOUR VIDEO PRODUCTION WORKSPACE</p>
+          <h1>Make every<br />moment count.</h1>
+          <p>Turn long-form footage into short-form content. Import, edit and organize your videos in one focused workspace.</p>
+          {!session.loading && <Link className="public-button" to={destination}>{session.authenticated ? "Open dashboard" : "Get started"} <span aria-hidden="true">↗</span></Link>}
+        </div>
+        <div className="public-preview" aria-hidden="true">
+          <div className="public-preview-top">MOMENTGRID / STUDIO</div>
+          <div className="public-preview-screen"><div className="public-preview-video">▶</div></div>
+          <div className="public-preview-track"><span/><span/><span/></div>
+          <div className="public-preview-track public-preview-audio"><span/><span/></div>
+        </div>
+      </section>
+      <section className="public-features">
+        <h2>One workspace.<br />Complete control.</h2>
+        <div className="public-feature-grid">
+          {[
+            ["01", "Import", "Bring your source footage into Studio."],
+            ["02", "Edit", "Shape your clips with a focused editing workflow."],
+            ["03", "Organize", "Keep production and connected tools in one place."],
+            ["04", "Create", "Build your short-form content workflow."]
+          ].map(([number, title, description]) => <article key={number}><span>{number}</span><h3>{title}</h3><p>{description}</p></article>)}
+        </div>
+      </section>
+      <section className="public-cta"><h2>Your content.<br/>Your workflow.</h2>{!session.loading && <Link className="public-button" to={destination}>{session.authenticated ? "Open dashboard" : "Login to MomentGrid"} ↗</Link>}</section>
+    </main>
+    <footer className="public-footer">© {new Date().getFullYear()} MomentGrid <span>Private workspace</span></footer>
+  </div>;
+}
+
+function LoginRoute({ session }) {
+  const { search } = useLocation();
+  const error = authErrors[new URLSearchParams(search).get("authError")] || session.error;
+  if (session.loading) return <main className="login-shell"><p role="status">Checking private workspace access…</p></main>;
+  if (session.authenticated) return <Navigate to="/dashboard" replace />;
+  return <div className="public-site"><PublicNav authenticated={false} /><SignInPage authConfigured={session.authConfigured} error={error} loading={session.loading}/></div>;
+}
 
 function SignInPage({ authConfigured, error, loading }) {
   return (
@@ -107,32 +162,16 @@ export default function App() {
     };
   }, []);
 
-  if (session.loading) {
-    return (
-      <main className="login-shell">
-        <p className="login-loading">Checking private workspace access…</p>
-      </main>
-    );
-  }
-
-  if (!session.authenticated) {
-    const query = new URLSearchParams(window.location.search);
-    const error = authErrors[query.get("authError")] || session.error;
-
-    return (
-      <SignInPage
-        authConfigured={session.authConfigured}
-        error={error}
-        loading={session.loading}
-      />
-    );
-  }
-
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<AppLayout email={session.email}><Dashboard /></AppLayout>} />
-        {pendingSections.map(section => (
+        <Route path="/" element={new URLSearchParams(window.location.search).has("authError") && !session.authenticated ? <Navigate to={"/login" + window.location.search} replace /> : <PublicHome session={session} />} />
+        <Route path="/login" element={<LoginRoute session={session} />} />
+        {session.loading ? <Route path="*" element={<main className="login-shell"><p role="status">Checking private workspace access…</p></main>} /> :
+          !session.authenticated ? <Route path="*" element={<Navigate to={"/login" + window.location.search} replace />} /> :
+          <>
+            <Route path="/dashboard" element={<AppLayout email={session.email}><Dashboard /></AppLayout>} />
+            {pendingSections.map(section => (
           <Route key={section.path} path={section.path} element={<AppLayout email={session.email}><WorkspaceSection section={section} /></AppLayout>} />
         ))}
         <Route path="/ai-models" element={<AppLayout email={session.email}><AIModelsPage /></AppLayout>} />
@@ -142,7 +181,9 @@ export default function App() {
           element={<ConnectionsPage email={session.email} />}
         />
         <Route path="/github-workspace" element={<GitHubWorkspace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </>
+        }
       </Routes>
     </BrowserRouter>
   );
