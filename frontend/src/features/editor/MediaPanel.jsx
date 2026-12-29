@@ -5,7 +5,7 @@ const descriptions = {
   'AI moments': 'AI moment selection is not connected to Studio yet.'
 };
 
-export default function MediaPanel({ assets, onImport, onAdd, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking }) {
+export default function MediaPanel({ assets, onImport, onAdd, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking, onGenerateVoiceover, voiceoverBusy, voiceoverJob }) {
   const [tab, setTab] = useState('Media');
   const [dragging, setDragging] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -127,15 +127,22 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
         {tab === 'Clipping' && clippingTools}
         {tab === 'Ranking' && rankingTools}
         {tab === 'Voiceover' && <section className="studio-voiceover">
+          <h3>Generate an English voiceover</h3>
+          <p className="studio-muted studio-small">Generate narration locally with Piper. Keep the text under 5,000 characters. The generated WAV will be imported into your media library.</p>
+          <textarea className="studio-input" rows={8} maxLength={5000} placeholder="Write or paste your narration…" value={script} onChange={event => setScript(event.target.value)} />
+          <p className="studio-muted studio-small">{script.length.toLocaleString()} / 5,000 characters</p>
+          <button className="studio-button studio-primary" disabled={voiceoverBusy || !script.trim() || script.length > 5000} onClick={onGenerateVoiceover}>Generate voiceover</button>
+          {voiceoverBusy && <p className="studio-muted studio-small" role="status">Generating voiceover… {voiceoverJob?.progress || 0}%</p>}
+          {voiceoverJob?.state === 'failed' && <p className="studio-error" role="alert">{voiceoverJob.result?.diagnostic?.detail || 'Voiceover generation failed. Check the media worker configuration.'}</p>}
+          <div className="studio-divider" />
           <h3>Record a voiceover</h3>
-          <p className="studio-muted studio-small">Record narration with your microphone. The recording will be imported into your media library; save the project before exporting.</p>
+          <p className="studio-muted studio-small">Record narration with your microphone. The recording will be imported into your media library.</p>
           {recording
             ? <button className="studio-button studio-primary" onClick={stopRecording}>Stop recording &amp; import</button>
-            : <button className="studio-button studio-primary" onClick={startRecording}>Start microphone recording</button>}
+            : <button className="studio-button" onClick={startRecording}>Start microphone recording</button>}
           {recording && <p className="studio-muted studio-small" role="status">Recording… Keep this tab open until you stop and import.</p>}
           <div className="studio-divider" />
-          <h3>Use an existing recording</h3>
-          <p className="studio-muted studio-small">Import an audio file from the Media tab, then add it to the Voiceover lane in the timeline.</p>
+          <p className="studio-muted studio-small">You can also import an existing audio file from the Media tab. Generated or recorded audio is added to your media library; add it to the Voiceover lane in the timeline.</p>
           <button className="studio-button" onClick={() => setTab('Media')}>Open media library</button>
         </section>}
         {descriptions[tab] && <div className="studio-pending"><strong>{tab}</strong><p>{descriptions[tab]}</p><a href="/connections">Check worker connections</a></div>}
