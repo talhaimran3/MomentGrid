@@ -29,8 +29,10 @@ export async function channelPerformance(connection, makeClients = clients) {
     const start = new Date(end.getTime() - 29 * 86400000);
     const from = start.toISOString().slice(0, 10);
     const to = end.toISOString().slice(0, 10);
-    const report = await analytics.reports.query({ ids: 'channel==' + channel.id, startDate: from, endDate: to, metrics: 'views,estimatedMinutesWatched,averageViewDuration', dimensions: 'day', sort: 'day' }, options);
-    result.report = { from, to, columns: report.data.columnHeaders || [], rows: report.data.rows || [] };
+    try {
+      const report = await analytics.reports.query({ ids: 'channel==' + channel.id, startDate: from, endDate: to, metrics: 'views,estimatedMinutesWatched,averageViewDuration', dimensions: 'day', sort: 'day' }, options);
+      result.report = { from, to, columns: report.data.columnHeaders || [], rows: report.data.rows || [] };
+    } catch { result.reportError = 'Detailed Analytics unavailable. Enable the YouTube Analytics API or reconnect with read-only permission.'; }
   }
   return result;
 }

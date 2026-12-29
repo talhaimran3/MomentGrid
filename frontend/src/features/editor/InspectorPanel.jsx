@@ -43,6 +43,7 @@ function JobPanel({ job, jobs, busy, onJobSelect, onRefreshJob, onApply, onCance
       {job.downloads?.map(file => <a className="studio-button studio-inspector-download" key={file.id} href={file.url} target="_blank" rel="noreferrer">Download {file.label}</a>)}
       {job.zipUrl && <a className="studio-button" href={job.zipUrl} target="_blank" rel="noreferrer">Download all clips (ZIP)</a>}
       {job.kind === 'extract' && job.state === 'completed' && !job.zipUrl && job.downloads?.length > 1 && <small>ZIP skipped to stay within project storage allowance. Individual downloads are available.</small>}
+      {job.kind === 'moments' && job.state === 'completed' && <p className="studio-muted studio-small">{job.result?.candidates?.length || 0} speech candidates. Open Clipping to review.</p>}
       {job.kind === 'scenes' && job.state === 'completed' && <p className="studio-muted studio-small">{job.result?.scenes?.length || 0} scenes detected. Open Clipping to review.</p>}
       {job.downloadUrl && <a className="studio-button" href={job.downloadUrl} target="_blank" rel="noreferrer">Download MP4</a>}
       {job.state === 'completed' && ['extract', 'render'].includes(job.kind) && <button className="studio-button" onClick={onRefreshJob}>Refresh download links</button>}

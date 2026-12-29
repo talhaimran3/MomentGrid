@@ -76,8 +76,8 @@ export function createAIRouter(env = process.env, service, db) {
   });
   router.post('/research/runs', async (req, res) => {
     if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid research request.' });
-    const { topic, notes = '', chain, consent } = req.body || {};
-    if (consent !== true || typeof topic !== 'string' || !topic.trim() || topic.length > 150 ||
+    const { topic, notes = '', chain, consent, mode = 'strategy' } = req.body || {};
+    if (!['strategy','facts','optimization','planner'].includes(mode) || consent !== true || typeof topic !== 'string' || !topic.trim() || topic.length > 150 ||
       typeof notes !== 'string' || notes.length > 2500) return res.status(400).json({ error: 'Enter a topic and confirm sharing your notes with the approved chain.' });
     try {
       const entries = validateChain(chain);
@@ -89,7 +89,7 @@ export function createAIRouter(env = process.env, service, db) {
       const id = randomUUID();
       await store.researchRun.create({ data: { id, owner, topic: topic.trim(), status: 'queued' } });
       try {
-        await getMediaQueue().add('research-analysis', { id, topic: topic.trim(), notes, chain: entries }, { jobId: 'research-' + id, attempts: 1, removeOnComplete: true, removeOnFail: true });
+        await getMediaQueue().add('research-analysis', { id, topic: topic.trim(), notes, chain: entries, mode }, { jobId: 'research-' + id, attempts: 1, removeOnComplete: true, removeOnFail: true });
       } catch {
         await store.researchRun.updateMany({ where: { id }, data: { status: 'failed', error: 'Research queue unavailable.' } });
         return res.status(503).json({ error: 'Research queue unavailable. Check Redis and the media worker.' });

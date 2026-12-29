@@ -152,7 +152,7 @@ function DraftEditor({ job, channel, source, refresh }) {
 
 export default function PublishingPage() {
   const [data, setData] = useState(null);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get('draft') || '');
   const [fileRef, setFileRef] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);

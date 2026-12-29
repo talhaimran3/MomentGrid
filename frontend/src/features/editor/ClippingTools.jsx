@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { getAIUsage } from '../../api/ai.js';
 import { rangesForInterval } from './studio-tools.js';
 
-export default function ClippingTools({ assets, clips, selectedId, onSelect, onAddRanges, onExport, onScenes, onRankSelected, busy, job, onError }) {
+export default function ClippingTools({ assets, clips, selectedId, onSelect, onAddRanges, onExport, onScenes, onMoments, onRankSelected, busy, job, onError }) {
   const videos = assets.filter(a => a.kind === 'video');
   const [sourceId, setSourceId] = useState('');
   const source = videos.find(a => a.id === sourceId) || videos[0];
@@ -10,6 +11,10 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
   const [label, setLabel] = useState('');
   const [length, setLength] = useState(30);
   const [checked, setChecked] = useState([]);
+  const [rights,setRights] = useState(false);
+  const [chain,setChain] = useState([]);
+  const [consent,setConsent] = useState(false);
+  const [momentIds,setMomentIds] = useState([]);
   const [sceneIds, setSceneIds] = useState([]);
   const video = useRef(null);
   const rangePreview = useRef(false);
@@ -17,7 +22,13 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
     setStart(0);
     setEnd(Math.min(source?.duration || 0, 30));
   }, [source?.id]);
-  useEffect(() => { setSceneIds([]); }, [job?.id]);
+  useEffect(() => { setSceneIds([]); setMomentIds([]); }, [job?.id]);
+  useEffect(() => { setRights(false); setConsent(false); }, [source?.id,start,end]);
+  async function loadChain() {
+    setConsent(false);
+    try { setChain((await getAIUsage()).policy.chain); }
+    catch(e) { onError(e.message); }
+  }
   const validRange = source && Number.isFinite(start) && Number.isFinite(end) &&
     start >= 0 && end <= source.duration + 0.001 && end - start >= 0.1;
   const chosen = clips.filter(c => checked.includes(c.id)).map(c => c.id);
@@ -53,6 +64,13 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
       <button className="studio-button" disabled={!validRange || busy || !Number.isFinite(length) || length < 1 || Math.ceil((end-start)/length) > 20}
         onClick={() => add(rangesForInterval(start, end, length))}>Split range into clips</button>
       <button className="studio-button" disabled={!validRange || end-start < 1 || end-start > 600 || busy} onClick={() => onScenes({ sourceId: source.id, scanStart: start, scanEnd: end })}>Detect scenes in range</button>
+      <h3>Suggest moments from speech</h3>
+      <label className="studio-check"><input type="checkbox" checked={rights} onChange={e => setRights(e.target.checked)}/> I have permission to analyze this footage.</label>
+      <button className="studio-button" onClick={loadChain}>Load approved free AI chain (optional)</button>
+      {chain.map(item => <small key={item.provider+item.model}>{item.provider} · {item.model}</small>)}
+      {!!chain.length && <label className="studio-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/> Allow transcript excerpts to be sent to these models in order.</label>}
+      <button className="studio-button" disabled={!rights || !validRange || end-start < 3 || end-start > 600 || busy} onClick={() => onMoments({sourceId:source.id,scanStart:start,scanEnd:end,rightsConfirmed:rights,consent,chain:consent ? chain : []})}>Analyze speech and suggest clips</button>
+      <small className="studio-muted">Uses local Whisper and optional free text AI; face framing is a static suggestion sampled from the clip.</small>
       <small className="studio-muted">Scene scanning is limited to 10 minutes per job. It detects cuts, not viral potential.</small>
     </>}
     {job?.kind === 'scenes' && job.state === 'completed' && job.result?.sourceId === source?.id && <>
@@ -65,6 +83,13 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
       <button className="studio-button" disabled={!sceneIds.length || sceneIds.length > 20 || busy}
         onClick={() => { add(job.result.scenes.filter((_, index) => sceneIds.includes(index))); setSceneIds([]); }}>Add selected scenes</button>
     </>}
+    {job?.kind === 'moments' && job.state === 'completed' && job.result?.sourceId === source?.id && <div className="studio-tool-stack">
+      <h3>Suggested moments</h3><p>{job.result.rankingNote}</p>
+      {job.result.attempts?.map((a,i) => <small key={i}>{i ? 'Fallback: ' : ''}{a.provider} · {a.model} · {a.status}</small>)}
+      {!job.result.candidates.length && <p>No speech candidates found.</p>}
+      {job.result.candidates.map(candidate => <label key={candidate.id} className="studio-check"><input type="checkbox" checked={momentIds.includes(candidate.id)} onChange={() => setMomentIds(previous => previous.includes(candidate.id) ? previous.filter(id => id!==candidate.id) : [...previous,candidate.id])}/><span>{candidate.start.toFixed(1)}–{candidate.end.toFixed(1)}s · {candidate.reason || candidate.text}{candidate.cropX != null && ' · face crop suggested'}</span></label>)}
+      <button className="studio-button studio-primary" disabled={!momentIds.length || busy} onClick={() => { add(job.result.candidates.filter(c => momentIds.includes(c.id))); setMomentIds([]); }}>Add selected as compilation</button>
+    </div>}
     <h3>Extracted clips</h3>
     {!clips.length && <p className="studio-muted">Add ranges to build your clip list.</p>}
     {clips.map((clip, index) => <div key={clip.id} className="studio-tool-row">

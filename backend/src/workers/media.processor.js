@@ -9,7 +9,7 @@ export async function processMediaJob(job, recordRenderCheck = async () => {}) {
   if (job.name === 'research-analysis') return processResearchRun(job);
   if (job.name === 'publishing-analysis') return processPublishingAnalysis(job);
   if (job.name === 'publishing-upload') return processPublishingUpload(job);
-  if (['studio-render', 'studio-transcription', 'studio-extract', 'studio-scenes', 'studio-voiceover'].includes(job.name)) return processStudioJob(job);
+  if (['studio-render', 'studio-transcription', 'studio-extract', 'studio-scenes', 'studio-moments', 'studio-voiceover'].includes(job.name)) return processStudioJob(job);
   if (job.name === FFMPEG_DIAGNOSTIC_JOB) {
     await job.updateProgress(10);
     let result;

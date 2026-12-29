@@ -36,6 +36,7 @@ export default function ResearchPage() {
   const [tab, setTab] = useState('discover');
   const [csrf, setCsrf] = useState('');
   const [chain, setChain] = useState([]);
+  const [mode, setMode] = useState('strategy');
   const [topic, setTopic] = useState('');
   const [notes, setNotes] = useState('');
   const [consent, setConsent] = useState(false);
@@ -107,7 +108,7 @@ export default function ResearchPage() {
     if (busy || !consent) return;
     setBusy('analysis'); setError('');
     try {
-      const result = await startResearchRun({ topic: topic.trim(), notes, chain, consent }, csrf);
+      const result = await startResearchRun({ topic: topic.trim(), notes, chain, consent, mode }, csrf);
       setRun(null); setRunId(result.id); setConsent(false); await refreshRuns();
     } catch (err) { setError(err.message); }
     finally { setBusy(''); }
@@ -148,21 +149,21 @@ export default function ResearchPage() {
       <small>Source: <a href="https://www.youtube.com/" target="_blank" rel="noreferrer">YouTube</a> Data API. <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">Terms</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Privacy policy</a>. Counts are a snapshot and may be missing. Most-viewed search results are not a certified trending chart or prediction of future performance.</small>
     </section> : <div className="mg-ai-catalogue-layout">
       <form className="mg-ai-panel" onSubmit={analyze}>
-        <h2>Prepare AI strategy</h2><p>Review the shortlist yourself and add your own observations. AI suggests original ideas from your topic and notes; it does not receive YouTube API metrics, download footage, verify permissions or publish.</p>
+        <h2>Prepare AI content</h2><label className="mg-ai-field">Task<select value={mode} onChange={e => {setMode(e.target.value);setConsent(false);}}><option value="strategy">Original content strategy</option><option value="facts">Facts script from supplied evidence</option><option value="planner">Seven-day production plan</option><option value="optimization">Improve strategy from my observations</option></select></label><p>Review the shortlist yourself and add your own observations. AI suggests original ideas from your topic and notes; it does not receive YouTube API metrics, download footage, verify permissions or publish.</p>
         {routingError && <p className="mg-ai-error" role="alert">{routingError}</p>}
         <label className="mg-ai-field">Topic<input required maxLength={150} value={topic} onChange={e => { setTopic(e.target.value); setConsent(false); }} placeholder="Your content topic"/></label>
-        <label className="mg-ai-field">Your observations and preferences<textarea maxLength={2500} rows={5} value={notes} onChange={e => { setNotes(e.target.value); setConsent(false); }} placeholder="Your own takeaways, audience and content style."/></label>
+        <label className="mg-ai-field">Your observations and preferences<textarea maxLength={2500} rows={5} value={notes} onChange={e => { setNotes(e.target.value); setConsent(false); }} placeholder="Your own takeaways, source evidence, audience and content style. Do not paste competitor API statistics."/></label>
         <h3>Approved AI chain</h3>
         {chain.length ? chain.map((item,i) => <div key={item.provider + item.model} className="mg-ai-callout"><small>{i === 0 ? 'Primary' : 'Fallback ' + i}</small><strong>{item.provider} · {item.model}</strong></div>) : <p className="mg-ai-empty">Configure a free text model chain first.</p>}
         <div className="mg-ai-actions"><Link to="/ai-models?tab=usage">Configure fallback chain</Link><button type="button" className="mg-secondary-button" onClick={loadChain}>Refresh chain</button></div>
         <label className="mg-ai-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/> Share my topic and notes with these models in this order if needed.</label>
-        <button className="mg-primary-button" disabled={!csrf || !chain.length || !consent || !topic.trim() || !!busy || active(run) || runs.some(active)}>{active(run) ? 'Analysis in progress…' : 'Generate original ideas'}</button>
+        <button className="mg-primary-button" disabled={!csrf || !chain.length || !consent || !topic.trim() || !!busy || active(run) || runs.some(active)}>{active(run) ? 'Analysis in progress…' : 'Generate draft'}</button>
       </form>
       <section className="mg-ai-panel"><h2>Analysis & history</h2>
         <label className="mg-ai-field">Research run<select value={runId} onChange={e => { setRun(null); setRunId(e.target.value); }}><option value="">Select a run</option>{runs.map(item => <option key={item.id} value={item.id}>{item.topic} · {item.status}</option>)}</select></label>
         {run && <><p role="status">{run.topic} · {run.status}</p><AttemptHistory attempts={run.attempts}/>
           {run.error && <p className="mg-ai-error" role="alert">{run.error}</p>}
-          {run.result && <><div className="mg-research-output">{run.result}</div><small>AI-generated suggestions, not verified performance data. Review before creating content.</small><Link to="/studio">Open Studio to create your own video</Link></>}
+          {run.result && <><div className="mg-research-output">{run.result}</div><small>AI-generated suggestions, not verified performance data. Review before creating content.</small><Link to="/planner" state={{ title: run.topic, draft: run.result }}>Review draft in Content Planner</Link> · <Link to="/studio">Open Studio to create your own video</Link></>}
         </>}
         {!run && <p className="mg-ai-empty">Authorize the strategy task to see the model, any fallback switches and the generated suggestions.</p>}
       </section>

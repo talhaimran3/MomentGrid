@@ -24,6 +24,7 @@ const STATE_COOKIE = 'mg_oauth_state';
 const PURPOSE_COOKIE = 'mg_oauth_purpose';
 const STATE_COOKIE_PATH = '/api/auth/google/callback';
 const SESSION_SECONDS = 60 * 60 * 24 * 7;
+const ANALYTICS_SCOPE = 'https://www.googleapis.com/auth/yt-analytics.readonly';
 const GOOGLE_IDENTITY_SCOPES = ['openid', 'email', 'profile'];
 
 function frontendUrl(path) {
@@ -173,12 +174,13 @@ router.get('/google/youtube', requireAuth, (req, res) => {
 
   try {
     const oauthClient = getGoogleOAuthClient();
-    const state = setOAuthCookies(res, 'youtube');
+    const analytics = req.query.analytics === '1';
+    const state = setOAuthCookies(res, analytics ? 'youtube-analytics' : 'youtube');
     const url = oauthClient.generateAuthUrl({
       access_type: 'offline',
       include_granted_scopes: true,
       prompt: 'consent',
-      scope: YOUTUBE_SCOPES,
+      scope: analytics ? [...YOUTUBE_SCOPES, ANALYTICS_SCOPE] : YOUTUBE_SCOPES,
       state
     });
     return res.redirect(302, url);
@@ -193,7 +195,7 @@ router.get('/google/callback', async (req, res) => {
   const receivedState = typeof req.query.state === 'string' ? req.query.state : '';
   clearOAuthCookies(res);
 
-  if (!validState(receivedState, expectedState) || !['login', 'youtube'].includes(purpose)) {
+  if (!validState(receivedState, expectedState) || !['login', 'youtube', 'youtube-analytics'].includes(purpose)) {
     return redirectWithError(res, 'invalid_state');
   }
 
@@ -205,7 +207,7 @@ router.get('/google/callback', async (req, res) => {
     return redirectWithError(res, 'oauth_failed');
   }
 
-  if (purpose === 'youtube' && !sessionEmail(req)) {
+  if (purpose !== 'login' && !sessionEmail(req)) {
     return redirectWithError(res, 'session_expired');
   }
 
@@ -213,7 +215,7 @@ router.get('/google/callback', async (req, res) => {
     return redirectWithError(res, 'oauth_failed');
   }
 
-  if (purpose === 'youtube' && !youtubeConfigurationReady()) {
+  if (purpose !== 'login' && !youtubeConfigurationReady()) {
     return redirectWithError(res, 'oauth_failed');
   }
 
@@ -245,12 +247,15 @@ router.get('/google/callback', async (req, res) => {
       return res.redirect(303, frontendUrl('/login?auth=connected'));
     }
 
+    const analytics = purpose === 'youtube-analytics';
+    if (analytics && !tokens.scope) return redirectWithError(res, 'insufficient_scopes');
     if (tokens.scope) {
       const grantedScopes = tokens.scope.split(/\s+/);
       const requiredScopes = [
         'https://www.googleapis.com/auth/youtube.readonly',
         'https://www.googleapis.com/auth/youtube.upload'
       ];
+      if (analytics) requiredScopes.push(ANALYTICS_SCOPE);
       if (!requiredScopes.every(scope => grantedScopes.includes(scope))) {
         return redirectWithError(res, 'insufficient_scopes');
       }
@@ -275,6 +280,10 @@ router.get('/google/callback', async (req, res) => {
       where: { id: 'owner' }
     });
 
+    if (analytics && (!existing || existing.channelId !== channel.id || existing.googleEmail.toLowerCase() !== email)) {
+      return redirectWithError(res, 'analytics_channel_mismatch');
+    }
+    if (analytics && !tokens.refresh_token) return redirectWithError(res, 'refresh_token_missing');
     let refreshToken = tokens.refresh_token;
     if (!refreshToken && existing?.googleEmail.toLowerCase() === email) {
       refreshToken = decryptRefreshToken(existing.encryptedRefreshToken);
@@ -307,7 +316,7 @@ router.get('/google/callback', async (req, res) => {
       }
     });
 
-    return res.redirect(303, frontendUrl('/connections?youtube=connected'));
+    return res.redirect(303, frontendUrl(analytics ? '/analytics?youtube=connected' : '/connections?youtube=connected'));
   } catch {
     return redirectWithError(res, 'oauth_failed');
   }

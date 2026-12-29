@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/require-auth.js';
 import { readCookie } from '../utils/cookies.js';
 import prisma from '../config/prisma.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
+import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, validateDocument, validateSelection } from '../services/studio-document.js';
 
@@ -124,11 +125,11 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
   }));
   router.post('/:id/jobs', wrap(async (req, res) => {
     const item = await project(req);
-    const { kind, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText } = req.body || {};
+    const { kind, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain, consent, rightsConfirmed } = req.body || {};
     const doc = item.document;
     const duration = validateDocument(doc);
-    if (!['render', 'transcription', 'extract', 'scenes', 'voiceover'].includes(kind)) fail(400, 'Unsupported job.');
-    if (!['scenes', 'voiceover'].includes(kind) && !duration) fail(400, 'Add a video or image before processing.');
+    if (!['render', 'transcription', 'extract', 'scenes', 'voiceover', 'moments'].includes(kind)) fail(400, 'Unsupported job.');
+    if (!['scenes', 'voiceover', 'moments'].includes(kind) && !duration) fail(400, 'Add a video or image before processing.');
     if (kind === 'voiceover' && (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000)) fail(400, 'Enter voiceover text between 1 and 5,000 characters.');
     if (['render', 'extract'].includes(kind) && ![720, 1080].includes(resolution)) fail(400, 'Unsupported resolution.');
     if (kind === 'transcription' && !doc.clips.some(c => c.id === clipId && doc.assets.find(a => a.id === c.assetId)?.kind === 'video')) fail(400, 'Select a video clip.');
@@ -136,11 +137,20 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       validateSelection(doc, clipIds);
       if (!['mp4', 'webm'].includes(format)) fail(400, 'Unsupported export format.');
     } else if (format !== 'mp4') fail(400, 'Only clip exports support WebM.');
-    if (kind === 'scenes') {
+    if (['scenes','moments'].includes(kind)) {
       const source = doc.assets.find(a => a.id === sourceId && a.kind === 'video');
       if (!source || !Number.isFinite(scanStart) || !Number.isFinite(scanEnd) || scanStart < 0 ||
           scanEnd > Math.min(source.duration, MAX_SOURCE_DURATION) || scanEnd - scanStart < 1 ||
           scanEnd - scanStart > MAX_DURATION) fail(400, 'Select a valid scan range of up to 10 minutes.');
+    }
+    let approvedChain = [];
+    if (kind === 'moments') {
+      if (rightsConfirmed !== true) fail(400, 'Confirm rights to analyze this footage.');
+      if (consent === true) {
+        approvedChain = validateChain(chain);
+        const policy = await getRoutingPolicy(db);
+        if (!approvedChain.length || JSON.stringify(approvedChain) !== JSON.stringify(policy.chain)) fail(409, 'Refresh and review the saved AI chain.');
+      }
     }
     const id = randomUUID();
     await db.$transaction(async tx => {
@@ -148,8 +158,28 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       if (await tx.studioJob.count({ where: { projectId: item.id } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
-    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText }, { jobId: id, attempts: 1 }); }
+    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText, ...(kind === 'moments' ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
     catch { await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { stage: 'Queue submission', code: 'QUEUE_UNAVAILABLE', detail: 'Queue unavailable. Check Redis and worker configuration.' } } } }); fail(503, 'Queue unavailable. Try again later.'); }
+    res.json({ id });
+  }));
+  router.post('/:id/jobs/:jobId/retry', wrap(async (req, res) => {
+    const item = await project(req);
+    const old = await db.studioJob.findFirst({ where: { id: req.params.jobId, projectId: item.id } });
+    if (!old || old.state !== 'failed' || old.kind === 'moments' || old.result?.leftovers?.length) fail(409, 'Only failed Studio jobs without leftover outputs can be retried. Start moment analysis again to reconfirm consent.');
+    const previous = await queue().getJob(old.id);
+    if (!previous || await previous.getState() !== 'failed' || previous.data.projectId !== item.id || previous.name !== 'studio-' + old.kind) fail(409, 'Original job parameters unavailable. Rerun in Studio.');
+    if (JSON.stringify(previous.data.doc) !== JSON.stringify(item.document)) fail(409, 'Project changed. Review and rerun in Studio.');
+    const id = randomUUID();
+    await db.$transaction(async tx => {
+      if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting','active'] } } })) fail(409, 'A project job is already running.');
+      if (await tx.studioJob.count({ where: { projectId: item.id } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+      await tx.studioJob.create({ data: { id, projectId: item.id, kind: old.kind } });
+    }, { isolationLevel: 'Serializable' });
+    try { await queue().add(previous.name, { ...previous.data, id }, { jobId: id, attempts: 1 }); }
+    catch {
+      await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { detail: 'Queue submission unavailable.' } } } });
+      fail(503, 'Queue unavailable.');
+    }
     res.json({ id });
   }));
   router.get('/:id/jobs/:jobId', wrap(async (req, res) => {

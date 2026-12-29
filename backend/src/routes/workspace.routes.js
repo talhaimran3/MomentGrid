@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/require-auth.js';
 import { readCookie } from '../utils/cookies.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { assetKey, voiceoverKey, validId } from '../services/studio-document.js';
+import { findFactSources } from '../services/fact-sources.js';
 import { channelPerformance } from '../services/channel-performance.js';
 import { exportFiles } from '../services/publishing.js';
 
@@ -82,6 +83,15 @@ export function createWorkspaceRouter(db = prisma, storage = createR2Storage) {
       res.json({ channel: await channelPerformance(connection) });
     } finally { analyticsBusy = false; }
   }));
+  let sourceBusy = false;
+  let sourceLast = 0;
+  router.post('/sources', async (req, res) => {
+    if (sourceBusy || Date.now() - sourceLast < 3000) return res.status(429).json({ error: 'Wait before searching sources again.' });
+    sourceBusy = true; sourceLast = Date.now();
+    try { res.json({ items: await findFactSources(req.body?.query) }); }
+    catch (error) { res.status(error.status || 502).json({ error: error.status === 400 ? error.message : 'Source lookup unavailable.' }); }
+    finally { sourceBusy = false; }
+  });
   router.get('/plans', wrap(async (req, res) => {
     const items = await db.contentPlan.findMany({ where: { owner: owner(req) }, orderBy: { updatedAt: 'desc' }, take: 100 });
     res.json({ items, csrfToken: token(req) });

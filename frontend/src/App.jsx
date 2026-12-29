@@ -28,6 +28,7 @@ const authErrors = {
     "Your MomentGrid session expired. Sign in again before connecting YouTube.",
   refresh_token_missing:
     "Google did not provide offline access. Try connecting again and approve the requested access.",
+  analytics_channel_mismatch: "Analytics authorization must use the currently connected YouTube channel.",
   insufficient_scopes:
     "The required YouTube read-only and upload permissions were not granted. Please connect again and approve both.",
 };

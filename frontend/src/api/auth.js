@@ -73,3 +73,7 @@ export function getYoutubeUploadCount() {
 export function disconnectYoutube() {
   return request('/api/youtube/disconnect', { method: 'POST' });
 }
+
+export function startYoutubeAnalytics() {
+  window.location.assign(baseUrl + '/api/auth/google/youtube?analytics=1');
+}

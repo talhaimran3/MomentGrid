@@ -201,3 +201,21 @@ test('connection diagnostics require an authenticated session', async () => {
     assert.equal(response.status, 401);
   });
 });
+
+test('Analytics consent is optional and preserves the existing publishing scopes', async () => {
+  const jwt = (await import('jsonwebtoken')).default;
+  await withServer({ ...authEnvironment, DATABASE_URL:'postgresql://local:local@localhost:5432/local', YOUTUBE_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64') }, async baseUrl => {
+    const cookie = 'mg_session=' + jwt.sign({ sub:'owner',email:'talhatlh3@gmail.com' },process.env.JWT_SECRET,{issuer:'momentgrid',audience:'momentgrid-app'});
+    const scope = 'https://www.googleapis.com/auth/yt-analytics.readonly';
+    const standard = await fetch(baseUrl+'/api/auth/google/youtube',{headers:{cookie},redirect:'manual'});
+    assert.equal(standard.status,302);
+    assert.ok(!new URL(standard.headers.get('location')).searchParams.get('scope').split(' ').includes(scope));
+    const analytics = await fetch(baseUrl+'/api/auth/google/youtube?analytics=1',{headers:{cookie},redirect:'manual'});
+    assert.equal(analytics.status,302);
+    const scopes = new URL(analytics.headers.get('location')).searchParams.get('scope').split(' ');
+    assert.ok(scopes.includes(scope));
+    assert.ok(scopes.includes('https://www.googleapis.com/auth/youtube.upload'));
+    assert.ok(scopes.includes('https://www.googleapis.com/auth/youtube.readonly'));
+    assert.match(responseCookies(analytics),/youtube-analytics/);
+  });
+});

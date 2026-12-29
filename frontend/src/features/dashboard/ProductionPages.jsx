@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { workspaceRequest } from '../../api/workspace.js';
-import { cancelJob } from '../../api/studio.js';
+import { cancelJob, retryJob } from '../../api/studio.js';
+import { startYoutubeAnalytics } from '../../api/auth.js';
 import { getPublishing } from '../../api/publishing.js';
 import '../settings/ai-models.css';
 
@@ -54,9 +55,15 @@ export function Processing() {
     catch (e) { setActionError(e.message); }
     finally { setBusy(false); }
   }
+  async function retry(job) {
+    setBusy(true); setActionError('');
+    try { await retryJob(job.projectId,job.id); await refresh(); }
+    catch(e) { setActionError(e.message); }
+    finally { setBusy(false); }
+  }
   return <Page title="Processing" description="Track durable job state. Only waiting Studio jobs can be cancelled; uploads must never be retried blindly." refresh={refresh} error={error || actionError}>
     {!data ? <p>Loading jobs…</p> : <>
-      <section className="mg-ai-panel"><h2>Studio jobs</h2>{!data.studio.length && <p>No jobs yet.</p>}{data.studio.map(job => <div className="mg-project-row" key={job.id}><div><strong>{job.label} · {job.kind}</strong><p>{job.status} · {job.progress}%</p>{job.error && <p>{job.error}</p>}</div><div>{job.status === 'waiting' && <button disabled={busy} onClick={() => cancel(job)}>Cancel</button>} <Link to={'/studio?project=' + job.projectId}>{job.status === 'failed' ? 'Review and rerun in Studio' : 'Open Studio'}</Link></div></div>)}</section>
+      <section className="mg-ai-panel"><h2>Studio jobs</h2>{!data.studio.length && <p>No jobs yet.</p>}{data.studio.map(job => <div className="mg-project-row" key={job.id}><div><strong>{job.label} · {job.kind}</strong><p>{job.status} · {job.progress}%</p>{job.error && <p>{job.error}</p>}</div><div>{job.status === 'waiting' && <button disabled={busy} onClick={() => cancel(job)}>Cancel</button>} {job.status === 'failed' && job.kind !== 'moments' && <button disabled={busy} onClick={() => retry(job)}>Retry unchanged job</button>} <Link to={'/studio?project=' + job.projectId}>{job.status === 'failed' ? 'Review and rerun in Studio' : 'Open Studio'}</Link></div></div>)}</section>
       <section className="mg-ai-panel"><h2>Research</h2>{data.research.map(job => <div key={job.id}><p>{job.topic} · {job.status}</p>{job.error && <p>{job.error}</p>}</div>)}<Link to="/research">Open Research</Link></section>
       <section className="mg-ai-panel"><h2>Publishing</h2>{data.publishing.map(job => <p key={job.id}>{job.title} · {job.status} · Analysis: {job.analysisState}</p>)}<Link to="/publishing">Open Publishing</Link></section>
     </>}
@@ -69,7 +76,7 @@ export function Approvals() {
   useEffect(() => { refresh(); }, []);
   const jobs = (data?.jobs || []).filter(job => ['DRAFT','PENDING_APPROVAL','APPROVED','FAILED'].includes(job.status));
   return <Page title="Approvals" description="Review publishing drafts. Rights, disclosure and explicit approval are required in Publishing." refresh={refresh} error={error}>
-    <section className="mg-ai-panel">{!data ? <p>Loading drafts…</p> : !jobs.length ? <p>No drafts awaiting review.</p> : jobs.map(job => <div className="mg-project-row" key={job.id}><div><strong>{job.title}</strong><p>{job.status} · {job.privacyStatus}</p></div><Link to="/publishing">Review in Publishing</Link></div>)}<Link to="/publishing">Create or review drafts</Link></section>
+    <section className="mg-ai-panel">{!data ? <p>Loading drafts…</p> : !jobs.length ? <p>No drafts awaiting review.</p> : jobs.map(job => <div className="mg-project-row" key={job.id}><div><strong>{job.title}</strong><p>{job.status} · {job.privacyStatus}</p></div><Link to={"/publishing?draft=" + encodeURIComponent(job.id)}>Review in Publishing</Link></div>)}<Link to="/publishing">Create or review drafts</Link></section>
   </Page>;
 }
 export function WorkspaceSettings() {
@@ -86,7 +93,8 @@ export function Analytics() {
   return <Page title="Analytics" description="Your connected YouTube channel only. No competitor scoring or stored performance history." refresh={refresh} error={error}>
     <section className="mg-ai-panel">{!data ? <p>Loading channel…</p> : !channel ? <p>Connect YouTube with read-only permission in <Link to="/connections">Connections</Link>.</p> : <>
       <h2>{channel.title}</h2><p>Channel views: {number(channel.views)} · Subscribers: {number(channel.subscribers)} · Public videos: {number(channel.videos)}</p><small>Source: YouTube Data API · {new Date(channel.checkedAt).toLocaleString()}</small>
-      {!channel.analyticsAuthorized ? <p>Detailed watch-time reports require separate YouTube Analytics read-only authorization. Existing publishing permissions have not been changed.</p> : channel.report && <div style={{overflowX:'auto'}}><h3>Daily reports: {channel.report.from} – {channel.report.to}</h3><table><thead><tr>{channel.report.columns.map(c => <th key={c.name}>{c.name}</th>)}</tr></thead><tbody>{channel.report.rows.map((row,i) => <tr key={i}>{row.map((cell,j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>}
+      {!channel.analyticsAuthorized ? <div><p>Detailed watch-time reports require separate YouTube Analytics read-only authorization. Connect the same channel; your existing publishing permissions are retained.</p><button className="mg-secondary-button" onClick={startYoutubeAnalytics}>Authorize read-only Analytics</button></div> : channel.report && <div style={{overflowX:'auto'}}><h3>Daily reports: {channel.report.from} – {channel.report.to}</h3><table><thead><tr>{channel.report.columns.map(c => <th key={c.name}>{c.name}</th>)}</tr></thead><tbody>{channel.report.rows.map((row,i) => <tr key={i}>{row.map((cell,j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>}
+      {channel.reportError && <p role="alert">{channel.reportError} <button className="mg-secondary-button" onClick={startYoutubeAnalytics}>Reconnect Analytics</button></p>}
       <p><a href="https://studio.youtube.com/" target="_blank" rel="noreferrer">Open YouTube Studio</a> · <Link to="/research">Develop strategy from your own observations</Link></p>
     </>}</section>
   </Page>;
@@ -94,7 +102,16 @@ export function Analytics() {
 const emptyPlan = () => ({ title: '', notes: '', script: '', dueAt: '', status: 'idea', sources: [] });
 export function Planner() {
   const { data, error, refresh } = useData('/plans');
-  const [plan,setPlan] = useState(emptyPlan);
+  const location = useLocation();
+  const [plan,setPlan] = useState(() => ({ ...emptyPlan(), title: location.state?.title?.slice(0,150) || '', script: location.state?.draft?.slice(0,10000) || '' }));
+  const [sourceQuery,setSourceQuery] = useState('');
+  const [sourceResults,setSourceResults] = useState([]);
+  async function lookup() {
+    setBusy(true); setActionError('');
+    try { setSourceResults((await workspaceRequest('/sources','POST',{query:sourceQuery})).items); }
+    catch(e) { setActionError(e.message); }
+    finally { setBusy(false); }
+  }
   const [selected,setSelected] = useState('');
   const [actionError,setActionError] = useState('');
   const [busy,setBusy] = useState(false);
@@ -133,7 +150,10 @@ export function Planner() {
         <label className="mg-ai-field">Stage<select value={plan.status} onChange={e => patch('status',e.target.value)}>{['idea','research','production','review','ready'].map(s => <option key={s}>{s}</option>)}</select></label>
         <label className="mg-ai-field">Notes / visual shot plan<textarea rows={4} maxLength={4000} value={plan.notes} onChange={e => patch('notes',e.target.value)}/></label>
         <label className="mg-ai-field">Script or narration<textarea rows={5} maxLength={10000} value={plan.script} onChange={e => patch('script',e.target.value)}/></label>
-        <h3>Facts and source evidence</h3><p>Enter your evidence and review each source yourself. A checked item records your review, not independent verification.</p>
+        <h3>Facts and source evidence</h3>
+        <label className="mg-ai-field">Find background sources (Wikipedia)<input maxLength={150} value={sourceQuery} onChange={e => setSourceQuery(e.target.value)} placeholder="Public topic only"/></label>
+        <button type="button" className="mg-secondary-button" disabled={busy || !sourceQuery.trim()} onClick={lookup}>Find references</button>
+        {sourceResults.map(source => <div key={source.url} className="mg-ai-callout"><a href={source.url} target="_blank" rel="noreferrer">{source.title}</a><small>Background reference, not verified evidence. Check cited primary sources.</small><button type="button" disabled={plan.sources.length>=10} onClick={() => patch('sources',[...plan.sources,{url:source.url,evidence:'',reviewed:false}])}>Add for review</button></div>)}<p>Enter your evidence and review each source yourself. A checked item records your review, not independent verification.</p>
         {plan.sources.map((source,i) => <div key={i} className="mg-ai-callout">
           <label className="mg-ai-field">HTTPS source URL<input type="url" required maxLength={1000} value={source.url} onChange={e => patch('sources',plan.sources.map((s,j) => i===j ? {...s,url:e.target.value,reviewed:false} : s))}/></label>
           <label className="mg-ai-field">Evidence<textarea required maxLength={1000} value={source.evidence} onChange={e => patch('sources',plan.sources.map((s,j) => i===j ? {...s,evidence:e.target.value,reviewed:false} : s))}/></label>
@@ -142,7 +162,7 @@ export function Planner() {
         </div>)}
         <button type="button" className="mg-secondary-button" disabled={plan.sources.length>=10} onClick={() => patch('sources',[...plan.sources,{url:'',evidence:'',reviewed:false}])}>Add source</button>
         <div className="mg-ai-actions"><button className="mg-primary-button" disabled={busy || !data}>Save plan</button>{selected && <button type="button" disabled={busy} onClick={remove}>Delete</button>}</div>
-        <p><Link to="/research">Generate original AI ideas</Link> · <Link to="/studio">Create and narrate in Studio</Link> · <Link to="/publishing">Approve or schedule finished video</Link></p>
+        <p><Link to="/research">Generate original AI ideas</Link> · <Link to="/studio" state={{name:plan.title,script:plan.script}}>Create and narrate in Studio</Link> · <Link to="/publishing">Approve or schedule finished video</Link></p>
       </form>
     </div>
   </Page>;

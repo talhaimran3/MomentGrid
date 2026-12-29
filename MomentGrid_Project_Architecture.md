@@ -452,3 +452,45 @@ independent MP4/ZIP exports. Ranking supports independent rank and reveal order,
 progressive ranking graphics and 1080×1920 rendering. AI-assisted viral scoring
 and subject tracking remain later phases. Existing cloud-first architecture and
 human publishing-approval requirement are unchanged.
+
+## 13. Remaining-phase implementation update (29 December 2026)
+
+This additive development update excludes production cloud deployment, TikTok and Instagram. Existing authentication, AI provider configuration, FreeLLMAPI, Studio export formats, YouTube publishing and GitHub Workspace remain in place. No paid provider is introduced and no automatic upload or API quota upgrade is permitted. Free-tier availability still depends on each provider's actual billing and quota configuration.
+
+| Workstream | Implementation and boundary |
+|---|---|
+| YouTube discovery | Official video and channel search, individual statistics, manually requested next page, ephemeral results and shortlist. No competitor download, derived metrics or cross-channel rankings. |
+| AI analysis | Studio moment job transcribes only an explicitly rights-confirmed private source range (up to 10 minutes), creates bounded source-relative speech candidates, and optionally ranks known candidate IDs via the approved free fallback chain after consent. Editorial suggestions are not viral predictions. |
+| Clip suggestions and cropping | Candidate selection inserts ranges into the editable timeline; local OpenCV samples faces and proposes static vertical crop coordinates when confident. Continuous moving-subject tracking, silent-video semantic analysis and vision-based AI ranking are not implemented. |
+| Compilation | Selected candidates can become a normal compilation or use existing Ranking Studio for ranking graphics, ordering and export. Human review remains required. |
+| Media Library | Owner-scoped persisted source assets, generated narration and completed exports. Short-lived signed preview URLs are issued on demand; files are not copied to a new storage service. Cross-project asset reuse and standalone asset deletion are not implemented. |
+| Processing | Durable Studio, research and publishing job listing, waiting Studio cancellation and bounded retry of unchanged failed Studio jobs when their original BullMQ data remains and no leftover outputs exist. Uploads and AI moment jobs are not silently retried. No active-job interruption or global cancellation. |
+| Content Planner | Owner-scoped persistent ideas, weekly/30-day due-date filters, editable stages, source notes, scripts and transition into Studio. AI can draft a seven-day plan for operator review. Due dates are planning reminders, not a background autonomous scheduler. Existing approved YouTube scheduling remains supported. |
+| Facts | Public Wikipedia reference lookup through the fixed official MediaWiki API (no arbitrary URL fetch), manually reviewed source evidence, AI script/shot-plan draft based only on operator supplied evidence, transfer into Planner and Studio's Piper narration. Independent multi-source factual verification and automatic visual generation are not implemented. |
+| Approvals | Dedicated publishing draft overview links to the existing authenticated Publishing review, rights and audience/synthetic disclosure checks. Nothing in planning can bypass that approval. |
+| Own-channel analytics | Verified connected-channel statistics using current YouTube authorization. Optional separate consent adds read-only Analytics permission for a 30-day daily report (raw official metrics); requires the same connected channel and a new refresh token, retains existing upload/read-only permissions. No stored analytics history. Enable the YouTube Analytics API in the Google Cloud project to use reports. |
+| Strategy optimization | Explicit AI research task generates hypotheses from the creator's own qualitative observations, not automatically supplied YouTube statistics. No autonomous performance learning or scoring. |
+| Settings | Links to existing persistent AI usage/routing/connection configuration and documents existing storage/processing limits. No paid fallback or new paid tooling; actual remaining external quotas are not guaranteed. |
+
+### Development setup
+
+Pull only after preserving your local changes (no force push). In a clean checkout:
+
+```bash
+git pull --rebase --autostash origin main
+cd backend
+npm ci
+npx prisma migrate deploy
+npx prisma generate
+npm run dev
+```
+
+Restart the separate existing media worker with `npm run worker` in another backend terminal. Keep the existing private environment settings; the new `ContentPlan` migration is additive. The optional moment worker uses the existing Python requirements, local cached Whisper and OpenCV. No new credentials are required for source reference lookup. In the frontend run `npm ci && npm run dev` when dependencies need refreshing.
+
+For own-channel reporting, enable YouTube Analytics API in the existing Google Cloud project, open Analytics, explicitly authorize the additional read-only scope and choose the same channel. Normal login and normal YouTube connection do not request the extra scope. Review Google OAuth test-user and verification requirements before using the expanded scope.
+
+Public research and analytics results are not persisted nor sent automatically to AI. Consult the official [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) and [Analytics reports documentation](https://developers.google.com/youtube/analytics/reference/reports/query). Always use permission-cleared footage and review source evidence and generated content manually.
+
+### Verification boundaries
+
+Automated tests cover bounded candidate generation and model response validation, channel request shapes and hidden values, workspace authentication/CSRF and ownership filters, plan validation, fixed-origin reference lookup and optional OAuth scope selection. Existing real FFmpeg tests can be run with `TEST_FFMPEG=1 npm run test:ffmpeg` and `TEST_FFMPEG=1 node --test tests/studio.test.js`. Live provider calls, media upload, OAuth callback, Analytics reporting, local Whisper/OpenCV on real source footage, live database migration, live Redis/R2, browser walkthrough and actual publishing require the operator's environment and were not exercised by this implementation. The pre-existing independent GitHub Workspace authentication regression is tracked separately.

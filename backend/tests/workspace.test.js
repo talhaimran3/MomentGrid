@@ -55,3 +55,29 @@ test('channel dashboard verifies connected identity and does not request analyti
   assert.equal(result.analyticsAuthorized,false);
   await assert.rejects(channelPerformance({...connection,channelId:'other'},create),/not verified/);
 });
+
+test('source lookup uses only a fixed official public endpoint and returns references, not verification', async () => {
+  const { findFactSources } = await import('../src/services/fact-sources.js');
+  const items = await findFactSources('https://private.example', async (url, opts) => {
+    assert.equal(url.origin, 'https://en.wikipedia.org');
+    assert.equal(url.searchParams.get('srsearch'), 'https://private.example');
+    assert.equal(opts.redirect,'error');
+    return { ok:true, json:async()=>({query:{search:[{title:'Reference',pageid:123},{title:'Invalid',pageid:'http://private'}]}}) };
+  });
+  assert.deepEqual(items,[{title:'Reference',url:'https://en.wikipedia.org/?curid=123',provider:'Wikipedia'}]);
+  await assert.rejects(findFactSources(''),/Enter a topic/);
+});
+
+test('authorized analytics requests only the verified channel and displays raw returned report', async () => {
+  const connection = { channelId:'mine', scopes:'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly' };
+  const result = await channelPerformance(connection,async()=>({
+    youtube:{channels:{list:async()=>({data:{items:[{id:'mine'}]}})}},
+    analytics:{reports:{query:async(body)=>{
+      assert.equal(body.ids,'channel==mine');
+      assert.equal(body.dimensions,'day');
+      return {data:{columnHeaders:[{name:'day'},{name:'views'}],rows:[['2026-12-28',7]]}};
+    }}}
+  }));
+  assert.equal(result.analyticsAuthorized,true);
+  assert.deepEqual(result.report.rows,[['2026-12-28',7]]);
+});
