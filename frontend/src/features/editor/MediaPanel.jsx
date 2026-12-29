@@ -27,7 +27,12 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
   }, [mode]);
 
   useEffect(() => () => {
-    if (recorder.current && recorder.current.state !== 'inactive') recorder.current.stop();
+    if (recorder.current) {
+      recorder.current.ondataavailable = null;
+      recorder.current.onstop = null;
+      recorder.current.onerror = null;
+      if (recorder.current.state !== 'inactive') recorder.current.stop();
+    }
     stream.current?.getTracks().forEach(track => track.stop());
   }, []);
 
@@ -46,8 +51,9 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
       const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.current = audioStream;
       chunks.current = [];
-      const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
-        .find(type => MediaRecorder.isTypeSupported(type));
+      const mimeType = typeof MediaRecorder.isTypeSupported === 'function'
+        ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(type => MediaRecorder.isTypeSupported(type))
+        : '';
       const activeRecorder = mimeType ? new MediaRecorder(audioStream, { mimeType }) : new MediaRecorder(audioStream);
       recorder.current = activeRecorder;
       activeRecorder.ondataavailable = event => {
@@ -58,10 +64,13 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
         setRecording(false);
         audioStream.getTracks().forEach(track => track.stop());
         stream.current = null;
+        activeRecorder.onstop = null;
+        activeRecorder.ondataavailable = null;
+        recorder.current = null;
       };
       activeRecorder.onstop = async () => {
         const type = activeRecorder.mimeType || 'audio/webm';
-        const extension = type.includes('mp4') ? 'm4a' : 'webm';
+        const extension = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
         const file = new File(chunks.current, 'momentgrid-voiceover-' + Date.now() + '.' + extension, { type });
         audioStream.getTracks().forEach(track => track.stop());
         stream.current = null;
@@ -83,6 +92,10 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
       setRecording(true);
       onError('');
     } catch {
+      stream.current?.getTracks().forEach(track => track.stop());
+      stream.current = null;
+      recorder.current = null;
+      setRecording(false);
       onError('Microphone access was denied or unavailable. Allow microphone access and try again.');
     }
   }
