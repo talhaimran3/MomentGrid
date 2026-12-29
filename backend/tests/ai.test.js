@@ -244,3 +244,24 @@ test('FreeLLMAPI permits only exact AI Horde text IDs and filters unavailable mo
   await assert.rejects(service.listModels('freellmapi', 'image'), /does not support/);
   assert.equal(calls.filter(call => call.options.method === 'POST').length, 1);
 });
+
+test('FreeLLMAPI payment-required responses stop without retries or fallback', async () => {
+  const calls = [];
+  const service = createAIService({
+    FREELLMAPI_BASE_URL: 'http://127.0.0.1:3001/v1',
+    FREELLMAPI_API_KEY: 'test-key',
+    FREELLMAPI_FREE_ONLY_CONFIRMED: 'true',
+    FREELLMAPI_FREE_ONLY_CONFIRMED_ON: today,
+    FREELLMAPI_ALLOWED_MODELS: 'aihorde:koboldcpp/Qwen3-14B'
+  }, async (url, options) => {
+    calls.push(options.method);
+    if (options.method === 'GET') {
+      return ok({ data: [{ id: 'aihorde:koboldcpp/Qwen3-14B', execution_status: 'ready' }] });
+    }
+    return Response.json({ error: 'payment required' }, { status: 402 });
+  });
+
+  await assert.rejects(service.generateText('freellmapi', 'aihorde:koboldcpp/Qwen3-14B', 'test'),
+    error => error.status === 402 && /No paid fallback/.test(error.message));
+  assert.deepEqual(calls, ['GET', 'POST']);
+});
