@@ -13,6 +13,16 @@ python -c "from faster_whisper.utils import download_model; print(download_model
 
 The last command explicitly downloads a free model (about 142 MB); no worker job automatically downloads it. Configure `PYTHON_PATH` to the virtual environment interpreter, `WHISPER_MODEL=base` (or a local model directory), `MEDIA_WORK_DIR` to writable temporary storage. `WHISPER_MODEL` defaults to base; CPU int8 inference requires no paid API. Install FFmpeg with libx264 and the flite filter for synthetic speech diagnostics. User-media transcription uses PyAV and does not require flite.
 
+Piper is used for local English voiceover generation. Download the MIT-licensed `en_US-ljspeech-medium` voice model and its JSON config into a local model directory:
+
+```bash
+mkdir -p .models/piper
+python -m piper_tts.download_voices en_US-ljspeech-medium --data-dir .models/piper
+export PIPER_MODEL_PATH="$PWD/.models/piper/en_US-ljspeech-medium.onnx"
+```
+
+Set `PIPER_MODEL_PATH` in the environment used by the Node media worker. The model is about 64 MB; keep the `.onnx` and matching `.onnx.json` together. The worker runs Piper offline and does not download models during a job. The Piper engine is GPL-3.0-or-later; the selected LJSpeech model repository is MIT-licensed.
+
 ## Diagnostic commands
 
 Start `npm run worker` manually in one terminal. From backend/ in a second terminal:
