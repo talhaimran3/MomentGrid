@@ -3,6 +3,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react
 import AIModelsPage from "./features/settings/AIModelsPage.jsx";
 import ConnectionsPage from "./features/settings/ConnectionsPage.jsx";
 import AppLayout from "./layouts/AppLayout.jsx";
+import Projects from "./features/dashboard/Projects.jsx";
 import Dashboard from "./features/dashboard/Dashboard.jsx";
 import WorkspaceSection, { pendingSections } from "./features/dashboard/WorkspaceSection.jsx";
 import Studio from "./features/editor/Studio.jsx";
@@ -171,9 +172,10 @@ export default function App() {
           !session.authenticated ? <Route path="*" element={<Navigate to={"/login" + window.location.search} replace />} /> :
           <>
             <Route path="/dashboard" element={<AppLayout email={session.email}><Dashboard /></AppLayout>} />
-            {pendingSections.map(section => (
+            {pendingSections.filter(section => section.path !== "/projects").map(section => (
           <Route key={section.path} path={section.path} element={<AppLayout email={session.email}><WorkspaceSection section={section} /></AppLayout>} />
         ))}
+        <Route path="/projects" element={<AppLayout email={session.email}><Projects /></AppLayout>} />
         <Route path="/ai-models" element={<AppLayout email={session.email}><AIModelsPage /></AppLayout>} />
         <Route path="/studio" element={<Studio />} />
         <Route

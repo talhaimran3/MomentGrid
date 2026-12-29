@@ -140,3 +140,17 @@
 .studio-timeline-clip small { color:#e5e5e5; }
 .studio-error { color:#b91c1c; }
 .studio-shell[data-theme="dark"] .studio-error { color:#ff9ea8; }
+
+.studio-extra-tracks { margin-top: 8px; padding: 12px; min-width: 0; }
+.studio-track-editor { border-top: 1px solid var(--studio-border, #7775); padding: 8px 0; }
+.studio-track-heading, .studio-track-fields { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.studio-track-heading { justify-content: space-between; }
+.studio-track-fields { padding: 6px 0; }
+.studio-track-fields > .studio-input { flex: 1; min-width: 150px; }
+.studio-track-fields label { display: grid; gap: 3px; font-size: 11px; }
+.studio-track-fields label .studio-input { width: 85px; }
+.studio-track-strip { height: 13px; background: #8882; position: relative; overflow: hidden; border-radius: 4px; margin-top: 5px; }
+.studio-track-strip span { position: absolute; top: 1px; height: 11px; background: #7492be; border-radius: 2px; }
+.studio-pending progress { width: 100%; }
+.studio-timeline-area { flex: 0 1 auto; max-height: 38vh; min-height: 120px; overflow: auto; }
+@media(max-width: 1099px), (max-height: 719px) { .studio-timeline-area { max-height: none; overflow: visible; } }

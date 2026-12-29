@@ -26,9 +26,7 @@ export default function Timeline({ clips, assets, selectedId, onSelect, onMove, 
             })}
           </div>
         </div>
-        <div className="studio-track"><div className="studio-track-label">Captions</div><div className="studio-track-content">{caption && clips.length ? <div className="studio-caption-track">{caption}</div> : <span className="studio-track-empty">Manual caption preview</span>}</div></div>
-        <div className="studio-track"><div className="studio-track-label">Voiceover</div><div className="studio-track-content"><span className="studio-track-empty">Not connected</span></div></div>
-        <div className="studio-track"><div className="studio-track-label">Audio</div><div className="studio-track-content"><span className="studio-track-empty">Separate track pending</span></div></div>
+        <div className="studio-track"><div className="studio-track-label">Captions</div><div className="studio-track-content">{caption && clips.length ? <div className="studio-caption-track">{caption}</div> : <span className="studio-track-empty">No global caption</span>}</div></div>
       </div>
     </section>
   );

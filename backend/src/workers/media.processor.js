@@ -1,8 +1,10 @@
+import { processStudioJob } from '../services/studio-worker.js';
 import { DIAGNOSTIC_JOB, FFMPEG_DIAGNOSTIC_JOB, ANALYSIS_JOBS } from '../queues/media.constants.js';
 import { runPythonDiagnostic } from '../integrations/media/python-analysis.js';
 import { runFFmpegDiagnostic } from '../integrations/media/ffmpeg.js';
 
 export async function processMediaJob(job, recordRenderCheck = async () => {}) {
+  if (['studio-render', 'studio-transcription'].includes(job.name)) return processStudioJob(job);
   if (job.name === FFMPEG_DIAGNOSTIC_JOB) {
     await job.updateProgress(10);
     let result;

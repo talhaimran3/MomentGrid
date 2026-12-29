@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 // Server-side integration only. Pass keys already generated and authorized by the asset service.
@@ -35,6 +35,18 @@ export function createR2Storage(config = process.env) {
   }
 
   return {
+    async put(key, body, contentType, length = body.length) {
+      validateKey(key);
+      await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, ContentLength: length }));
+    },
+    async get(key) {
+      validateKey(key);
+      return client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    },
+    async remove(key) {
+      validateKey(key);
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
     async createUploadUrl(key, contentType) {
       validateKey(key);
       if (!contentType) throw new Error('Content type is required');
@@ -42,9 +54,9 @@ export function createR2Storage(config = process.env) {
       return getSignedUrl(client, command, { expiresIn: 900 });
     },
 
-    async createDownloadUrl(key) {
+    async createDownloadUrl(key, filename) {
       validateKey(key);
-      const command = new GetObjectCommand({ Bucket: bucket, Key: key });
+      const command = new GetObjectCommand({ Bucket: bucket, Key: key, ...(filename ? { ResponseContentDisposition: 'attachment; filename="' + filename + '"' } : {}) });
       return getSignedUrl(client, command, { expiresIn: 900 });
     }
   };

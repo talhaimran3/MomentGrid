@@ -138,3 +138,7 @@ h1 { font-size: clamp(24px, 3vw, 32px); letter-spacing: -.035em; margin: 0 0 7px
 @keyframes public-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
 @media(max-width:750px) { .public-hero { grid-template-columns:1fr; } .public-feature-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .public-nav { padding:16px 20px; } .public-nav .public-button { padding:10px 14px; } }
 @media(prefers-reduced-motion:reduce) { .public-content,.public-site .login-card { animation:none; } .public-button { transition:none; } .public-button:hover { transform:none; } }
+.mg-project-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border-bottom: 1px solid #8883; }
+.mg-project-row a { display: grid; gap: 5px; color: inherit; text-decoration: none; }
+.mg-project-row small { opacity: .65; }
+.mg-project-row button { border: 1px solid #8885; background: transparent; color: inherit; padding: 8px 12px; border-radius: 8px; cursor: pointer; }

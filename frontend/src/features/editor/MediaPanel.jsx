@@ -4,7 +4,7 @@ const TABS = ['Media', 'AI moments', 'Scenes', 'Script', 'Voiceover', 'Ranking']
 const descriptions = {
   'AI moments': 'AI moment selection is not connected to Studio yet.',
   Scenes: 'PySceneDetect is available on the worker, but scene results are not connected to this editor.',
-  Voiceover: 'Voiceover generation and audio tracks are not connected yet.'
+  Voiceover: 'Import a recorded voiceover as an audio file, then add a Voiceover track below.'
 };
 
 export default function MediaPanel({ assets, onImport, onAdd, mode, script, setScript, onError }) {
@@ -27,7 +27,7 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
       </div>
       <div className="studio-panel-body">
         {tab === 'Media' && <>
-          <input ref={input} type="file" multiple accept="video/*,image/*" hidden onChange={event => { importFiles(event.target.files); event.target.value = ''; }} />
+          <input ref={input} type="file" multiple accept="video/*,image/*,audio/*" hidden onChange={event => { importFiles(event.target.files); event.target.value = ''; }} />
           <button className={'studio-drop ' + (dragging ? 'is-dragging' : '')} onClick={() => input.current.click()}
             onDragOver={event => { event.preventDefault(); setDragging(true); }}
             onDragLeave={() => setDragging(false)}
@@ -36,13 +36,13 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
             <strong>Import media</strong>
             <small>Drag files here or browse</small>
           </button>
-          <p className="studio-muted studio-small">Imported files are added to the timeline and stay in this browser session. No cloud upload.</p>
+          <p className="studio-muted studio-small">Video and images enter the timeline. Audio is available for separate tracks. Save project uploads media to private storage.</p>
           <div className="studio-section-heading"><h3>Media library</h3><span>{assets.length} files</span></div>
           {!assets.length && <p className="studio-empty-small">Import your approved footage to begin.</p>}
           <div className="studio-assets">
             {assets.map(asset => <article key={asset.id} className="studio-asset">
-              <div className="studio-asset-thumb">{asset.kind === 'image' ? <img src={asset.url} alt="" /> : <video src={asset.url} preload="metadata" muted playsInline />}</div>
-              <div className="studio-asset-info"><strong title={asset.name}>{asset.name}</strong><small>{asset.kind === 'image' ? 'Image' : 'Video'} · {Math.round(asset.duration * 10) / 10}s</small></div>
+              <div className="studio-asset-thumb">{asset.kind === 'image' ? <img src={asset.url} alt="" /> : asset.kind === 'audio' ? <span>♪</span> : <video src={asset.url} preload="metadata" muted playsInline />}</div>
+              <div className="studio-asset-info"><strong title={asset.name}>{asset.name}</strong><small>{asset.kind} · {Math.round(asset.duration * 10) / 10}s</small></div>
               <button className="studio-button studio-icon-button" onClick={() => onAdd(asset.id)} aria-label={'Add ' + asset.name + ' to timeline'} title="Add to timeline">+</button>
             </article>)}
           </div>

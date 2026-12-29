@@ -107,3 +107,35 @@ model PublishingReceipt {
   createdAt        DateTime       @default(now())
   publishingJob    PublishingJob  @relation(fields: [publishingJobId], references: [id], onDelete: Cascade)
 }
+
+model StudioProject {
+  id        String   @id
+  owner     String
+  document  Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  assets    StudioAsset[]
+  jobs      StudioJob[]
+  @@index([owner, updatedAt])
+}
+
+model StudioAsset {
+  id        String
+  projectId String
+  mimeType  String
+  sizeBytes Int
+  project   StudioProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@id([projectId, id])
+}
+
+model StudioJob {
+  id        String @id
+  projectId String
+  kind      String
+  state     String @default("waiting")
+  progress  Int @default(0)
+  result    Json?
+  createdAt DateTime @default(now())
+  project   StudioProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@index([projectId, createdAt])
+}

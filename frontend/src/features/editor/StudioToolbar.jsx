@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 
 export const MODES = ['AI Clipping', 'Ranking Videos', 'Faceless Content', 'Manual Editing'];
 
-export default function StudioToolbar({ name, setName, mode, setMode, clipCount, duration, onLeave, onUndo, onRedo, canUndo, canRedo }) {
+export default function StudioToolbar({ name, setName, mode, setMode, clipCount, duration, onLeave, onUndo, onRedo, canUndo, canRedo, saving, saved, onSave, onExport, exportDisabled }) {
   return (
     <header className="studio-toolbar">
       <div className="studio-identity">
@@ -19,13 +19,13 @@ export default function StudioToolbar({ name, setName, mode, setMode, clipCount,
         </select>
       </div>
       <div className="studio-toolbar-actions">
-        <span className="studio-draft-status" title="This draft lasts until you leave or reload Studio">Local draft · {clipCount} clips · {Math.round(duration)}s</span>
+        <span className="studio-draft-status" >{saved ? "Saved" : "Unsaved"} · {clipCount} clips · {Math.round(duration)}s</span>
         <button className="studio-button studio-icon-button" disabled={!canUndo} onClick={onUndo} title="Undo last timeline edit" aria-label="Undo last timeline edit">↶</button>
         <button className="studio-button studio-icon-button" disabled={!canRedo} onClick={onRedo} title="Redo last timeline edit" aria-label="Redo last timeline edit">↷</button>
-        <Link className="studio-button" to="/" onClick={onLeave}>Home</Link>
+        <Link className="studio-button" to="/dashboard" onClick={onLeave}>Dashboard</Link>
         <Link className="studio-button" to="/connections" onClick={onLeave}>Connections</Link>
         <Link className="studio-button" to="/github-workspace" onClick={onLeave}>GitHub</Link>
-        <button className="studio-button studio-primary" disabled title="Worker export is not connected to Studio yet">Export video</button>
+        <Link className="studio-button" to="/projects" onClick={onLeave}>Projects</Link><button className="studio-button" disabled={saving} onClick={onSave}>{saving ? "Saving…" : "Save project"}</button><button className="studio-button studio-primary" disabled={exportDisabled} onClick={onExport}>Export video</button>
       </div>
     </header>
   );
