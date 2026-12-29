@@ -101,6 +101,9 @@ test('Studio worker renders source video, still image, audio and timed text', { 
     assert.equal(probe.streams[0].width, 720);
     assert.equal(probe.streams[0].height, 1280);
     assert.equal(probe.streams[1].codec_name, 'aac');
+    const audioStream = probe.streams.find(stream => stream.codec_type === 'audio');
+    assert.ok(audioStream);
+    assert.ok(Number(audioStream.duration || probe.format.duration) >= 1.9, 'mixed audio should cover the full video timeline');
     assert.ok(Math.abs(Number(probe.format.duration) - 2) < 0.1);
     assert.equal(states.at(-1), 'completed');
   } finally { await rm(directory, { recursive: true, force: true }); }
