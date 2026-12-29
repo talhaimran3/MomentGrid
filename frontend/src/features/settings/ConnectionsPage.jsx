@@ -3,7 +3,7 @@ import {
   disconnectYoutube,
   getYoutubeConnection,
   logout,
-  startGoogleSignIn
+  startYoutubeConnect
 } from '../../api/auth.js';
 import { getConnections } from '../../api/connections.js';
 
@@ -247,7 +247,7 @@ export default function ConnectionsPage({ email }) {
                 {disconnecting ? 'Disconnecting…' : 'Disconnect YouTube'}
               </button>
             ) : youtubeConnection && !youtubeError ? (
-              <button className="refresh-button" onClick={() => startGoogleSignIn('connections')}>
+              <button className="refresh-button" onClick={startYoutubeConnect}>
                 Connect YouTube
               </button>
             ) : youtubeError ? (

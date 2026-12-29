@@ -204,11 +204,11 @@ Status as of 28 December 2026, based on the preceding development work. Recheck 
 | Cloudflare R2 | `momentgrid-media` | Bucket verified; private access configuration verified |
 | Upstash Redis | `moment_grid` | Database identified by user; backend connection pending live verification |
 | Neon PostgreSQL | Selected database provider | Connection unverified |
-| Connections dashboard | Frontend and backend diagnostics | Implemented; private development mode only until authentication is implemented |
+| Connections dashboard | Frontend and backend diagnostics | Implemented; protected by the Google/JWT application session |
 | BullMQ | Lazy queue producer | Implemented; no continuous worker active |
 | Redis configuration | ioredis TCP/TLS | Implemented |
 | Automated tests | Configuration and mocked diagnostics | 5/5 passed; no live Redis test |
-| Authentication | JWT and Google OAuth | Pending implementation |
+| Authentication | JWT and Google OAuth | Implemented; Google identity login is separate from optional YouTube channel authorization |
 | Cloud media workers | FFmpeg and Python tools | Pending implementation |
 | Automated publishing | Official platform APIs | Pending implementation |
 
