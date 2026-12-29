@@ -23,8 +23,6 @@ const authErrors = {
     "The approved Google account does not have an accessible YouTube channel.",
   session_expired:
     "Your MomentGrid session expired. Sign in again before connecting YouTube.",
-  session_expired:
-    "Your MomentGrid session expired. Sign in again before connecting YouTube.",
   refresh_token_missing:
     "Google did not provide offline access. Try connecting again and approve the requested access.",
   insufficient_scopes:
@@ -80,7 +78,9 @@ function PublicHome({ session }) {
 
 function LoginRoute({ session }) {
   const { search } = useLocation();
-  const error = authErrors[new URLSearchParams(search).get("authError")] || session.error;
+  const query = new URLSearchParams(search);
+  const completedWithoutSession = query.get("auth") === "connected" && !session.loading && !session.authenticated;
+  const error = authErrors[query.get("authError")] || (completedWithoutSession ? "Google sign-in finished, but MomentGrid could not verify the new session. Please try again." : session.error);
   if (session.loading) return <main className="login-shell"><p role="status">Checking private workspace access…</p></main>;
   if (session.authenticated) return <Navigate to={session.redirectTo || "/dashboard"} replace />;
   return <div className="public-site"><PublicNav authenticated={false} /><SignInPage authConfigured={session.authConfigured} error={error} loading={session.loading}/></div>;
