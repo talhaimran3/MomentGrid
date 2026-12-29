@@ -27,12 +27,14 @@ For transcription explicitly pre-download the Faster-Whisper model identified by
 WHISPER_MODEL into the worker's cache. The worker runs offline and does not call paid AI APIs.
 Apply both Studio migrations before use. No additional services or plan upgrades are provisioned.
 
-### Large source uploads
+### Source media uploads
 
-Small files (up to 50 MiB) use the existing bounded authenticated upload endpoint.
-Larger files use a direct private R2 PUT with a 15-minute signed URL. Size and MIME
-type are signed, re-uploads cannot overwrite the reserved key, and server-side HEAD
-verification is required before the asset becomes usable.
+All Studio source media files use a direct private Cloudflare R2 PUT with a
+15-minute signed URL. The browser first requests an authenticated upload reservation;
+the backend validates the project owner, MIME type, file size and project quota before
+signing the upload. The signature constrains content type, content length and the
+no-overwrite condition. A server-side HEAD check is required before the asset becomes
+usable. Video bytes do not pass through Express or the Codespaces forwarded port.
 Configure bucket CORS for the exact frontend origin(s), including Codespaces if used:
 
 ```json
@@ -103,6 +105,7 @@ cd backend
 TEST_FFMPEG=1 node --test tests/studio.test.js
 TEST_FFMPEG=1 npm test
 cd ../frontend
+npm test
 npm run build
 ```
 Worker tests use synthetic media with mock storage/database. Live R2 upload/CORS,
