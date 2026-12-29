@@ -5,7 +5,7 @@ const descriptions = {
   'AI moments': 'AI moment selection is not connected to Studio yet.'
 };
 
-export default function MediaPanel({ assets, onImport, onAdd, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking, onGenerateVoiceover, voiceoverBusy, voiceoverJob }) {
+export default function MediaPanel({ assets, onImport, onAdd, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking, onGenerateVoiceover, onAddVoiceover, voiceoverBusy, voiceoverJob }) {
   const [tab, setTab] = useState('Media');
   const [dragging, setDragging] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -143,6 +143,12 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
           {recording && <p className="studio-muted studio-small" role="status">Recording… Keep this tab open until you stop and import.</p>}
           <div className="studio-divider" />
           <p className="studio-muted studio-small">You can also import an existing audio file from the Media tab. Generated or recorded audio is added to your media library; add it to the Voiceover lane in the timeline.</p>
+          <h3>Voiceover audio in this project</h3>
+          {!assets.some(asset => asset.kind === 'audio') && <p className="studio-muted studio-small">No audio recordings yet. Generate one, record with your microphone, or import an audio file.</p>}
+          {assets.filter(asset => asset.kind === 'audio').map(asset => <div className="studio-asset" key={asset.id}>
+            <div className="studio-asset-info"><strong title={asset.name}>{asset.name}</strong><small>{Math.round(asset.duration * 10) / 10}s</small></div>
+            <button className="studio-button" disabled={voiceoverBusy} onClick={() => onAddVoiceover(asset.id)}>Add to Voiceover lane</button>
+          </div>)}
           <button className="studio-button" onClick={() => setTab('Media')}>Open media library</button>
         </section>}
         {descriptions[tab] && <div className="studio-pending"><strong>{tab}</strong><p>{descriptions[tab]}</p><a href="/connections">Check worker connections</a></div>}
