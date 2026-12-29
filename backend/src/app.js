@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { createWorkspaceRouter } from './routes/workspace.routes.js';
 import { createPublishingRouter } from './routes/publishing.routes.js';
 import { createStudioRouter } from './routes/studio.routes.js';
 import healthRouter from './routes/health.routes.js';
@@ -31,6 +32,7 @@ export function createApp(github = githubApp()) {
   app.use('/api/youtube', youtubeRouter);
   app.use('/api', connectionsRouter);
   app.use('/api/ai', createAIRouter());
+  app.use('/api/workspace', createWorkspaceRouter());
   app.use('/api/studio', createStudioRouter());
   app.use('/api/publishing', createPublishingRouter());
   const githubAuth = createGitHubSession(github);

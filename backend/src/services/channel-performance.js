@@ -1,0 +1,36 @@
+import { google } from 'googleapis';
+import { decryptRefreshToken, getGoogleOAuthClient } from '../integrations/youtube/oauth.js';
+
+const readonly = 'https://www.googleapis.com/auth/youtube.readonly';
+const analyticsScope = 'https://www.googleapis.com/auth/yt-analytics.readonly';
+const options = { retry: false, timeout: 15000 };
+const count = value => typeof value === 'string' && /^\d+$/.test(value) ? value : null;
+
+async function clients(connection) {
+  const auth = getGoogleOAuthClient();
+  auth.setCredentials({ refresh_token: decryptRefreshToken(connection.encryptedRefreshToken) });
+  return { youtube: google.youtube({ version: 'v3', auth }), analytics: google.youtubeAnalytics({ version: 'v2', auth }) };
+}
+export async function channelPerformance(connection, makeClients = clients) {
+  const scopes = connection?.scopes?.split(/\s+/) || [];
+  if (!scopes.includes(readonly)) return null;
+  const { youtube, analytics } = await makeClients(connection);
+  const response = await youtube.channels.list({ part: ['snippet', 'statistics'], mine: true, maxResults: 50 }, options);
+  const channel = response.data.items?.find(item => item.id === connection.channelId);
+  if (!channel) throw new Error('Connected channel not verified.');
+  const result = {
+    id: channel.id, title: channel.snippet?.title, views: count(channel.statistics?.viewCount),
+    subscribers: channel.statistics?.hiddenSubscriberCount ? null : count(channel.statistics?.subscriberCount),
+    videos: count(channel.statistics?.videoCount), checkedAt: new Date().toISOString(),
+    analyticsAuthorized: scopes.includes(analyticsScope), report: null
+  };
+  if (result.analyticsAuthorized) {
+    const end = new Date(Date.now() - 86400000);
+    const start = new Date(end.getTime() - 29 * 86400000);
+    const from = start.toISOString().slice(0, 10);
+    const to = end.toISOString().slice(0, 10);
+    const report = await analytics.reports.query({ ids: 'channel==' + channel.id, startDate: from, endDate: to, metrics: 'views,estimatedMinutesWatched,averageViewDuration', dimensions: 'day', sort: 'day' }, options);
+    result.report = { from, to, columns: report.data.columnHeaders || [], rows: report.data.rows || [] };
+  }
+  return result;
+}

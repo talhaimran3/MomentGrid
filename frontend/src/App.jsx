@@ -7,6 +7,7 @@ import AppLayout from "./layouts/AppLayout.jsx";
 import Projects from "./features/dashboard/Projects.jsx";
 import Dashboard from "./features/dashboard/Dashboard.jsx";
 import WorkspaceSection, { pendingSections } from "./features/dashboard/WorkspaceSection.jsx";
+import { MediaLibrary, Processing, Approvals, WorkspaceSettings, Analytics, Planner } from "./features/dashboard/ProductionPages.jsx";
 import PublishingPage from "./features/publishing/PublishingPage.jsx";
 import Studio from "./features/editor/Studio.jsx";
 import GitHubWorkspace from "./features/github/GitHubWorkspace.jsx";
@@ -180,10 +181,15 @@ export default function App() {
           !session.authenticated ? <Route path="*" element={<Navigate to={"/login" + window.location.search} replace />} /> :
           <>
             <Route path="/dashboard" element={<AppLayout email={session.email}><Dashboard /></AppLayout>} />
-            {pendingSections.filter(section => section.path !== "/projects" && section.path !== "/research").map(section => (
+            {pendingSections.filter(section => !["/projects", "/research", "/media-library", "/processing", "/settings", "/analytics"].includes(section.path)).map(section => (
           <Route key={section.path} path={section.path} element={<AppLayout email={session.email}><WorkspaceSection section={section} /></AppLayout>} />
         ))}
-        <Route path="/approvals" element={<Navigate to="/publishing" replace />} />
+        <Route path="/media-library" element={<AppLayout email={session.email}><MediaLibrary /></AppLayout>} />
+        <Route path="/processing" element={<AppLayout email={session.email}><Processing /></AppLayout>} />
+        <Route path="/analytics" element={<AppLayout email={session.email}><Analytics /></AppLayout>} />
+        <Route path="/planner" element={<AppLayout email={session.email}><Planner /></AppLayout>} />
+        <Route path="/settings" element={<AppLayout email={session.email}><WorkspaceSettings /></AppLayout>} />
+        <Route path="/approvals" element={<AppLayout email={session.email}><Approvals /></AppLayout>} />
         <Route path="/research" element={<AppLayout email={session.email}><ResearchPage /></AppLayout>} />
         <Route path="/publishing" element={<AppLayout email={session.email}><PublishingPage /></AppLayout>} />
         <Route path="/projects" element={<AppLayout email={session.email}><Projects /></AppLayout>} />

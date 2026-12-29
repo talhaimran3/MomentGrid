@@ -8,6 +8,7 @@ export const workspaceSections = [
     { path: '/dashboard', name: 'Dashboard', icon: 'home' },
     { path: '/projects', name: 'Projects', icon: 'folder' },
     { path: '/research', name: 'Research', icon: 'search' },
+    { path: '/planner', name: 'Content Planner', icon: 'calendar' },
   ] },
   { label: 'Production', links: [
     { path: '/media-library', name: 'Media Library', icon: 'media' },

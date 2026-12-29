@@ -1,4 +1,4 @@
-const base = (import.meta.env.VITE_API_BASE_URL || '') + '/api/studio';
+const base = (import.meta.env?.VITE_API_BASE_URL || '') + '/api/studio';
 let csrfToken;
 async function request(path, options = {}) {
   const response = await fetch(base + path, {
