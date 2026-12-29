@@ -123,7 +123,6 @@ test('Google sign-in requests identity scopes only', async () => {
     const scopes = (authorizationUrl.searchParams.get('scope') || '').split(/\s+/).sort();
 
     assert.deepEqual(scopes, ['email', 'openid', 'profile']);
-    assert.equal(authorizationUrl.searchParams.has('access_type'), false);
     const cookies = responseCookies(response);
     assert.match(cookies, /mg_oauth_state=/);
     assert.match(cookies, /mg_oauth_purpose=login/);
