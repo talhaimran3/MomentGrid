@@ -21,6 +21,8 @@ const authErrors = {
     "This Google account is not allowed to access this private MomentGrid workspace.",
   youtube_channel_missing:
     "The approved Google account does not have an accessible YouTube channel.",
+  session_expired:
+    "Your MomentGrid session expired. Sign in again before connecting YouTube.",
   refresh_token_missing:
     "Google did not provide offline access. Try connecting again and approve the requested access.",
   insufficient_scopes:
@@ -78,7 +80,7 @@ function LoginRoute({ session }) {
   const { search } = useLocation();
   const error = authErrors[new URLSearchParams(search).get("authError")] || session.error;
   if (session.loading) return <main className="login-shell"><p role="status">Checking private workspace access…</p></main>;
-  if (session.authenticated) return <Navigate to="/dashboard" replace />;
+  if (session.authenticated) return <Navigate to={session.redirectTo || "/dashboard"} replace />;
   return <div className="public-site"><PublicNav authenticated={false} /><SignInPage authConfigured={session.authConfigured} error={error} loading={session.loading}/></div>;
 }
 
@@ -138,9 +140,10 @@ export default function App() {
     getSession()
       .then((result) => {
         if (!active) return;
-        if (result.authenticated === true) finishGoogleSignIn();
+        const redirectTo = result.authenticated === true ? finishGoogleSignIn() : "";
         setSession({
           loading: false,
+          redirectTo,
           authenticated: result.authenticated === true,
           authConfigured: result.authConfigured === true,
           email: result.email || "",
@@ -153,6 +156,7 @@ export default function App() {
           loading: false,
           authenticated: false,
           authConfigured: false,
+          redirectTo: "",
           error:
             error.message || "The authentication service could not be reached.",
         });
