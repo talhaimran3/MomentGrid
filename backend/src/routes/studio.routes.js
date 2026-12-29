@@ -186,7 +186,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       if (res.headersSent) return res.destroy();
       res.status(error.status || 503).json({ error: error.status ? error.message : 'Voiceover download is unavailable.' });
     }
-  }));
+  });
   router.delete('/:id/jobs/:jobId', wrap(async (req, res) => {
     const item = await project(req);
     const record = await db.studioJob.findFirst({ where: { id: req.params.jobId, projectId: item.id } });

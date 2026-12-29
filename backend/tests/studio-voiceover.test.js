@@ -188,7 +188,7 @@ test('Studio streams completed voiceovers through the authenticated API', async 
     const response = await fetch(base + '/' + projectId + '/jobs/' + jobId + '/download', { headers: { cookie } });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('content-type'), 'audio/wav');
-    assert.match(response.headers.get('content-disposition'), /momentgrid-voiceover\\.wav/);
+    assert.match(response.headers.get('content-disposition'), /momentgrid-voiceover\.wav/);
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), payload);
   } finally {
     await new Promise(resolve => server.close(resolve));
