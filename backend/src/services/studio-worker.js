@@ -66,10 +66,28 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
     const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
     if (record.kind === 'voiceover') {
       if (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000) throw new Error('Voiceover text must contain 1 to 5,000 characters.');
-      if (!process.env.PIPER_MODEL_PATH) throw new Error('PIPER_MODEL_PATH is not configured.');
+      stage = 'Check Piper voice model';
+      if (!process.env.PIPER_MODEL_PATH) {
+        const error = new Error('Piper voice model is not configured.');
+        error.code = 'PIPER_NOT_CONFIGURED';
+        error.publicDetail = 'Set PIPER_MODEL_PATH to the absolute path of the downloaded .onnx voice model.';
+        throw error;
+      }
       const modelPath = resolve(process.env.PIPER_MODEL_PATH);
-      const model = await stat(modelPath);
-      if (!model.isFile() || !modelPath.toLowerCase().endsWith('.onnx')) throw new Error('PIPER_MODEL_PATH must point to a local ONNX voice model.');
+      let model;
+      try { model = await stat(modelPath); }
+      catch {
+        const error = new Error('Piper voice model was not found.');
+        error.code = 'PIPER_MODEL_NOT_FOUND';
+        error.publicDetail = 'The file configured in PIPER_MODEL_PATH could not be found. Download the English voice model and check the path.';
+        throw error;
+      }
+      if (!model.isFile() || !modelPath.toLowerCase().endsWith('.onnx')) {
+        const error = new Error('Piper voice model path is invalid.');
+        error.code = 'PIPER_MODEL_INVALID';
+        error.publicDetail = 'PIPER_MODEL_PATH must point to a local .onnx model file.';
+        throw error;
+      }
       stage = 'Generate English voiceover';
       await run(python, ['-m', 'piper_tts', '-m', modelPath, '-f', 'voiceover.wav', '--', voiceoverText], { ...options, timeout: 300000 });
       const output = join(directory, 'voiceover.wav');
@@ -163,7 +181,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
     // Never expose storage credentials, signed URLs or arbitrary SDK responses.
     const code = String(error?.code || error?.name || 'Error').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
     const childError = typeof error?.stderr === 'string' || Buffer.isBuffer(error?.stderr);
-    const raw = childError ? String(error.stderr || (error.killed ? 'Process timed out or was terminated.' : 'Process exited without diagnostic output.')) : (error?.code === 'ENOENT' ? 'Required executable or file not found.' : 'See worker logs for details.');
+    const raw = error?.publicDetail || (childError ? String(error.stderr || (error.killed ? 'Process timed out or was terminated.' : 'Process exited without diagnostic output.')) : (error?.code === 'ENOENT' ? 'Required executable or file not found.' : 'See worker logs for details.'));
     const detail = raw.replace(/https?:\/\/[^\s]+/gi, '[URL redacted]').replace(/(?:authorization|password|token|secret|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '[credential redacted]').slice(-6000);
     console.error('[studio-worker] Job failed', { id, stage, code, detail });
     const diagnostic = { stage, code, detail };
