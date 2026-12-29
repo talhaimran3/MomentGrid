@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { google } from 'googleapis';
 import prisma from '../config/prisma.js';
+import { runMediaPython } from '../config/media-python.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { getGoogleOAuthClient, decryptRefreshToken } from '../integrations/youtube/oauth.js';
 import { createAIService } from './ai.js';
@@ -40,7 +41,7 @@ export async function transcribeExport(record, storage) {
     if (!JSON.parse(probe.stdout).streams?.length) return '';
     const audio = join(folder, 'speech.wav');
     await run(process.env.FFMPEG_PATH || 'ffmpeg', ['-nostdin','-v','error','-protocol_whitelist','file,pipe','-i',input,'-t','600','-vn','-ar','16000','-ac','1',audio], options);
-    const result = await run(process.env.PYTHON_PATH || 'python', [cli,'transcription',audio], { ...options, timeout: 900000, env: { ...process.env, HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1' } });
+    const result = await runMediaPython([cli,'transcription',audio], { ...options, timeout: 900000, env: { ...process.env, HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1' } });
     return JSON.parse(result.stdout).segments.map(s => s.text).join(' ').trim().slice(0, 8000);
   } finally {
     await rm(folder, { recursive: true, force: true });

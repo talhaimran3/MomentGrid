@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import prisma from '../config/prisma.js';
+import { runMediaPython } from '../config/media-python.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { suggestMoments, parseMomentOrder } from './moments.js';
 import { runTextTask } from './ai-routing.js';
@@ -64,7 +65,6 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
     await update('active', 25);
     const options = { cwd: directory, timeout: 900000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
       env: { ...process.env, HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1' } };
-    const python = process.env.PYTHON_PATH || 'python';
     const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
     if (record.kind === 'voiceover') {
       if (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000) throw new Error('Voiceover text must contain 1 to 5,000 characters.');
@@ -91,7 +91,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
         throw error;
       }
       stage = 'Generate English voiceover';
-      await run(python, ['-m', 'piper_tts', '-m', modelPath, '-f', 'voiceover.wav', '--', voiceoverText], { ...options, timeout: 300000 });
+      await runMediaPython(['-m', 'piper_tts', '-m', modelPath, '-f', 'voiceover.wav', '--', voiceoverText], { ...options, timeout: 300000 });
       const output = join(directory, 'voiceover.wav');
       const { size } = await stat(output);
       if (!size || size > 50 * 1024 * 1024) throw new Error('Generated voiceover exceeds the 50 MB limit.');
@@ -107,14 +107,14 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
         '-format_whitelist', inputFormats, '-ss', String(clip.start), '-i', 'media-' + clip.assetId, '-t', String(clip.end - clip.start),
         '-vn', '-ar', '16000', '-ac', '1', 'speech.wav'], { ...options, timeout: 120000 });
       stage = 'Transcribe audio';
-      const response = await run(python, [join(worker, 'analysis_cli.py'), 'transcription', join(directory, 'speech.wav')], options);
+      const response = await runMediaPython([join(worker, 'analysis_cli.py'), 'transcription', join(directory, 'speech.wav')], options);
       await update('completed', 100, { ...JSON.parse(response.stdout), clip });
     } else if (record.kind === 'moments') {
       stage = 'Transcribe moment analysis range';
       await run(ffmpeg, ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
         '-format_whitelist', inputFormats, '-ss', String(scanStart), '-i', 'media-' + sourceId,
         '-t', String(scanEnd-scanStart), '-vn', '-ar', '16000', '-ac', '1', 'speech.wav'], { ...options, timeout: 120000 });
-      const speech = await run(python, [join(worker,'analysis_cli.py'), 'transcription', join(directory,'speech.wav')], options);
+      const speech = await runMediaPython([join(worker,'analysis_cli.py'), 'transcription', join(directory,'speech.wav')], options);
       let candidates = suggestMoments(JSON.parse(speech.stdout).segments, scanStart, scanEnd);
       let attempts = [];
       let rankingNote = 'Local speech segments; not predicted virality.';
@@ -131,7 +131,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
       stage = 'Suggest vertical framing';
       let framing = [];
       try {
-        const response = await run(python, [join(worker,'reframe.py'), join(directory,'media-' + sourceId), JSON.stringify(candidates.map(({id,start,end}) => ({id,start,end})))], { ...options, timeout: 120000 });
+        const response = await runMediaPython([join(worker,'reframe.py'), join(directory,'media-' + sourceId), JSON.stringify(candidates.map(({id,start,end}) => ({id,start,end})))], { ...options, timeout: 120000 });
         framing = JSON.parse(response.stdout);
       } catch { /* No face framing available; the user can crop manually. */ }
       candidates = candidates.map(candidate => ({ ...candidate, ...framing.find(frame => frame.id === candidate.id) }));
@@ -143,7 +143,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
         '-format_whitelist', inputFormats, '-ss', String(scanStart), '-i', 'media-' + sourceId,
         '-t', String(scanEnd - scanStart), '-an', '-vf', 'scale=-2:360,fps=15', '-c:v', 'libx264', '-threads', '2', 'scene.mp4'], options);
       stage = 'Detect scenes';
-      const response = await run(python, [join(worker, 'analysis_cli.py'), 'scene', join(directory, 'scene.mp4')], options);
+      const response = await runMediaPython([join(worker, 'analysis_cli.py'), 'scene', join(directory, 'scene.mp4')], options);
       const scenes = JSON.parse(response.stdout).map(scene => ({ start: scanStart + scene.start, end: Math.min(scanEnd, scanStart + scene.end) }))
         .filter(scene => scene.end - scene.start >= 0.1).slice(0, 1000);
       await update('completed', 100, { sourceId, scenes });
@@ -160,7 +160,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
         if (Date.now() >= deadline) throw new Error('Processing time limit reached.');
         stage = 'Render clip ' + (i + 1) + ' of ' + inputs.length;
         await writeFile(join(directory, 'document.json'), JSON.stringify(inputs[i]));
-        await run(python, [join(worker, 'rendering/studio.py'), String(resolution), format], { ...options, timeout: Math.max(1, deadline - Date.now()) });
+        await runMediaPython([join(worker, 'rendering/studio.py'), String(resolution), format], { ...options, timeout: Math.max(1, deadline - Date.now()) });
         stage = 'Verify rendered output';
         const source = join(directory, 'output.' + format);
         const { size } = await stat(source);
@@ -185,7 +185,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
         // Store independent clips and a ZIP when both fit the shared output allowance.
         if (files.length > 1 && total + (total - used) + 65536 <= MAX_OUTPUT) {
           stage = 'Package exported clips';
-          await run(python, ['-m', 'zipfile', '-c', zipPath, ...files.map(file => file.path)], options);
+          await runMediaPython(['-m', 'zipfile', '-c', zipPath, ...files.map(file => file.path)], options);
           zipSize = (await stat(zipPath)).size;
           if (total + zipSize > MAX_OUTPUT) zipSize = 0;
         }

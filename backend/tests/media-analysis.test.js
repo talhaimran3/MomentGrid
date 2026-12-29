@@ -82,8 +82,8 @@ test('real BullMQ analysis jobs complete and failures are recorded', { skip: !en
       assert.equal(JSON.parse(await client.get(analysisCheckKey(kind, name))).ok, true);
       assert.ok(await client.ttl(analysisCheckKey(kind, name)) > 0);
     }
-    const previous = process.env.PYTHON_PATH;
-    process.env.PYTHON_PATH = '/nonexistent/momentgrid-python';
+    const previous = process.env.MOMENTGRID_PYTHON_PATH;
+    process.env.MOMENTGRID_PYTHON_PATH = '/nonexistent/momentgrid-python';
     try {
       const submitted = await submitAnalysisDiagnosticJob(queue, 'scene');
       const job = await queue.getJob(submitted.id);
@@ -91,8 +91,8 @@ test('real BullMQ analysis jobs complete and failures are recorded', { skip: !en
       assert.equal((await getMediaJobStatus(queue, submitted.id)).attemptsMade, 1);
       assert.equal(JSON.parse(await client.get(analysisCheckKey('scene', name))).ok, false);
     } finally {
-      if (previous === undefined) delete process.env.PYTHON_PATH;
-      else process.env.PYTHON_PATH = previous;
+      if (previous === undefined) delete process.env.MOMENTGRID_PYTHON_PATH;
+      else process.env.MOMENTGRID_PYTHON_PATH = previous;
     }
   } finally {
     if (media) await media.close();

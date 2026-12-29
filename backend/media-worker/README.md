@@ -11,7 +11,7 @@ pip install -r media-worker/requirements.txt
 python -c "from faster_whisper.utils import download_model; print(download_model('base'))"
 ```
 
-The last command explicitly downloads a free model (about 142 MB); no worker job automatically downloads it. Configure `PYTHON_PATH` to the virtual environment interpreter, `WHISPER_MODEL=base` (or a local model directory), `MEDIA_WORK_DIR` to writable temporary storage. `WHISPER_MODEL` defaults to base; CPU int8 inference requires no paid API. Install FFmpeg with libx264 and the flite filter for synthetic speech diagnostics. User-media transcription uses PyAV and does not require flite.
+The last command explicitly downloads a free model (about 142 MB); no worker job automatically downloads it. Configure `MOMENTGRID_PYTHON_PATH` to the virtual environment interpreter, `WHISPER_MODEL=base` (or a local model directory), `MEDIA_WORK_DIR` to writable temporary storage. `WHISPER_MODEL` defaults to base; CPU int8 inference requires no paid API. Install FFmpeg with libx264 and the flite filter for synthetic speech diagnostics. User-media transcription uses PyAV and does not require flite.
 
 Piper is used for local English voiceover generation. Download the MIT-licensed `en_US-ljspeech-medium` voice model and its JSON config into a local model directory:
 
@@ -21,7 +21,7 @@ curl -fL "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lj
 curl -fL "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json" -o .models/piper/en_US-ljspeech-medium.onnx.json
 curl -fL "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/ljspeech/medium/MODEL_CARD" -o .models/piper/MODEL_CARD
 echo "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22  .models/piper/en_US-ljspeech-medium.onnx" | sha256sum -c -
-export PYTHON_PATH="$PWD/.venv-media/bin/python"
+export MOMENTGRID_PYTHON_PATH="$PWD/.venv-media/bin/python"
 export PIPER_MODEL_PATH="$PWD/.models/piper/en_US-ljspeech-medium.onnx"
 ```
 
@@ -63,3 +63,7 @@ To run the Piper integration test after installing the engine and downloading th
 ```bash
 TEST_PIPER=1 node --test tests/studio-voiceover.test.js
 ```
+
+### Codespaces interpreter configuration
+
+Set `MOMENTGRID_PYTHON_PATH=/workspaces/codespaces-blank/MomentGrid/backend/.venv-media/bin/python` in backend/.env (adjust for the actual checkout). The application-specific variable takes precedence over the legacy `PYTHON_PATH`. Codespaces may set the latter to a directory; if that happens, the worker uses the project’s executable .venv-media interpreter when available. Invalid explicit paths are rejected with a clear diagnostic. Do not use the resolved system Python symlink target because that bypasses the virtual environment. Restart all worker instances after changing configuration. The startup line displays the selected interpreter.
