@@ -5,6 +5,7 @@ import { google } from 'googleapis';
 import prisma from '../config/prisma.js';
 import { isAllowedEmail } from '../config/allowedEmails.js';
 import { requireAuth } from '../middleware/require-auth.js';
+import { getAllowedFrontendOrigins } from '../config/frontendOrigins.js';
 import {
   YOUTUBE_SCOPES,
   encryptRefreshToken,
@@ -313,12 +314,10 @@ router.get('/google/callback', async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
-  const allowedOrigin = new URL(
-    process.env.FRONTEND_ORIGIN || 'http://localhost:5173'
-  ).origin;
+  const allowedOrigins = getAllowedFrontendOrigins();
   const origin = req.get('origin');
 
-  if (origin !== allowedOrigin) {
+  if (!allowedOrigins.includes(origin)) {
     return res.status(403).json({ error: 'Request origin is not allowed.' });
   }
 
