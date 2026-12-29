@@ -23,7 +23,7 @@ def has_audio(path):
     return bool(result.stdout.strip())
 
 
-def render(doc, resolution):
+def render(doc, resolution, output_format="mp4"):
     design = doc["design"]
     width, height = {"9:16": (resolution, resolution * 16 // 9),
                      "16:9": (resolution * 16 // 9, resolution),
@@ -170,12 +170,18 @@ def render(doc, resolution):
     if filters:
         args += ["-filter_complex", ";".join(filters)]
     args += ["-map", "[v]" if video_filters else "0:v", "-map", "[a]" if len(labels) > 1 else "0:a",
-             "-t", str(total), "-c:v", "libx264", "-preset", "veryfast", "-threads", "2",
-             "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "output.mp4"]
+             "-t", str(total), "-threads", "2", "-pix_fmt", "yuv420p"]
+    if output_format == "webm":
+        args += ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "4", "-crf", "32",
+                 "-b:v", "0", "-c:a", "libopus", "output.webm"]
+    elif output_format == "mp4":
+        args += ["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-movflags", "+faststart", "output.mp4"]
+    else:
+        raise ValueError("Unsupported output format")
     run(args)
 
 
 if __name__ == "__main__":
     with open("document.json", encoding="utf-8") as file:
         document = json.load(file)
-    render(document, int(sys.argv[1]))
+    render(document, int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "mp4")

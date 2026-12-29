@@ -53,3 +53,29 @@ export function rangesForInterval(start, end, length) {
   }
   return ranges;
 }
+
+// Positions are source-relative, while the timeline is measured in playback seconds.
+export function locateTimelinePosition(clips, time) {
+  let remaining = Math.max(0, time);
+  for (const [index, clip] of clips.entries()) {
+    const length = clipDuration(clip);
+    if (remaining < length || index === clips.length - 1) {
+      return { id: clip.id, position: Math.min(length, remaining) * (clip.speed || 1) };
+    }
+    remaining -= length;
+  }
+  return null;
+}
+
+export function splitBoundary(clip, position) {
+  if (!clip || !Number.isFinite(position)) return null;
+  const boundary = clip.start + position;
+  return boundary >= clip.start + 0.01 && boundary <= clip.end - 0.01 ? boundary : null;
+}
+
+export function splitVideoClip(clip, position, id) {
+  const boundary = splitBoundary(clip, position);
+  if (boundary === null) return null;
+  const { rank, ...rest } = clip;
+  return [{ ...clip, end: boundary }, { ...rest, id, start: boundary }];
+}

@@ -45,7 +45,7 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
             <strong>Import media</strong>
             <small>Drag files here or browse</small>
           </button>
-          <p className="studio-muted studio-small">{mode === 'AI Clipping' ? 'Videos enter your source library. Open Clipping to choose ranges.' : 'Video and images enter the timeline. Audio is available for separate tracks.'} Save project uploads media to private storage.</p>
+          <p className="studio-muted studio-small">{mode === 'AI Clipping' ? 'Videos that fit are added to the timeline. Use Clipping to extract ranges from longer sources.' : 'Video and images enter the timeline. Audio is available for separate tracks.'} Save project uploads media to private storage.</p>
           <div className="studio-section-heading"><h3>Media library</h3><span>{assets.length} files</span></div>
           {!assets.length && <p className="studio-empty-small">Import your approved footage to begin.</p>}
           <div className="studio-assets">

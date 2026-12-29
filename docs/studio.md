@@ -59,8 +59,8 @@ to expire, preventing stale links from recreating deleted files.
 3. Optionally split the range into equal intervals or scan up to ten minutes for scene
    boundaries using the existing offline PySceneDetect worker. Review detections manually.
 4. Select a clip to trim/split, reframe, zoom, set speed/volume, caption and add audio.
-5. Use Export current clip or check up to 20 clips and Export selected. Each is rendered
-   as a separate MP4, preserving intersecting timed tracks with corrected time offsets.
+5. Use Download clip for an individual MP4 or WebM, or check up to 20 clips and
+   Export selected as separate MP4s, preserving intersecting timed tracks with corrected time offsets.
    A ZIP containing the individual exports is offered when it also fits the storage quota.
 6. Use selected in Ranking Studio builds a compilation from the chosen ranges in the
    same project. Unselected source assets remain available. Undo restores the prior edit.
@@ -108,3 +108,22 @@ npm run build
 Worker tests use synthetic media with mock storage/database. Live R2 upload/CORS,
 Neon migrations, Upstash, Faster-Whisper and PySceneDetect require deployment smoke
 tests with the actual configured services.
+
+### Timeline split and selected-clip download
+
+- Imported videos and images that fit the existing 10-minute / clip-count limits
+  are added to the timeline automatically, including in Clipping Studio. Longer
+  sources remain in the media library for range extraction.
+- Select a video and move the preview or timeline playhead inside it, then press
+  Split. At the start/end, Split opens a precise source-relative timestamp dialog.
+  Both pieces retain the original clip settings and support undo/redo.
+- Select a timeline clip and press Download clip (also in Inspector → Export).
+  Choose MP4 (H.264/AAC) or WebM (VP9/Opus) and 720p or 1080p. The existing
+  FFmpeg queue renders only that clip, including its edits and overlapping tracks,
+  without compilation ranking graphics. Download starts when the job completes,
+  with a manual link available in the dialog and Inspector.
+- The playback volume slider and mute button control the same project video
+  volume as Inspector → Audio, including exports. Separate audio/voiceover track
+  volume remains independent.
+- Timeline zoom and playhead changes are local UI controls. Existing storage,
+  job-count, source-size and project-duration limits still apply.

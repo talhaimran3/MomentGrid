@@ -173,3 +173,34 @@
 .studio-ranked-highlight { top: 7.5%; }
 .studio-media-frame { position: absolute; inset: 0; overflow: hidden; background: transparent; }
 .studio-media-frame > video, .studio-media-frame > img { width: 100%; height: 100%; display: block; }
+
+/* Compact editing controls, consistent with the existing Studio themes. */
+.studio-timeline-toolbar { gap: 4px; }
+.studio-timeline-actions { flex: 1; justify-content: center; padding: 5px; gap: 4px; }
+.studio-timeline-zoom, .studio-preview-volume { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.studio-timeline-zoom { padding: 5px 8px; }
+.studio-timeline-zoom input { width: 68px; min-width: 0; }
+.studio-preview-volume { justify-content: flex-end; }
+.studio-preview-volume input { width: 85px; min-width: 40px; }
+.studio-preview-volume span { min-width: 32px; font-variant-numeric: tabular-nums; }
+.studio-timeline-scroll { display: block; }
+.studio-timeline-axis { min-width: 340px; display: grid; gap: 4px; }
+.studio-timeline-axis .studio-track { min-width: 0; }
+.studio-timeline-axis .studio-track-content { min-width: 0; }
+.studio-timeline-ruler input { flex: 1; min-width: 0; margin: 0; }
+.studio-timeline-axis .studio-clip-track { min-height: 45px; gap: 0; padding: 0; overflow: hidden; }
+.studio-timeline-axis .studio-timeline-clip { box-sizing: border-box; min-width: 0; padding: 3px 4px; }
+.studio-clip-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 18px; background: var(--studio-panel); color: var(--studio-text); border: 1px solid var(--studio-border); border-radius: 12px; box-shadow: 0 16px 60px #0004; }
+.studio-clip-dialog::backdrop { background: #0008; }
+.studio-clip-dialog[open] { display: grid; gap: 13px; }
+.studio-clip-dialog h2 { font-size: 16px; margin: 0; }
+.studio-clip-dialog label { display: grid; gap: 6px; font-size: 12px; }
+.studio-clip-dialog .studio-download-link { text-align: center; }
+@media (max-width: 680px) {
+  .studio-timeline-toolbar .studio-panel-heading { flex: 1; }
+  .studio-timeline-actions { order: 3; flex-basis: 100%; justify-content: flex-start; }
+  .studio-timeline-actions .studio-button { min-height: 40px; }
+  .studio-playback-row { grid-template-columns: 1fr auto; }
+  .studio-preview-volume { grid-column: 1 / -1; justify-content: center; }
+  .studio-preview-volume input { width: min(180px, 45vw); }
+}

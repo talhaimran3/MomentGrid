@@ -206,6 +206,19 @@ test('real FFmpeg creates ranked compilation and independent batch MP4s plus ZIP
     const zip=[...outputs.entries()].find(([key])=>key.endsWith('.zip'))[1];
     const listing=execFileSync('python',['-m','zipfile','-l',zip],{encoding:'utf8'});
     assert.equal((listing.match(/\.mp4/g)||[]).length,2);
+    outputs.clear();
+    job.data = { ...job.data, id: randomUUID(), clipIds: [doc.clips[1].id], format: 'webm' };
+    await processStudioJob(job, db, () => storage);
+    assert.equal(result.files.length, 1);
+    assert.equal(result.files[0].format, 'webm');
+    assert.equal(result.zipSize, 0);
+    const [webmKey, webmPath] = [...outputs.entries()][0];
+    assert.match(webmKey, /\.webm$/);
+    const webm = probe(webmPath);
+    assert.equal(webm.streams[0].codec_name, 'vp9');
+    assert.equal(webm.streams[1].codec_name, 'opus');
+    assert.equal(webm.streams[0].width, 720);
+    assert.ok(Math.abs(Number(webm.format.duration) - 1) < 0.15);
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
 
@@ -258,11 +271,34 @@ test('Studio upload reservation, verification and batch job selection enforce li
     assert.equal(item.assets[0].ready,true);
     assert.equal((await request(base,'PUT',doc)).status,200);
     assert.equal((await request(base+'/jobs','POST',{kind:'extract',clipIds:[randomUUID()],resolution:1080})).status,400);
-    assert.equal((await request(base+'/jobs','POST',{kind:'extract',clipIds:[doc.clips[0].id],resolution:1080})).status,200);
+    assert.equal((await request(base+'/jobs','POST',{kind:'extract',clipIds:[doc.clips[0].id],resolution:1080,format:'exe'})).status,400);
+    assert.equal((await request(base+'/jobs','POST',{kind:'render',resolution:1080,format:'webm'})).status,400);
+    assert.equal((await request(base+'/jobs','POST',{kind:'extract',clipIds:[doc.clips[0].id],resolution:1080,format:'webm'})).status,200);
+    assert.equal(submitted.data.format,'webm');
     assert.equal(submitted.name,'studio-extract');
     assert.deepEqual(submitted.data.clipIds,[doc.clips[0].id]);
   } finally {
     await new Promise(resolve=>server.close(resolve));
     if(previous===undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET=previous;
   }
+});
+
+test('timeline seek and split keep source boundaries, speed, volume, and duration', async () => {
+  const { splitVideoClip, locateTimelinePosition, timelineDuration } = await import('../../frontend/src/features/editor/studio-tools.js');
+  const first = { id: 'first', start: 24, end: 30, speed: 2, volume: 40, rank: 1, caption: 'Keep me' };
+  const second = { id: 'second', start: 80, end: 84, speed: 0.5 };
+  assert.deepEqual(locateTimelinePosition([first, second], 4), { id: 'second', position: 0.5 });
+  assert.deepEqual(locateTimelinePosition([first, second], 3), { id: 'second', position: 0 });
+  assert.deepEqual(locateTimelinePosition([first, second], 11), { id: 'second', position: 4 });
+  const halves = splitVideoClip(first, 2.25, 'new');
+  assert.equal(halves[0].end, 26.25);
+  assert.equal(halves[1].start, 26.25);
+  assert.equal(halves[1].end, 30);
+  assert.equal(halves[1].volume, 40);
+  assert.equal(halves[1].caption, 'Keep me');
+  assert.equal(halves[1].rank, undefined);
+  assert.equal(timelineDuration(halves), timelineDuration([first]));
+  assert.equal(splitVideoClip(first, 0, 'bad'), null);
+  assert.equal(splitVideoClip(first, 6, 'bad'), null);
+  assert.ok(splitVideoClip({ start:0, end:0.1 }, 0.05, 'short'));
 });

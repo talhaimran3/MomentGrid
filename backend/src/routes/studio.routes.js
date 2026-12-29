@@ -124,14 +124,17 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
   }));
   router.post('/:id/jobs', wrap(async (req, res) => {
     const item = await project(req);
-    const { kind, clipId, clipIds, resolution, sourceId, scanStart, scanEnd } = req.body || {};
+    const { kind, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd } = req.body || {};
     const doc = item.document;
     const duration = validateDocument(doc);
     if (!['render', 'transcription', 'extract', 'scenes'].includes(kind)) fail(400, 'Unsupported job.');
     if (kind !== 'scenes' && !duration) fail(400, 'Add a video or image before processing.');
     if (['render', 'extract'].includes(kind) && ![720, 1080].includes(resolution)) fail(400, 'Unsupported resolution.');
     if (kind === 'transcription' && !doc.clips.some(c => c.id === clipId && doc.assets.find(a => a.id === c.assetId)?.kind === 'video')) fail(400, 'Select a video clip.');
-    if (kind === 'extract') validateSelection(doc, clipIds);
+    if (kind === 'extract') {
+      validateSelection(doc, clipIds);
+      if (!['mp4', 'webm'].includes(format)) fail(400, 'Unsupported export format.');
+    } else if (format !== 'mp4') fail(400, 'Only clip exports support WebM.');
     if (kind === 'scenes') {
       const source = doc.assets.find(a => a.id === sourceId && a.kind === 'video');
       if (!source || !Number.isFinite(scanStart) || !Number.isFinite(scanEnd) || scanStart < 0 ||
@@ -144,7 +147,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       if (await tx.studioJob.count({ where: { projectId: item.id } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
-    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, sourceId, scanStart, scanEnd }, { jobId: id, attempts: 1 }); }
+    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd }, { jobId: id, attempts: 1 }); }
     catch { await db.studioJob.update({ where: { id }, data: { state: 'failed' } }); fail(503, 'Queue unavailable. Try again later.'); }
     res.json({ id });
   }));
@@ -161,7 +164,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       } catch { /* Durable status remains available if Redis is temporarily down. */ }
     }
     const downloads = job.kind === 'extract' && job.state === 'completed' ? await Promise.all((job.result?.files || []).map(async file => ({
-      ...file, url: await storage().createDownloadUrl(clipKey(item.id, job.id, file.id), 'clip-' + file.id + '.mp4')
+      ...file, url: await storage().createDownloadUrl(clipKey(item.id, job.id, file.id, file.format), 'clip-' + file.id + (file.format === 'webm' ? '.webm' : '.mp4'))
     }))) : [];
     const zipUrl = downloads.length > 1 && job.result?.zipSize ? await storage().createDownloadUrl(zipKey(item.id, job.id), 'momentgrid-clips.zip') : null;
     res.json({ ...job, downloads, zipUrl, downloadUrl: job.kind === 'render' && job.state === 'completed' ? await storage().createDownloadUrl(outputKey(item.id, job.id), 'momentgrid-' + job.id + '.mp4') : null });
@@ -187,7 +190,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       for (const j of jobs.filter(j => j.kind === 'render')) await r2.remove(outputKey(item.id, j.id));
       for (const j of jobs) for (const key of j.result?.leftovers || []) await r2.remove(key);
       for (const j of jobs.filter(j => j.kind === 'extract')) {
-        for (const file of j.result?.files || []) await r2.remove(clipKey(item.id, j.id, file.id));
+        for (const file of j.result?.files || []) await r2.remove(clipKey(item.id, j.id, file.id, file.format));
         if (j.result?.zipSize) await r2.remove(zipKey(item.id, j.id));
       }
     }

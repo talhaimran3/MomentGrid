@@ -14,7 +14,7 @@ const run = promisify(execFile);
 const worker = fileURLToPath(new URL('../../media-worker/', import.meta.url));
 const inputFormats = 'mov,matroska,webm,avi,mpegts';
 export async function processStudioJob(job, db = prisma, makeStorage = createR2Storage) {
-  const { id, projectId, doc, clipId, clipIds, resolution, sourceId, scanStart, scanEnd } = job.data;
+  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd } = job.data;
   if (!validId(id) || !validId(projectId)) throw new Error('Invalid Studio job.');
   const record = await db.studioJob.findFirst({ where: { id, projectId } });
   if (!record || record.kind !== job.name.slice(7)) throw new Error('Unknown Studio job.');
@@ -77,6 +77,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
       await update('completed', 100, { sourceId, scenes });
     } else {
       if (![720, 1080].includes(resolution)) throw new Error('Invalid resolution.');
+      if (!['mp4', 'webm'].includes(format) || (record.kind !== 'extract' && format !== 'mp4')) throw new Error('Invalid export format.');
       const previous = await db.studioJob.findMany({ where: { projectId, kind: { in: ['render', 'extract'] }, state: { in: ['completed', 'failed'] } }, select: { result: true } });
       const used = previous.reduce((sum, row) => sum + (row.result?.size || 0), 0);
       let total = used;
@@ -85,15 +86,15 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
       for (let i = 0; i < inputs.length; i++) {
         if (Date.now() >= deadline) throw new Error('Processing time limit reached.');
         await writeFile(join(directory, 'document.json'), JSON.stringify(inputs[i]));
-        await run(python, [join(worker, 'rendering/studio.py'), String(resolution)], { ...options, timeout: Math.max(1, deadline - Date.now()) });
-        const source = join(directory, 'output.mp4');
+        await run(python, [join(worker, 'rendering/studio.py'), String(resolution), format], { ...options, timeout: Math.max(1, deadline - Date.now()) });
+        const source = join(directory, 'output.' + format);
         const { size } = await stat(source);
         total += size;
         if (!size || total > MAX_OUTPUT) throw new Error('Export exceeds output limit.');
         const fileId = selection[i]?.id || id;
-        const path = join(directory, 'export-' + fileId + '.mp4');
+        const path = join(directory, 'export-' + fileId + '.' + format);
         await rename(source, path);
-        files.push({ id: fileId, label: selection[i]?.label || 'Clip ' + (i + 1), size, path });
+        files.push({ id: fileId, label: selection[i]?.label || 'Clip ' + (i + 1), size, path, format });
         await update('active', 25 + Math.round(55 * (i + 1) / inputs.length));
       }
       if (record.kind === 'render') {
@@ -112,10 +113,10 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
           if (total + zipSize > MAX_OUTPUT) zipSize = 0;
         }
         for (const file of files) {
-          const key = clipKey(projectId, id, file.id);
+          const key = clipKey(projectId, id, file.id, file.format);
           uploaded.push(key);
           uploadedBytes += file.size;
-          await storage.put(key, createReadStream(file.path), 'video/mp4', file.size);
+          await storage.put(key, createReadStream(file.path), 'video/' + file.format, file.size);
         }
         if (zipSize) {
           const key = zipKey(projectId, id);

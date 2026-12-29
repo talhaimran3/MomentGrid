@@ -6,7 +6,7 @@ function clock(seconds) {
   return String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(time % 60).padStart(2, '0');
 }
 
-export default function VideoPreview({ asset, clip, position, onPosition, onPrevious, onNext, design, mode, rank, count, clips = [], tracks = [], assets = [], absolutePosition = 0 }) {
+export default function VideoPreview({ asset, clip, position, onPosition, seekRequest, onPrevious, onNext, design, setDesign, mode, rank, count, clips = [], tracks = [], assets = [], absolutePosition = 0 }) {
   const video = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
@@ -22,18 +22,18 @@ export default function VideoPreview({ asset, clip, position, onPosition, onPrev
     setError('');
     if (video.current) {
       video.current.pause();
-      if (video.current.readyState >= 1) video.current.currentTime = clip?.start || 0;
+      if (video.current.readyState >= 1) video.current.currentTime = (clip?.start || 0) + position;
     } else if (continuePlaying && asset?.kind === 'image') {
       advance.current = false;
     }
   }, [clip?.id]);
 
   useEffect(() => {
+    if (asset?.kind === 'image' && seekRequest?.scrub && seekRequest.id === clip?.id) setPlaying(false);
     if (video.current && clip && video.current.readyState >= 1) {
-      const target = clip.start + position;
-      if (Math.abs(video.current.currentTime - target) > 0.3) video.current.currentTime = target;
+      video.current.currentTime = clip.start + Math.min(position, clip.end - clip.start);
     }
-  }, [position, clip?.start, clip?.end]);
+  }, [seekRequest, clip?.start, clip?.end]);
 
   useEffect(() => {
     if (video.current) { video.current.volume = design.volume * (clip?.volume ?? 100) / 10000; video.current.playbackRate = clip?.speed || 1; }
@@ -68,7 +68,7 @@ export default function VideoPreview({ asset, clip, position, onPosition, onPrev
 
   function stopAtBoundary() {
     const element = video.current;
-    if (!element || !clip) return;
+    if (!element || !clip || element.seeking) return;
     if (element.currentTime >= clip.end || element.ended) {
       element.pause();
       onPosition(duration);
@@ -116,7 +116,7 @@ export default function VideoPreview({ asset, clip, position, onPosition, onPrev
             style={mediaStyle}
             onLoadedMetadata={() => {
               if (!video.current) return;
-              video.current.currentTime = clip.start;
+              video.current.currentTime = clip.start + position;
               video.current.volume = design.volume * (clip.volume ?? 100) / 10000;
               video.current.playbackRate = clip.speed || 1;
               if (advance.current) { advance.current = false; video.current.play().catch(() => setError('Press Play to continue.')); }
@@ -154,13 +154,17 @@ export default function VideoPreview({ asset, clip, position, onPosition, onPrev
       <div className="studio-playback">
         <label className="studio-check"><input type="checkbox" checked={playSequence} onChange={e => setPlaySequence(e.target.checked)}/> Play entire timeline</label>
         {error && <p className="studio-error" role="alert">{error}</p>}
-        <input aria-label="Preview seek" type="range" min="0" max={duration || 1} step=".1" value={Math.min(position, duration)} disabled={!asset} onChange={event => {
+        <input aria-label="Preview seek" type="range" min="0" max={duration || 1} step="any" value={Math.min(position, duration)} disabled={!asset} onChange={event => {
           const value = Number(event.target.value);
           if (asset?.kind === 'image') setPlaying(false);
           if (video.current) video.current.currentTime = clip.start + value;
           onPosition(value);
         }} />
-        <div className="studio-playback-row"><span>{clock(elapsed)} / {clock(length)}</span><div className="studio-play-buttons"><button className="studio-button studio-icon-button" onClick={() => { advance.current = false; onPrevious(); }} disabled={rank <= 0} aria-label="Previous clip">◀|</button><button className="studio-button studio-play" onClick={togglePlay} disabled={!asset} aria-label={playing ? 'Pause' : 'Play'}>{playing ? 'Ⅱ' : '▶'}</button><button className="studio-button studio-icon-button" onClick={() => { advance.current = false; onNext(); }} disabled={rank < 0 || rank >= count - 1} aria-label="Next clip">|▶</button></div><span className="studio-muted">{design.muted ? 'Muted' : 'Audio on'}</span></div>
+        <div className="studio-playback-row"><span>{clock(elapsed)} / {clock(length)}</span><div className="studio-play-buttons"><button className="studio-button studio-icon-button" onClick={() => { advance.current = false; onPrevious(); }} disabled={rank <= 0} aria-label="Previous clip">◀|</button><button className="studio-button studio-play" onClick={togglePlay} disabled={!asset} aria-label={playing ? 'Pause' : 'Play'}>{playing ? 'Ⅱ' : '▶'}</button><button className="studio-button studio-icon-button" onClick={() => { advance.current = false; onNext(); }} disabled={rank < 0 || rank >= count - 1} aria-label="Next clip">|▶</button></div><div className="studio-preview-volume">
+          <button className="studio-button studio-icon-button" aria-label={design.muted ? 'Unmute video' : 'Mute video'} title={design.muted ? 'Unmute video' : 'Mute video'} onClick={() => setDesign(previous => ({ ...previous, muted: !previous.muted }))}>{design.muted ? '🔇' : '🔊'}</button>
+          <input aria-label="Video volume" title="Video volume (also applies to export)" type="range" min="0" max="100" value={design.muted ? 0 : design.volume} onChange={e => { const volume = Number(e.target.value); setDesign(previous => ({ ...previous, volume, muted: false })); }}/>
+          <span>{design.muted ? 0 : design.volume}%</span>
+        </div></div>
       </div>
     </section>
   );

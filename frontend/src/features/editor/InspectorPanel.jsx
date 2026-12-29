@@ -3,7 +3,7 @@ import { useState } from 'react';
 const TABS = ['Clip', 'Text', 'Canvas', 'Audio', 'Branding', 'Export'];
 const COLORS = ['#ffffff', '#ffe06b', '#52dbd4', '#ff8b9b', '#111820'];
 
-export default function InspectorPanel({ asset, clip, updateClip, patchClip, mode, design, setDesign, resolution, setResolution, onExport, onTranscribe, busy, job, jobs = [], onJobSelect, onRefreshJob, onApply, onCancel }) {
+export default function InspectorPanel({ asset, clip, updateClip, patchClip, mode, design, setDesign, resolution, setResolution, onExport, onDownload, onTranscribe, busy, job, jobs = [], onJobSelect, onRefreshJob, onApply, onCancel }) {
   const [tab, setTab] = useState('Clip');
   function change(key, value) {
     setDesign(previous => ({ ...previous, [key]: value }));
@@ -57,7 +57,7 @@ export default function InspectorPanel({ asset, clip, updateClip, patchClip, mod
           <label>Video fit<select className="studio-input" value={design.fit} onChange={event => change('fit', event.target.value)}><option value="contain">Contain</option><option value="cover">Fill</option></select></label>
         </>}
         {tab === 'Audio' && <>
-          <h3>Preview audio</h3>
+          <h3>Video audio</h3>
           <label className="studio-check"><input type="checkbox" checked={design.muted} onChange={event => change('muted', event.target.checked)}/> Mute video</label>
           <label className="studio-range-label"><span>Volume</span><strong>{design.volume}%</strong><input type="range" min="0" max="100" value={design.volume} onChange={event => change('volume', Number(event.target.value))}/></label>
           <p className="studio-muted studio-small">Import audio and edit its timing and volume in Tracks.</p>
@@ -68,9 +68,10 @@ export default function InspectorPanel({ asset, clip, updateClip, patchClip, mod
           <p className="studio-muted studio-small">Text watermark appears in the preview and export.</p>
         </>}
         {tab === 'Export' && <>
-          <h3>MP4 export</h3>
+          <h3>Export video</h3>
           <label>Resolution<select className="studio-input" value={resolution} onChange={e => setResolution(Number(e.target.value))}><option value={720}>720p</option><option value={1080}>1080p</option></select></label>
-          <button className="studio-button studio-primary" disabled={busy || !clip} onClick={onExport}>{mode === "AI Clipping" ? "Export current clip" : "Save and export"}</button>
+          <button className="studio-button studio-primary" disabled={busy || !clip} onClick={onDownload}>Download selected clip</button>
+          {mode !== "AI Clipping" && <button className="studio-button" disabled={busy || !clip} onClick={onExport}>Export entire timeline (MP4)</button>}
           <p className="studio-muted studio-small">Uses your configured FFmpeg worker. No paid AI API.</p>
         </>}
         {jobs.length > 0 && <label>Previous processing jobs<select className="studio-input" value={job?.id || ''} disabled={busy} onChange={e => onJobSelect(jobs.find(j => j.id === e.target.value))}>
