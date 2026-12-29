@@ -19,6 +19,9 @@ async function youtubeForResearch(db) {
 }
 
 export async function searchVideos(input, db = prisma, makeYoutube = youtubeForResearch) {
+  const type = input?.type ?? "video";
+  const pageToken = input?.pageToken || "";
+  if (!["video", "channel"].includes(type) || typeof pageToken !== "string" || pageToken.length > 512 || !/^[A-Za-z0-9_=-]*$/.test(pageToken)) throw fail(400, "Invalid search type or page token.");
   const query = typeof input?.query === 'string' ? input.query.trim() : '';
   const order = input?.order || 'viewCount';
   const days = input?.days ?? 7;
@@ -30,15 +33,34 @@ export async function searchVideos(input, db = prisma, makeYoutube = youtubeForR
   const youtube = await makeYoutube(db);
   const options = { retry: false, timeout: 20000 };
   const found = await youtube.search.list({
-    part: ['snippet'], type: ['video'], q: query, order, maxResults: 25,
-    ...(days ? { publishedAfter: new Date(Date.now() - days * 86400000).toISOString() } : {}),
+    part: ['snippet'], type: [type], q: query, order, maxResults: 25,
+    ...(pageToken ? { pageToken } : {}),
+    ...(days && type === "video" ? { publishedAfter: new Date(Date.now() - days * 86400000).toISOString() } : {}),
     ...(region ? { regionCode: region } : {})
   }, options);
+  const nextPageToken = found.data.nextPageToken || null;
+  const checkedAt = new Date().toISOString();
+  const count = value => typeof value === 'string' && /^\d+$/.test(value) ? value : null;
+  if (type === 'channel') {
+    const ids = (found.data.items || []).map(item => item.id?.channelId)
+      .filter(id => typeof id === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(id));
+    if (!ids.length) return { channels: [], nextPageToken, checkedAt };
+    const details = await youtube.channels.list({ part: ['snippet', 'statistics'], id: ids }, options);
+    const byId = new Map((details.data.items || []).map(channel => [channel.id, channel]));
+    const channels = ids.flatMap(id => {
+      const channel = byId.get(id);
+      if (!channel?.snippet) return [];
+      return [{ id, title: channel.snippet.title, publishedAt: channel.snippet.publishedAt,
+        thumbnail: channel.snippet.thumbnails?.medium?.url || channel.snippet.thumbnails?.default?.url || null,
+        subscribers: channel.statistics?.hiddenSubscriberCount ? null : count(channel.statistics?.subscriberCount),
+        views: count(channel.statistics?.viewCount), videos: count(channel.statistics?.videoCount) }];
+    });
+    return { channels, nextPageToken, checkedAt };
+  }
   const ids = (found.data.items || []).map(item => item.id?.videoId)
     .filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(id));
-  if (!ids.length) return { videos: [], checkedAt: new Date().toISOString() };
+  if (!ids.length) return { videos: [], nextPageToken, checkedAt };
   const details = await youtube.videos.list({ part: ['snippet', 'statistics', 'contentDetails'], id: ids }, options);
-  const count = value => typeof value === 'string' && /^\d+$/.test(value) ? value : null;
   const byId = new Map((details.data.items || []).map(video => [video.id, video]));
   const videos = ids.flatMap(id => {
     const video = byId.get(id);
@@ -51,7 +73,7 @@ export async function searchVideos(input, db = prisma, makeYoutube = youtubeForR
       comments: count(video.statistics?.commentCount)
     }];
   });
-  return { videos, checkedAt: new Date().toISOString() };
+  return { videos, nextPageToken, checkedAt };
 }
 
 export async function processResearchRun(job, db = prisma, run = runTextTask) {

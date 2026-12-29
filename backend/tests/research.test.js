@@ -55,3 +55,24 @@ test('research worker uses user notes only, keeps ideas separate and claims once
   await processResearchRun(job, db, run);
   assert.equal(calls, 1);
 });
+
+test('channel search uses explicit page token and hides unavailable subscribers', async () => {
+  const id = 'UC' + 'a'.repeat(22);
+  const api = {
+    search: { async list(body) {
+      assert.deepEqual(body.type, ['channel']);
+      assert.equal(body.pageToken, 'NEXT');
+      assert.equal(body.publishedAfter, undefined);
+      return { data: { items: [{ id: { channelId: id } }], nextPageToken: 'MORE' } };
+    }},
+    channels: { async list(body) {
+      assert.deepEqual(body.id, [id]);
+      return { data: { items: [{ id, snippet: { title: 'Test' }, statistics: { hiddenSubscriberCount: true, subscriberCount: '5', videoCount: '2' } }] } };
+    }}
+  };
+  const result = await searchVideos({ query: 'test', type: 'channel', pageToken: 'NEXT' }, {}, async () => api);
+  assert.equal(result.channels[0].subscribers, null);
+  assert.equal(result.channels[0].videos, '2');
+  assert.equal(result.nextPageToken, 'MORE');
+  await assert.rejects(searchVideos({ query: 'test', type: 'playlist' }), /Invalid search/);
+});

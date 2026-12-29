@@ -20,6 +20,10 @@ function durationLabel(duration) {
 }
 
 export default function ResearchPage() {
+  const [type, setType] = useState('video');
+  const [channels, setChannels] = useState([]);
+  const [page, setPage] = useState(null);
+  const [submitted, setSubmitted] = useState(null);
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState('viewCount');
   const [days, setDays] = useState(7);
@@ -80,13 +84,16 @@ export default function ResearchPage() {
     return () => clearInterval(timer);
   }, [run?.status]);
 
-  async function search(event) {
-    event.preventDefault();
+  async function search(event, next = false) {
+    event?.preventDefault();
     if (busy) return;
     setBusy('search'); setError('');
     try {
-      const data = await searchResearchVideos({ query, order, days, region: region.trim().toUpperCase() }, csrf);
-      setVideos(data.videos); setCheckedAt(data.checkedAt); setResultQuery(query.trim());
+      const filters = next ? submitted : { query, type, order, days, region: region.trim().toUpperCase() };
+      const data = await searchResearchVideos({ ...filters, ...(next ? { pageToken: page } : {}) }, csrf);
+      setSubmitted(filters); setPage(data.nextPageToken);
+      setVideos(data.videos || []); setChannels(data.channels || []);
+      setCheckedAt(data.checkedAt); setResultQuery(filters.query.trim());
       if (!topic.trim()) setTopic(query.trim());
       setTab('discover');
     } catch (err) { setError(err.message); }
@@ -110,10 +117,11 @@ export default function ResearchPage() {
   return <div className="mg-ai mg-research">
     <header className="mg-ai-heading"><div><h1>Research</h1><p>Find public YouTube videos, shortlist ideas and prepare original content with AI.</p></div><Link className="mg-secondary-button" to="/ai-models?tab=usage">AI usage & fallback</Link></header>
     <form className="mg-ai-panel" onSubmit={search}>
-      <div className="mg-ai-section-heading"><div><h2>Discover videos</h2><p>Search keywords or hashtags through your configured YouTube Data API connection. Results are limited to one page per search.</p></div></div>
+      <div className="mg-ai-section-heading"><div><h2>Discover videos and channels</h2><p>Search keywords or hashtags through your configured YouTube Data API connection. Each next page uses another search request.</p></div></div>
       <div className="mg-research-search">
+        <label className="mg-ai-field">Search type<select value={type} onChange={e => setType(e.target.value)}><option value="video">Videos</option><option value="channel">Channels</option></select></label>
         <label className="mg-ai-field">Keyword or hashtag<input value={query} onChange={e => setQuery(e.target.value)} maxLength={150} placeholder="e.g. #gaming or football highlights" required/></label>
-        <label className="mg-ai-field">Uploaded<select value={days} onChange={e => setDays(Number(e.target.value))}>{[[1,'Last 24 hours'],[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days'],[365,'Last year'],[0,'Any time']].map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+        <label className="mg-ai-field">Uploaded<select disabled={type === "channel"} value={days} onChange={e => setDays(Number(e.target.value))}>{[[1,'Last 24 hours'],[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days'],[365,'Last year'],[0,'Any time']].map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
         <label className="mg-ai-field">Sort by<select value={order} onChange={e => setOrder(e.target.value)}><option value="viewCount">Most viewed</option><option value="date">Newest</option><option value="relevance">Relevance</option></select></label>
         <label className="mg-ai-field">Region (optional)<input value={region} onChange={e => setRegion(e.target.value.toUpperCase())} maxLength={2} pattern="[A-Za-z]{2}" placeholder="US / GB / PK"/></label>
         <button type="submit" className="mg-primary-button" disabled={!csrf || !query.trim() || !!busy}>{busy === 'search' ? 'Searching…' : 'Search YouTube'}</button>
@@ -121,17 +129,23 @@ export default function ResearchPage() {
       <label className="mg-ai-check"><input type="checkbox" checked={shortOnly} onChange={e => setShortOnly(e.target.checked)}/> Up to 3 minutes (not a verified Shorts classification)</label>
     </form>
     {error && <p className="mg-ai-error" role="alert">{error}</p>}
-    <nav className="mg-ai-tabs" aria-label="Research sections">{[['discover','Video results'],['shortlist','Shortlist (' + shortlist.length + ')'],['strategy','AI strategy']].map(([id,label]) => <button key={id} className={tab === id ? 'selected' : ''} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</nav>
+    <nav className="mg-ai-tabs" aria-label="Research sections">{[['discover','Search results'],['shortlist','Shortlist (' + shortlist.length + ')'],['strategy','AI strategy']].map(([id,label]) => <button key={id} className={tab === id ? 'selected' : ''} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</nav>
     {tab !== 'strategy' ? <section className="mg-ai-panel">
-      <div className="mg-ai-section-heading"><div><h2>{tab === 'shortlist' ? 'Your review shortlist' : 'YouTube results'}</h2><p>{tab === 'shortlist' ? 'Saved for this page session only. No video is downloaded or reused automatically.' : checkedAt ? visible.length + ' videos matching “' + resultQuery + '” · fetched ' + new Date(checkedAt).toLocaleString() : 'Enter a topic to begin.'}</p></div>{shortlist.length > 0 && <button className="mg-secondary-button" onClick={() => setTab('strategy')}>Prepare strategy</button>}</div>
-      {visible.length === 0 && <p className="mg-ai-empty">{checkedAt ? 'No videos match these filters.' : 'Search to see actual YouTube views, likes, comments and upload dates.'}</p>}
+      <div className="mg-ai-section-heading"><div><h2>{tab === 'shortlist' ? 'Your review shortlist' : 'YouTube results'}</h2><p>{tab === 'shortlist' ? 'Saved for this page session only. No video is downloaded or reused automatically.' : checkedAt ? (submitted?.type === 'channel' ? channels.length : visible.length) + ' results matching “' + resultQuery + '” · fetched ' + new Date(checkedAt).toLocaleString() : 'Enter a topic to begin.'}</p></div>{shortlist.length > 0 && <button className="mg-secondary-button" onClick={() => setTab('strategy')}>Prepare strategy</button>}</div>
+      {tab === 'discover' && channels.length > 0 && <div className="mg-research-videos">{channels.map(channel => <article className="mg-research-video" key={channel.id}><div className="mg-research-video-content">
+        <a className="mg-research-title" href={'https://www.youtube.com/channel/' + channel.id} target="_blank" rel="noreferrer">{channel.title}</a>
+        <small>Created {channel.publishedAt ? new Date(channel.publishedAt).toLocaleDateString() : '—'}</small>
+        <div className="mg-research-metrics"><span>{number(channel.subscribers)} subscribers</span><span>{number(channel.views)} views</span><span>{number(channel.videos)} videos</span></div>
+        </div></article>)}</div>}
+      {visible.length === 0 && (tab === 'shortlist' || channels.length === 0) && <p className="mg-ai-empty">{checkedAt ? 'No videos match these filters.' : 'Search to see actual YouTube views, likes, comments and upload dates.'}</p>}
       <div className="mg-research-videos">{visible.map(video => <article key={video.id} className="mg-research-video">
         <a className="mg-research-thumb" href={'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">{video.thumbnail && <img src={video.thumbnail} alt="" loading="lazy"/>}<span>{durationLabel(video.duration)}</span></a>
         <div className="mg-research-video-content"><a className="mg-research-title" href={'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">{video.title}</a><small>{video.channel} · {video.publishedAt ? new Date(video.publishedAt).toLocaleString() : 'Date unavailable'}</small>
         <div className="mg-research-metrics"><span><strong>{number(video.views)}</strong><small>Views</small></span><span><strong>{number(video.likes)}</strong><small>Likes</small></span><span><strong>{number(video.comments)}</strong><small>Comments</small></span></div>
         <button className="mg-secondary-button" onClick={() => toggle(video)} disabled={shortlist.length >= 25 && !shortlist.some(v => v.id === video.id)}>{shortlist.some(v => v.id === video.id) ? 'Remove from shortlist' : 'Shortlist'}</button></div>
       </article>)}</div>
-      <small>Source: YouTube Data API. Counts are a snapshot and may be missing. Most-viewed search results are not a certified trending chart or prediction of future performance.</small>
+      {tab === 'discover' && page && <button className="mg-secondary-button" disabled={!!busy || !csrf} onClick={() => search(null, true)}>Next page</button>}
+      <small>Source: <a href="https://www.youtube.com/" target="_blank" rel="noreferrer">YouTube</a> Data API. <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">Terms</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Privacy policy</a>. Counts are a snapshot and may be missing. Most-viewed search results are not a certified trending chart or prediction of future performance.</small>
     </section> : <div className="mg-ai-catalogue-layout">
       <form className="mg-ai-panel" onSubmit={analyze}>
         <h2>Prepare AI strategy</h2><p>Review the shortlist yourself and add your own observations. AI suggests original ideas from your topic and notes; it does not receive YouTube API metrics, download footage, verify permissions or publish.</p>
