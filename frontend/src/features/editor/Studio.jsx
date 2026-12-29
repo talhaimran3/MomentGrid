@@ -300,6 +300,26 @@ export default function Studio() {
     setImporting(false);
   }
 
+  function addVoiceoverAsset(id) {
+    const source = assets.find(item => item.id === id && item.kind === 'audio');
+    if (!source) return;
+    if (duration <= 0) {
+      setError('Add a video or image to the timeline before adding a voiceover.');
+      return;
+    }
+    const start = Math.min(absolutePosition, Math.max(0, duration - 0.01));
+    const end = Math.min(duration, start + source.duration);
+    if (end - start < 0.01) {
+      setError('There is no available timeline space for this voiceover.');
+      return;
+    }
+    setTracks(previous => [...previous, {
+      id: crypto.randomUUID(), kind: 'Voiceover', assetId: source.id,
+      start, end, offset: 0, volume: 100
+    }]);
+    setError('');
+  }
+
   function addClip(id) {
     const source = assets.find(item => item.id === id);
     if (!source) return;
@@ -454,7 +474,7 @@ export default function Studio() {
         canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={undo} onRedo={redo} onLeave={onLeave} saving={saving || loading || importing || loadFailed} saved={!hasDraft && Boolean(projectId)} onSave={() => persist().catch(e => setError(e.message))} onExport={exportCurrent} exportDisabled={!clips.length || busy}/>
         {(error || notice || importing || loading) && <div className="studio-notification" role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading project…' : importing ? 'Reading local media…' : notice)}{(error || notice) && <button className="studio-button studio-icon-button" onClick={() => { setError(''); setNotice(''); }} aria-label="Dismiss message">×</button>}</div>}</>}
       library={<MediaPanel assets={assets} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
-        onGenerateVoiceover={() => submit('voiceover', { text: script })} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
+        onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} busy={busy} job={job} onError={setError}/>}
         rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration}/>}/>}
