@@ -1,4 +1,4 @@
-const base = (import.meta.env.VITE_API_BASE_URL || '') + '/api/studio';
+const base = (import.meta.env?.VITE_API_BASE_URL || '') + '/api/studio';
 let csrfToken;
 async function request(path, options = {}) {
   const response = await fetch(base + path, {
@@ -25,23 +25,17 @@ export const deleteProject = id => mutation('/' + id, 'DELETE');
 export async function uploadAsset(id, asset) {
   if (!csrfToken) await listProjects();
   const path = '/' + id + '/media/' + asset.id;
-  if (asset.file.size > 50 * 1024 * 1024) {
-    const reservation = await mutation(path + '/upload', 'POST', { mimeType: asset.file.type, sizeBytes: asset.file.size });
-    if (reservation.ready) return reservation;
-    try {
-      const response = await fetch(reservation.url, { method: 'PUT', headers: { 'Content-Type': asset.file.type, 'If-None-Match': '*' }, body: asset.file });
-      if (!response.ok && response.status !== 412) throw new Error('Upload failed (' + response.status + ').');
-    } catch (error) {
-      // A successful PUT with a lost CORS response can still be verified server-side.
-      try { return await mutation(path + '/complete', 'POST', {}); }
-      catch { throw new Error('Direct upload failed. Check private R2 CORS configuration and retry.'); }
-    }
-    return mutation(path + '/complete', 'POST', {});
+  const reservation = await mutation(path + '/upload', 'POST', { mimeType: asset.file.type, sizeBytes: asset.file.size });
+  if (reservation.ready) return reservation;
+  try {
+    const response = await fetch(reservation.url, { method: 'PUT', headers: { 'Content-Type': asset.file.type, 'If-None-Match': '*' }, body: asset.file });
+    if (!response.ok && response.status !== 412) throw new Error('Upload failed (' + response.status + ').');
+  } catch (error) {
+    // A successful PUT with a lost CORS response can still be verified server-side.
+    try { return await mutation(path + '/complete', 'POST', {}); }
+    catch { throw new Error('Direct upload failed. Check private R2 CORS configuration and retry.'); }
   }
-  return request(path, {
-    method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', 'X-Media-Type': asset.file.type },
-    body: asset.file
-  });
+  return mutation(path + '/complete', 'POST', {});
 }
 export const startJob = (id, settings) => mutation('/' + id + '/jobs', 'POST', settings);
 export const getJob = (id, jobId) => request('/' + id + '/jobs/' + jobId);
