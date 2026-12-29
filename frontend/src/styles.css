@@ -96,3 +96,45 @@ h1 { font-size: clamp(24px, 3vw, 32px); letter-spacing: -.035em; margin: 0 0 7px
 
 .status-included { background: #e9efff; color: #365ab6; }
 .status-reference { background: #f1edf9; color: #654b91; }
+
+/* Public website: isolated from the production workspace. */
+.public-site { min-height:100vh; background:#fff; color:#18181b; display:flex; flex-direction:column; }
+.public-nav,.public-footer { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:22px clamp(20px,6vw,96px); border-bottom:1px solid #e4e4e7; }
+.public-brand { font-size:23px; font-weight:800; letter-spacing:-.06em; }
+.public-brand span { color:#71717a; }
+.public-nav nav { display:flex; align-items:center; gap:clamp(12px,3vw,36px); font-size:14px; }
+.public-nav a { text-decoration:none; }
+.public-nav a:not(.public-button):hover { color:#71717a; }
+.public-button { display:inline-flex; align-items:center; justify-content:center; gap:20px; padding:13px 23px; background:#18181b; color:#fff; text-decoration:none; border-radius:4px; font-weight:600; transition:background .2s ease,transform .2s ease; }
+.public-button:hover { background:#414147; transform:translateY(-2px); }
+.public-content { flex:1; }
+.public-hero { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:clamp(24px,5vw,80px); padding:clamp(48px,9vw,130px) clamp(20px,6vw,96px); background:#f4f4f5; }
+.public-kicker { font-size:11px; font-weight:700; letter-spacing:.13em; }
+.public-hero h1 { font-size:clamp(42px,6.8vw,100px); line-height:.98; letter-spacing:-.065em; margin:24px 0; }
+.public-hero p:not(.public-kicker) { color:#52525b; max-width:480px; font-size:clamp(16px,1.6vw,20px); line-height:1.65; margin:0 0 28px; }
+.public-preview { min-width:0; background:#202024; border-radius:10px; padding:clamp(12px,2vw,24px); color:#d4d4d8; box-shadow:0 20px 50px #18181b22; }
+.public-preview-top { font-size:10px; letter-spacing:.12em; margin-bottom:14px; }
+.public-preview-screen { background:#3f3f46; aspect-ratio:16/10; display:grid; place-items:center; border-radius:4px; }
+.public-preview-video { height:88%; aspect-ratio:9/16; background:#71717a; display:grid; place-items:center; color:white; font-size:24px; }
+.public-preview-track { display:flex; gap:5px; margin-top:9px; height:15px; }
+.public-preview-track span { flex:1; background:#a1a1aa; border-radius:2px; }
+.public-preview-audio span { background:#52525b; }
+.public-features { padding:clamp(40px,7vw,100px) clamp(20px,6vw,96px); }
+.public-features h2,.public-cta h2 { font-size:clamp(32px,4.5vw,64px); letter-spacing:-.055em; line-height:1.05; margin:0 0 32px; }
+.public-feature-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:20px; }
+.public-feature-grid article { border-top:1px solid #d4d4d8; padding:22px 0; }
+.public-feature-grid article span { color:#71717a; font-size:12px; }
+.public-feature-grid h3 { font-size:23px; margin:18px 0 8px; }
+.public-feature-grid p { color:#52525b; line-height:1.6; }
+.public-cta { background:#18181b; color:white; padding:clamp(40px,7vw,100px) clamp(20px,6vw,96px); display:flex; align-items:center; justify-content:space-between; gap:24px; flex-wrap:wrap; }
+.public-cta h2 { margin:0; }
+.public-cta .public-button { background:white; color:#18181b; }
+.public-footer { border-bottom:0; font-size:13px; color:#52525b; }
+.public-site .login-shell { flex:1; min-height:0; background:#f4f4f5; padding:48px 20px; }
+.public-site .login-card { border-color:#e4e4e7; border-radius:6px; box-shadow:none; }
+.public-site .brand-mark,.public-site .google-signin-button { background:#18181b; color:white; }
+.public-site .login-eyebrow { color:#52525b; }
+.public-content,.public-site .login-card { animation:public-enter .35s ease both; }
+@keyframes public-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@media(max-width:750px) { .public-hero { grid-template-columns:1fr; } .public-feature-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .public-nav { padding:16px 20px; } .public-nav .public-button { padding:10px 14px; } }
+@media(prefers-reduced-motion:reduce) { .public-content,.public-site .login-card { animation:none; } .public-button { transition:none; } .public-button:hover { transform:none; } }
