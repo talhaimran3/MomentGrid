@@ -5,7 +5,7 @@
 .pub-panel h3 { font-size:15px; }
 .pub-panel p,.pub-muted { font-size:13px; color:var(--mg-muted); line-height:1.5; overflow-wrap:anywhere; }
 .pub-panel a,.pub-muted a { color:var(--mg-text); text-decoration:underline; font-size:13px; }
-.pub-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.pub-stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
 .pub-stats span { font-size:12px; color:var(--mg-muted); }
 .pub-stats strong { font-size:25px; }
 .pub-columns { display:grid; grid-template-columns:minmax(180px, 1fr) minmax(0, 3fr); gap:16px; align-items:start; }
@@ -26,5 +26,6 @@
 .pub-job.selected { background:var(--mg-active); border-color:var(--mg-muted); }
 .pub-job span { font-size:12px; color:var(--mg-muted); }
 .pub-video { width:100%; max-height:360px; background:#000; border-radius:8px; }
+@media(max-width:950px) { .pub-stats { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media(max-width:780px) { .pub-columns { grid-template-columns:1fr; } .pub-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:480px) { .pub-two { grid-template-columns:1fr; } .pub-panel { padding:12px; } }

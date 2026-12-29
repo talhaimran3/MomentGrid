@@ -39,7 +39,7 @@ the transcript and the optional context only after the user consents.
    worker uploads privately and asks YouTube to schedule via publishAt. The
    page reports receipt of the upload, not that public playback is confirmed.
 7. Check history and the returned YouTube video link. The local daily attempt
-   count is not Google's live project quota. Verify actual quota in Google Cloud.
+   count is not Google's live project quota. The separate YouTube channel uploads count uses the authenticated uploads playlist's reported total, including existing uploads visible to the granted authorization. It does not create local publishing receipts. The count refreshes on page load, manual refresh and a change in completed MomentGrid uploads; it is not polled during worker progress. Verify actual quota in Google Cloud.
 
 Uploads have one attempt and no automatic retry because YouTube may accept
 a video even if the network response is lost. If status is uncertain, check

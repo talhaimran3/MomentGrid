@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { getYoutubeUploadCount } from '../../api/auth.js';
 import { getAIProviders, getAIModels } from '../../api/ai.js';
 import { getPublishing, createDraft, getPreview, updateDraft } from '../../api/publishing.js';
 import './publishing.css';
@@ -147,6 +148,27 @@ export default function PublishingPage() {
   const [fileRef, setFileRef] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [channelCount, setChannelCount] = useState(null);
+  const [countRefresh, setCountRefresh] = useState(0);
+  const channelId = data?.channel?.channelId;
+  const uploadedCount = data?.uploadedCount;
+  useEffect(() => {
+    if (!channelId) return;
+    let active = true;
+    setChannelCount({ channelId, loading: true });
+    getYoutubeUploadCount().then(result => {
+      if (active && result.channelId === channelId) setChannelCount(result);
+      else if (active) setChannelCount({ channelId, error: 'Connected channel changed. Refresh again.' });
+    }).catch(err => {
+      if (active) setChannelCount({ channelId, error: err.message });
+    });
+    return () => { active = false; };
+  }, [channelId, uploadedCount, countRefresh]);
+  const currentCount = channelCount?.channelId === channelId ? channelCount : null;
+  function refreshAll() {
+    refresh();
+    setCountRefresh(n => n + 1);
+  }
   async function refresh() {
     try { setData(await getPublishing()); setError(''); }
     catch (err) { setError(err.message); }
@@ -171,13 +193,14 @@ export default function PublishingPage() {
   const job = jobs.find(j => j.id === selected);
   const source = data?.files.find(f => ref(f) === job?.file?.sourceReference);
   return <main className="mg-dashboard pub-page">
-    <header className="mg-dashboard-heading pub-heading"><div><h1>Publishing</h1><p>Review, optimize and publish completed videos.</p></div><button className="mg-secondary-button" onClick={refresh}>Refresh</button></header>
+    <header className="mg-dashboard-heading pub-heading"><div><h1>Publishing</h1><p>Review, optimize and publish completed videos.</p></div><button className="mg-secondary-button" onClick={refreshAll} disabled={!!currentCount?.loading}>Refresh</button></header>
     {error && <p className="pub-error" role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading publishing workspace…</p>}
     {data && <>
       <section className="pub-panel pub-heading"><div><h2>{data.channel?.channelTitle || 'YouTube not connected'}</h2><p>{data.channel ? data.channel.googleEmail + ' · Saved connection' : 'Connect an authorized channel to upload.'}</p></div><Link className="mg-secondary-button" to="/connections">Manage channel</Link></section>
-      <div className="pub-stats">{[['Drafts',jobs.filter(j => j.status === 'DRAFT').length],['Queued / uploading',jobs.filter(busyUpload).length],['Uploaded',jobs.filter(j => j.status === 'PUBLISHED').length],['Upload attempts today (UTC)',data.attemptsToday]].map(([label,n]) => <section key={label} className="pub-panel"><span>{label}</span><strong>{n}</strong></section>)}</div>
-      <p className="pub-muted">Attempt count is local, not YouTube's remaining quota. Check <a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas" target="_blank" rel="noreferrer">Google Cloud quota</a>. YouTube may restrict visibility or custom thumbnails.</p>
+      <div className="pub-stats">{[['Drafts',jobs.filter(j => j.status === 'DRAFT').length],['Queued / uploading',jobs.filter(busyUpload).length],['YouTube channel uploads', channelId ? (currentCount?.loading ? '…' : currentCount?.count ?? '—') : '—'],['Uploaded via MomentGrid',uploadedCount ?? '—'],['Upload attempts today (UTC)',data.attemptsToday]].map(([label,n]) => <section key={label} className="pub-panel"><span>{label}</span><strong>{n}</strong></section>)}</div>
+      <p className="pub-muted">YouTube channel uploads include existing uploads reported by the authorized channel. MomentGrid uploads and publishing history only count uploads made through this workspace. {currentCount?.checkedAt && <>Checked {new Date(currentCount.checkedAt).toLocaleTimeString()}. </>}Attempt count is local, not YouTube's remaining quota. Check <a href="https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas" target="_blank" rel="noreferrer">Google Cloud quota</a>. YouTube may restrict visibility or custom thumbnails.</p>
+      {currentCount?.error && <p className="pub-error" role="status">{currentCount.error}</p>}
       <section className="pub-panel"><h2>Select an exported video</h2>
         {data.files.length ? <div className="pub-actions"><select aria-label="Saved Studio export" value={fileRef} onChange={e => setFileRef(e.target.value)}><option value="">Select completed export or clip</option>{data.files.map(f => <option key={ref(f)} value={ref(f)}>{f.projectName} — {f.label} ({f.format.toUpperCase()})</option>)}</select><button className="mg-primary-button" disabled={!fileRef || creating} onClick={makeDraft}>{creating ? 'Opening…' : 'Open draft'}</button></div> : <p>No completed exports yet. <Link to="/studio">Render a video in Studio</Link> first.</p>}
       </section>

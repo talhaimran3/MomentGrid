@@ -66,6 +66,10 @@ export function getYoutubeConnection() {
   return request('/api/youtube/connection');
 }
 
+export function getYoutubeUploadCount() {
+  return request('/api/youtube/upload-count');
+}
+
 export function disconnectYoutube() {
   return request('/api/youtube/disconnect', { method: 'POST' });
 }

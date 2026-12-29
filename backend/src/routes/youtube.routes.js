@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import prisma from '../config/prisma.js';
 import { requireAuth } from '../middleware/require-auth.js';
+import { getChannelUploadCount } from '../integrations/youtube/channel-uploads.js';
 import {
   decryptRefreshToken,
   getGoogleOAuthClient
@@ -29,6 +30,17 @@ router.get('/connection', requireAuth, async (req, res) => {
     });
   } catch {
     return res.status(503).json({ error: 'YouTube connection status is unavailable.' });
+  }
+});
+
+router.get('/upload-count', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const connection = await prisma.youtubeConnection.findUnique({ where: { id: 'owner' } });
+    if (!connection) return res.status(404).json({ error: 'No YouTube channel is connected.' });
+    return res.json(await getChannelUploadCount(connection));
+  } catch {
+    return res.status(502).json({ error: 'YouTube upload count unavailable. Check the channel connection or try again later.' });
   }
 });
 

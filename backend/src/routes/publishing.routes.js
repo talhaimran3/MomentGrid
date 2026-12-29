@@ -68,9 +68,10 @@ export function createPublishingRouter(db = prisma, storage = createR2Storage, q
     const files = projects.flatMap(p => p.jobs.flatMap(exportFiles).map(({ key, ...file }) => ({ ...file, projectName: p.document.name, thumbnails: thumbnailFiles(p).map(({ key, ...item }) => item) })));
     const jobs = await db.publishingJob.findMany({ where: { owner: owner(req) }, include: { mediaAsset: true }, orderBy: { createdAt: 'desc' }, take: 100 });
     const channel = await db.youtubeConnection.findUnique({ where: { id: 'owner' }, select: { channelId: true, channelTitle: true, googleEmail: true } });
+    const uploadedCount = await db.publishingJob.count({ where: { owner: owner(req), status: 'PUBLISHED' } });
     const today = new Date(); today.setUTCHours(0, 0, 0, 0);
     const attemptsToday = await db.publishingJob.count({ where: { owner: owner(req), lastAttemptAt: { gte: today } } });
-    res.json({ csrfToken: token(req), files, jobs: (await Promise.all(jobs.map(reconcile))).map(publicJob), channel, attemptsToday });
+    res.json({ csrfToken: token(req), files, jobs: (await Promise.all(jobs.map(reconcile))).map(publicJob), channel, attemptsToday, uploadedCount });
   }));
   router.post('/drafts', wrap(async (req, res) => {
     const { project, file } = await source(req, req.body);
