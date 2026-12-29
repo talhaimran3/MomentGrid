@@ -10,6 +10,7 @@ import {
 const authEnvironment = {
   NODE_ENV: 'test',
   FRONTEND_ORIGIN: 'http://127.0.0.1:5173',
+  FRONTEND_ALLOWED_ORIGINS: null,
   GOOGLE_CLIENT_ID: 'test-google-client-id',
   GOOGLE_CLIENT_SECRET: 'test-google-client-secret',
   GOOGLE_REDIRECT_URI: 'http://127.0.0.1:5000/api/auth/google/callback',
@@ -155,6 +156,24 @@ test('logout clears the app session and pending OAuth cookies for the configured
     assert.match(cookies, /mg_oauth_purpose=/);
     assert.match(cookies, /Max-Age=0/);
     assert.match(cookies, /Path=\//);
+  });
+});
+
+test('logout accepts every explicitly configured frontend origin', async () => {
+  const environment = {
+    ...authEnvironment,
+    FRONTEND_ALLOWED_ORIGINS: 'http://127.0.0.1:5173,http://localhost:5173'
+  };
+
+  await withServer(environment, async baseUrl => {
+    const response = await fetch(baseUrl + '/api/auth/logout', {
+      method: 'POST',
+      headers: { Origin: 'http://localhost:5173' }
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+    assert.deepEqual(await response.json(), { success: true });
   });
 });
 
