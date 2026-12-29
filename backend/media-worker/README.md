@@ -20,6 +20,7 @@ mkdir -p .models/piper
 curl -fL "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx" -o .models/piper/en_US-ljspeech-medium.onnx
 curl -fL "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json" -o .models/piper/en_US-ljspeech-medium.onnx.json
 curl -fL "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/ljspeech/medium/MODEL_CARD" -o .models/piper/MODEL_CARD
+echo "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22  .models/piper/en_US-ljspeech-medium.onnx" | sha256sum -c -
 export PYTHON_PATH="$PWD/.venv-media/bin/python"
 export PIPER_MODEL_PATH="$PWD/.models/piper/en_US-ljspeech-medium.onnx"
 ```
