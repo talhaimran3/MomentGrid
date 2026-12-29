@@ -7,6 +7,8 @@ dist/
 __pycache__/
 .venv/
 .venv-media/
+.models/
+
 .DS_Store
 coverage/
 backend/storage/*

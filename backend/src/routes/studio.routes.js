@@ -5,7 +5,7 @@ import { readCookie } from '../utils/cookies.js';
 import prisma from '../config/prisma.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { getMediaQueue } from '../queues/media.queue.js';
-import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, validateDocument, validateSelection } from '../services/studio-document.js';
+import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, validateDocument, validateSelection } from '../services/studio-document.js';
 
 export function createStudioRouter(db = prisma, storage = createR2Storage, queue = getMediaQueue) {
   const router = Router();
@@ -124,11 +124,12 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
   }));
   router.post('/:id/jobs', wrap(async (req, res) => {
     const item = await project(req);
-    const { kind, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd } = req.body || {};
+    const { kind, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText } = req.body || {};
     const doc = item.document;
     const duration = validateDocument(doc);
-    if (!['render', 'transcription', 'extract', 'scenes'].includes(kind)) fail(400, 'Unsupported job.');
-    if (kind !== 'scenes' && !duration) fail(400, 'Add a video or image before processing.');
+    if (!['render', 'transcription', 'extract', 'scenes', 'voiceover'].includes(kind)) fail(400, 'Unsupported job.');
+    if (!['scenes', 'voiceover'].includes(kind) && !duration) fail(400, 'Add a video or image before processing.');
+    if (kind === 'voiceover' && (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000)) fail(400, 'Enter voiceover text between 1 and 5,000 characters.');
     if (['render', 'extract'].includes(kind) && ![720, 1080].includes(resolution)) fail(400, 'Unsupported resolution.');
     if (kind === 'transcription' && !doc.clips.some(c => c.id === clipId && doc.assets.find(a => a.id === c.assetId)?.kind === 'video')) fail(400, 'Select a video clip.');
     if (kind === 'extract') {
@@ -147,7 +148,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       if (await tx.studioJob.count({ where: { projectId: item.id } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
-    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd }, { jobId: id, attempts: 1 }); }
+    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText }, { jobId: id, attempts: 1 }); }
     catch { await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { stage: 'Queue submission', code: 'QUEUE_UNAVAILABLE', detail: 'Queue unavailable. Check Redis and worker configuration.' } } } }); fail(503, 'Queue unavailable. Try again later.'); }
     res.json({ id });
   }));
@@ -169,6 +170,23 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const zipUrl = downloads.length > 1 && job.result?.zipSize ? await storage().createDownloadUrl(zipKey(item.id, job.id), 'momentgrid-clips.zip') : null;
     res.json({ ...job, downloads, zipUrl, downloadUrl: job.kind === 'render' && job.state === 'completed' ? await storage().createDownloadUrl(outputKey(item.id, job.id), 'momentgrid-' + job.id + '.mp4') : null });
   }));
+  router.get('/:id/jobs/:jobId/download', async (req, res) => {
+    try {
+      const item = await project(req);
+      const job = await db.studioJob.findFirst({ where: { id: req.params.jobId, projectId: item.id } });
+      if (!job || job.kind !== 'voiceover' || job.state !== 'completed') fail(404, 'Generated voiceover not found.');
+      const object = await storage().get(voiceoverKey(item.id, job.id));
+      if (!object?.Body) fail(404, 'Generated voiceover file not found.');
+      res.set('Content-Type', 'audio/wav');
+      res.set('Content-Disposition', 'attachment; filename="momentgrid-voiceover.wav"');
+      if (object.ContentLength) res.set('Content-Length', String(object.ContentLength));
+      object.Body.on('error', () => res.destroy());
+      object.Body.pipe(res);
+    } catch (error) {
+      if (res.headersSent) return res.destroy();
+      res.status(error.status || 503).json({ error: error.status ? error.message : 'Voiceover download is unavailable.' });
+    }
+  });
   router.delete('/:id/jobs/:jobId', wrap(async (req, res) => {
     const item = await project(req);
     const record = await db.studioJob.findFirst({ where: { id: req.params.jobId, projectId: item.id } });
@@ -184,10 +202,11 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const jobs = await db.studioJob.findMany({ where: { projectId: item.id } });
     if (jobs.some(j => ['waiting', 'active'].includes(j.state))) fail(409, 'Wait for processing to finish before deleting.');
     if (item.assets.some(a => a.uploadExpiresAt && new Date(a.uploadExpiresAt).getTime() > Date.now())) fail(409, 'Wait for outstanding upload links to expire before deleting.');
-    if (item.assets.length || jobs.some(j => ['render', 'extract'].includes(j.kind))) {
+    if (item.assets.length || jobs.some(j => ['render', 'extract', 'voiceover'].includes(j.kind))) {
       const r2 = storage();
       for (const a of item.assets) await r2.remove(assetKey(item.id, a.id));
       for (const j of jobs.filter(j => j.kind === 'render')) await r2.remove(outputKey(item.id, j.id));
+      for (const j of jobs.filter(j => j.kind === 'voiceover')) await r2.remove(voiceoverKey(item.id, j.id));
       for (const j of jobs) for (const key of j.result?.leftovers || []) await r2.remove(key);
       for (const j of jobs.filter(j => j.kind === 'extract')) {
         for (const file of j.result?.files || []) await r2.remove(clipKey(item.id, j.id, file.id, file.format));

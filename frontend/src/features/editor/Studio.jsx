@@ -8,7 +8,7 @@ import InspectorPanel from './InspectorPanel.jsx';
 import Timeline from './Timeline.jsx';
 import ClipDialog from './ClipDialog.jsx';
 import './studio.css';
-import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob } from '../../api/studio.js';
+import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob, downloadVoiceover } from '../../api/studio.js';
 import ClippingTools from './ClippingTools.jsx';
 import RankingTools from './RankingTools.jsx';
 import { MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
@@ -58,6 +58,7 @@ export default function Studio() {
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState('');
   const downloaded = useRef(null);
+  const voiceoverImportJob = useRef(null);
   const saveLock = useRef(false);
   const [processing, setProcessing] = useState(false);
   const [initialMode] = useState(() => MODES.includes(params.get('mode')) ? params.get('mode') : MODES[0]);
@@ -77,6 +78,7 @@ export default function Studio() {
   const asset = assets.find(item => item.id === selected?.assetId);
   const selectedIndex = clips.findIndex(clip => clip.id === selected?.id);
   const duration = timelineDuration(clips);
+  const absolutePosition = timelineDuration(clips.slice(0, Math.max(0, selectedIndex))) + position / (selected?.speed || 1);
   const snapshot = { name, mode, script, design, clips, tracks, assets: assets.map(({ id, name, kind, duration }) => ({ id, name, kind, duration })) };
   const serialized = JSON.stringify(snapshot);
   const hasDraft = savedSnapshot ? serialized !== savedSnapshot : tracks.length > 0 || assets.length > 0 || script !== '' || name !== 'Untitled project' ||
@@ -116,6 +118,22 @@ export default function Studio() {
     poll();
     return () => { stopped = true; clearTimeout(timer); };
   }, [job?.id, projectId]);
+
+  useEffect(() => {
+    if (job?.kind !== 'voiceover' || job.state !== 'completed' || !projectId ||
+        voiceoverImportJob.current === job.id) return;
+    voiceoverImportJob.current = job.id;
+    (async () => {
+      const audio = await downloadVoiceover(projectId, job.id);
+      const file = new File([audio], 'momentgrid-voiceover.wav', { type: 'audio/wav' });
+      const imported = await importFiles([file]);
+      if (!imported?.added) throw new Error('The generated voiceover could not be added. Check the media library limit.');
+      setNotice('English voiceover generated and added to your media library.');
+    })().catch(e => {
+      voiceoverImportJob.current = null;
+      setError(e.message);
+    });
+  }, [job?.id, job?.kind, job?.state, projectId]);
 
   useEffect(() => {
     if (!projectId || loadFailed) return;
@@ -280,6 +298,27 @@ export default function Studio() {
     }
     if (rejected.length) setError('Could not import (supported media, 400 MB and 4-hour source limits): ' + rejected.join(', '));
     setImporting(false);
+    return { added: added.length, rejected };
+  }
+
+  function addVoiceoverAsset(id) {
+    const source = assets.find(item => item.id === id && item.kind === 'audio');
+    if (!source) return;
+    if (duration <= 0) {
+      setError('Add a video or image to the timeline before adding a voiceover.');
+      return;
+    }
+    const start = Math.min(absolutePosition, Math.max(0, duration - 0.01));
+    const end = Math.min(duration, start + source.duration);
+    if (end - start < 0.01) {
+      setError('There is no available timeline space for this voiceover.');
+      return;
+    }
+    setTracks(previous => [...previous, {
+      id: crypto.randomUUID(), kind: 'Voiceover', assetId: source.id,
+      start, end, offset: 0, volume: 100
+    }]);
+    setError('');
   }
 
   function addClip(id) {
@@ -427,7 +466,6 @@ export default function Studio() {
 
   function exportClips(ids) { submit('extract', { clipIds: ids }); }
   function exportCurrent() { if (mode === 'AI Clipping') openDownload(); else submit('render'); }
-  const absolutePosition = timelineDuration(clips.slice(0, Math.max(0, selectedIndex))) + position / (selected?.speed || 1);
   const activeJob = job && !['completed', 'failed', 'cancelled'].includes(job.state);
   const busy = loadFailed || saving || loading || importing || processing || activeJob;
   return (
@@ -435,7 +473,9 @@ export default function Studio() {
       toolbar={<><StudioToolbar name={name} setName={setName} mode={mode} setMode={setCreationMode} clipCount={clips.length} duration={duration}
         canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={undo} onRedo={redo} onLeave={onLeave} saving={saving || loading || importing || loadFailed} saved={!hasDraft && Boolean(projectId)} onSave={() => persist().catch(e => setError(e.message))} onExport={exportCurrent} exportDisabled={!clips.length || busy}/>
         {(error || notice || importing || loading) && <div className="studio-notification" role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading project…' : importing ? 'Reading local media…' : notice)}{(error || notice) && <button className="studio-button studio-icon-button" onClick={() => { setError(''); setNotice(''); }} aria-label="Dismiss message">×</button>}</div>}</>}
-      library={<MediaPanel assets={assets} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError} openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
+      library={<MediaPanel assets={assets} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
+        onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
+        openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} busy={busy} job={job} onError={setError}/>}
         rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration}/>}/>}
       preview={<VideoPreview clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}

@@ -10,6 +10,7 @@ export const assetKey = (project, asset) => 'studio/' + project + '/media/' + as
 export const outputKey = (project, job) => 'studio/' + project + '/exports/' + job + '.mp4';
 export const clipKey = (project, job, clip, format = 'mp4') => 'studio/' + project + '/exports/' + job + '/' + clip + (format === 'webm' ? '.webm' : '.mp4');
 export const zipKey = (project, job) => 'studio/' + project + '/exports/' + job + '/clips.zip';
+export const voiceoverKey = (project, job) => 'studio/' + project + '/voiceovers/' + job + '.wav';
 export const validMime = value => typeof value === 'string' && /^(video|audio|image)\/[a-zA-Z0-9.+-]+$/.test(value) && value !== 'image/svg+xml';
 const modes = ['AI Clipping', 'Ranking Videos', 'Faceless Content', 'Manual Editing'];
 function check(ok) {
