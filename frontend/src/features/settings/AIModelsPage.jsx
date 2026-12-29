@@ -72,7 +72,7 @@ export default function AIModelsPage() {
     const next = tasks.find(item => item.id === id);
     const preference = saved[id] || {};
     setTask(id);
-    const defaultProvider = next?.kind === 'text' ? 'gemini' : providers.find(item => item.capabilities?.includes(next?.kind))?.id;
+    const defaultProvider = providers.find(item => item.ready && item.liveCapabilities?.includes(next?.kind))?.id || (next?.kind === 'text' ? 'gemini' : providers.find(item => item.capabilities?.includes(next?.kind))?.id);
     chooseProvider(preference.provider || defaultProvider || 'gemini');
     setAccessFilter(''); setProviderSearch('');
     setModel(preference.model || '');
@@ -112,7 +112,7 @@ export default function AIModelsPage() {
   const mergedModels = new Map(catalogModels.map(item => [item.id, item]));
   for (const liveModel of models) {
     const catalog = mergedModels.get(liveModel.id);
-    mergedModels.set(liveModel.id, { ...catalog, ...liveModel, accessStatus: current?.accessStatus });
+    mergedModels.set(liveModel.id, { ...catalog, ...liveModel, name: catalog?.name || liveModel.name, accessStatus: current?.accessStatus });
   }
   const availableModels = [...mergedModels.values()];
   const selectedModel = availableModels.find(item => item.id === model);
