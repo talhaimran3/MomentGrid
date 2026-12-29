@@ -114,7 +114,7 @@ export default function GitHubWorkspace() {
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">M</span><strong>MomentGrid</strong></div>
-      <nav aria-label="Main navigation"><a className="nav-link" href="/">Home</a><a className="nav-link" href="/studio">Studio</a><a className="nav-link" href="/connections">Connections</a><a className="nav-active" href="/github-workspace" aria-current="page">GitHub Workspace</a></nav>
+      <nav aria-label="Main navigation"><a className="nav-link" href="/dashboard">Dashboard</a><a className="nav-link" href="/studio">Studio</a><a className="nav-link" href="/connections">Connections</a><a className="nav-active" href="/github-workspace" aria-current="page">GitHub Workspace</a></nav>
       <div className="sidebar-bottom"><span className="workspace-dot" />Private workspace</div>
     </aside>
     <main className="page gh-page">
@@ -294,7 +294,7 @@ function WorkspaceContent({ identity, authWarning, onSignOut, onExpired }) {
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">M</span><strong>MomentGrid</strong></div>
-      <nav aria-label="Main navigation"><a className="nav-link" href="/">Home</a><a className="nav-link" href="/studio">Studio</a><a className="nav-link" href="/connections">Connections</a><a className="nav-active" href="/github-workspace" aria-current="page">GitHub Workspace</a></nav>
+      <nav aria-label="Main navigation"><a className="nav-link" href="/dashboard">Dashboard</a><a className="nav-link" href="/studio">Studio</a><a className="nav-link" href="/connections">Connections</a><a className="nav-active" href="/github-workspace" aria-current="page">GitHub Workspace</a></nav>
       <div className="sidebar-bottom"><span className="workspace-dot" />Private workspace</div>
     </aside>
     <main className="page gh-page">
