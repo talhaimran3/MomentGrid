@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aiProviders, aiTasks, createAIService } from '../src/services/ai.js';
 import { describeAIModel } from '../src/services/ai-model-catalog.js';
+const today = new Date().toISOString().slice(0, 10);
 
 const provider = id => aiProviders({}).find(item => item.id === id);
 const describe = (id, model, kind = 'text') => describeAIModel(provider(id), { id: model, name: model }, kind);
@@ -38,7 +39,7 @@ test('unknown models and local variants are not assigned invented capabilities',
 });
 
 test('OpenRouter variants use catalog modalities without becoming media inference routes', async () => {
-  const service = createAIService({ OPENROUTER_API_KEY: 'fake' }, async () => Response.json({ data: [
+  const service = createAIService({ OPENROUTER_API_KEY: 'fake', OPENROUTER_FREE_TIER_CONFIRMED: 'true', OPENROUTER_FREE_TIER_CONFIRMED_ON: today }, async () => Response.json({ data: [
     { id: 'provider/model:free', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text', 'image', 'image', 'invented'], output_modalities: ['text'] }},
     { id: 'provider/model', pricing: { prompt: '0.1', completion: '0.2' }, architecture: { input_modalities: ['text'], output_modalities: ['text'] }},
     { id: 'provider/image:free', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text'], output_modalities: ['image'] }}

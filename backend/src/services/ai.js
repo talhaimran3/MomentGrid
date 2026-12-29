@@ -1,13 +1,13 @@
 import { describeAIModel } from './ai-model-catalog.js';
 
 // Free-tier text inference only. No tools, paid fallback or automatic retries.
-const geminiModels = ['gemini-3.1-flash-lite'];
+const geminiModels = ['gemini-3.1-flash-lite', 'gemma-4-26b-a4b-it', 'gemma-4-31b-it'];
 const groqModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
 const agnesModel = 'agnes-3.0-flash';
 const requestyModels = ['google/gemma-4-31b-it', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'];
 // Hosted chat models documented by NVIDIA. Access depends on the developer key.
-const nvidiaModels = ['deepseek-ai/deepseek-v4-flash', 'z-ai/glm4.7', 'minimaxai/minimax-m3'];
-const agnesMedia = { image: 'agnes-image-2.5-flash', video: 'agnes-video-2.5-flash' };
+const nvidiaModels = ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3-ultra-550b-a55b'];
+const agnesMedia = { image: ['agnes-image-2.0-flash', 'agnes-image-2.1-flash', 'agnes-image-2.5-flash'], video: ['agnes-video-2.5-flash'] };
 const has = value => typeof value === 'string' && value.trim() !== '';
 
 function localUrl(value, allowV1 = false) {
@@ -21,12 +21,25 @@ function localUrl(value, allowV1 = false) {
   return null;
 }
 
+// Free-plan confirmation expires daily: pricing and paid account settings can change.
+function confirmed(env, flag) {
+  return env[flag] === 'true' && env[flag + '_ON'] === new Date().toISOString().slice(0, 10);
+}
+
 function gatewayModels(env) {
-  // Only explicitly approved provider-qualified handles; never auto/fusion aliases.
+  // A local gateway does not make arbitrary upstream model IDs free.
+  // Restrict exact, documented text-only candidates. The operator must also disable paid fallback.
+  const allowlists = {
+    groq: groqModels, google: geminiModels, gemini: geminiModels,
+    agnes: [agnesModel], requesty: requestyModels, nvidia: nvidiaModels
+  };
   return (env.FREELLMAPI_ALLOWED_MODELS || '').split(',').map(id => id.trim()).filter(id => {
-    const [provider, model] = id.split(':');
-    return ['groq', 'openrouter', 'google', 'nvidia', 'gemini', 'agnes', 'requesty', 'ollama'].includes(provider) &&
-      !!model && !['auto', 'fusion'].includes(model.toLowerCase()) && id.length <= 200 && !id.includes('#') && !id.includes(' ');
+    const colon = id.indexOf(':');
+    if (colon < 1 || id.length > 200) return false;
+    const provider = id.slice(0, colon);
+    const model = id.slice(colon + 1);
+    // Router and local model handles are not verifiable through this gateway.
+    return Object.hasOwn(allowlists, provider) && allowlists[provider].includes(model);
   });
 }
 
@@ -42,18 +55,28 @@ export const aiTasks = [
   { id: 'titles', name: 'Titles and descriptions', kind: 'text' },
   { id: 'hashtags', name: 'Hashtags and metadata', kind: 'text' },
   { id: 'image', name: 'Image generation', kind: 'image' },
-  { id: 'video', name: 'Video generation', kind: 'video' }
+  { id: 'video', name: 'Video generation', kind: 'video' },
+  { id: 'vision', name: 'Image and video understanding', kind: 'vision' },
+  { id: 'speech', name: 'Voiceover / text to speech', kind: 'speech' },
+  { id: 'transcription', name: 'Transcription and word-level captions', kind: 'transcription' },
+  { id: 'embedding', name: 'Embedding and retrieval', kind: 'embedding' },
+  { id: 'decision', name: 'Classification and scoring', kind: 'decision' },
+  { id: 'audio', name: 'Audio processing', kind: 'audio' },
+  { id: 'crop', name: 'Automatic cropping / reframing', kind: 'crop' },
+  { id: 'scene', name: 'Scene detection', kind: 'scene' },
+  { id: 'duplicate', name: 'Duplicate detection', kind: 'duplicate' },
+  { id: 'render', name: 'Video rendering / processing', kind: 'render' }
 ];
 
 export function aiProviders(env = process.env) {
   const providers = [
-    ['freellmapi', 'FreeLLMAPI', 'Local free-only gateway', ['FREELLMAPI_BASE_URL', 'FREELLMAPI_API_KEY', 'FREELLMAPI_FREE_ONLY_CONFIRMED', 'FREELLMAPI_ALLOWED_MODELS'], !!localUrl(env.FREELLMAPI_BASE_URL, true) && has(env.FREELLMAPI_API_KEY) && env.FREELLMAPI_FREE_ONLY_CONFIRMED === 'true' && gatewayModels(env).length > 0],
-    ['gemini', 'Google Gemini', 'Free project only', ['GEMINI_API_KEY', 'GEMINI_FREE_TIER_CONFIRMED'], has(env.GEMINI_API_KEY) && env.GEMINI_FREE_TIER_CONFIRMED === 'true'],
-    ['groq', 'Groq', 'Free account only', ['GROQ_API_KEY', 'GROQ_FREE_TIER_CONFIRMED'], has(env.GROQ_API_KEY) && env.GROQ_FREE_TIER_CONFIRMED === 'true'],
-    ['openrouter', 'OpenRouter', 'Free model variants only', ['OPENROUTER_API_KEY'], has(env.OPENROUTER_API_KEY)],
-    ['agnes', 'Agnes AI', 'Default-user promotional models only', ['AGNES_API_KEY', 'AGNES_FREE_TIER_CONFIRMED'], has(env.AGNES_API_KEY) && env.AGNES_FREE_TIER_CONFIRMED === 'true'],
-    ['requesty', 'Requesty', 'Free account and zero-priced models only', ['REQUESTY_API_KEY', 'REQUESTY_FREE_TIER_CONFIRMED'], has(env.REQUESTY_API_KEY) && env.REQUESTY_FREE_TIER_CONFIRMED === 'true'],
-    ['nvidia', 'NVIDIA NIM', 'Developer prototype access only', ['NVIDIA_API_KEY', 'NVIDIA_FREE_TIER_CONFIRMED'], has(env.NVIDIA_API_KEY) && env.NVIDIA_FREE_TIER_CONFIRMED === 'true'],
+    ['freellmapi', 'FreeLLMAPI', 'Local free-only gateway', ['FREELLMAPI_BASE_URL', 'FREELLMAPI_API_KEY', 'FREELLMAPI_FREE_ONLY_CONFIRMED', 'FREELLMAPI_FREE_ONLY_CONFIRMED_ON', 'FREELLMAPI_ALLOWED_MODELS'], !!localUrl(env.FREELLMAPI_BASE_URL, true) && has(env.FREELLMAPI_API_KEY) && confirmed(env, 'FREELLMAPI_FREE_ONLY_CONFIRMED') && gatewayModels(env).length > 0],
+    ['gemini', 'Google Gemini', 'Free project only', ['GEMINI_API_KEY', 'GEMINI_FREE_TIER_CONFIRMED', 'GEMINI_FREE_TIER_CONFIRMED_ON'], has(env.GEMINI_API_KEY) && confirmed(env, 'GEMINI_FREE_TIER_CONFIRMED')],
+    ['groq', 'Groq', 'Free account only', ['GROQ_API_KEY', 'GROQ_FREE_TIER_CONFIRMED', 'GROQ_FREE_TIER_CONFIRMED_ON'], has(env.GROQ_API_KEY) && confirmed(env, 'GROQ_FREE_TIER_CONFIRMED')],
+    ['openrouter', 'OpenRouter', 'Free model variants only', ['OPENROUTER_API_KEY', 'OPENROUTER_FREE_TIER_CONFIRMED', 'OPENROUTER_FREE_TIER_CONFIRMED_ON'], has(env.OPENROUTER_API_KEY) && confirmed(env, 'OPENROUTER_FREE_TIER_CONFIRMED')],
+    ['agnes', 'Agnes AI', 'Default-user promotional models only', ['AGNES_API_KEY', 'AGNES_FREE_TIER_CONFIRMED', 'AGNES_FREE_TIER_CONFIRMED_ON'], has(env.AGNES_API_KEY) && confirmed(env, 'AGNES_FREE_TIER_CONFIRMED')],
+    ['requesty', 'Requesty', 'Free account and zero-priced models only', ['REQUESTY_API_KEY', 'REQUESTY_FREE_TIER_CONFIRMED', 'REQUESTY_FREE_TIER_CONFIRMED_ON'], has(env.REQUESTY_API_KEY) && confirmed(env, 'REQUESTY_FREE_TIER_CONFIRMED')],
+    ['nvidia', 'NVIDIA NIM', 'Developer prototype access only', ['NVIDIA_API_KEY', 'NVIDIA_FREE_TIER_CONFIRMED', 'NVIDIA_FREE_TIER_CONFIRMED_ON'], has(env.NVIDIA_API_KEY) && confirmed(env, 'NVIDIA_FREE_TIER_CONFIRMED')],
     ['ollama', 'Ollama (optional)', 'Local only', ['OLLAMA_BASE_URL', 'OLLAMA_LOCAL_ONLY'], !!localUrl(env.OLLAMA_BASE_URL) && env.OLLAMA_LOCAL_ONLY === 'true'],
     ['openai', 'OpenAI', 'Disabled in free-only mode', [], false]
   ];
@@ -61,7 +84,7 @@ export function aiProviders(env = process.env) {
     id, name, plan, settings, ready, capabilities: id === 'agnes' ? ['text', 'image', 'video'] : ['text'],
     detail: ready ? 'Configured; inference not automatically tested.' :
       id === 'openai' ? 'Direct OpenAI API is not enabled. Open-weight GPT-OSS may be available through Groq or OpenRouter.' :
-      'Missing configuration or free-plan confirmation. See setup instructions.'
+      'Missing configuration or current UTC-day free-plan confirmation. See setup instructions.'
   }));
 }
 
@@ -91,6 +114,7 @@ export function createAIService(env = process.env, fetcher = fetch) {
         signal: AbortSignal.timeout(30000)
       });
       if (!response.ok) {
+        if (response.status === 402) throw new AIError(402, 'Provider requires payment or credits. No paid fallback was attempted.');
         if (response.status === 429) throw new AIError(429, 'Provider quota or rate limit reached. No paid fallback was attempted.');
         if ([401, 403].includes(response.status)) throw new AIError(502, 'Provider denied access. Check credentials and free-tier eligibility.');
         throw new AIError(502, 'Provider request failed. Check configuration and model availability.');
@@ -120,8 +144,8 @@ export function createAIService(env = process.env, fetcher = fetch) {
       if (id !== 'agnes') throw new AIError(400, 'Provider does not support this task in MomentGrid.');
       // Catalog metadata for planning only; media generation is not connected yet.
       const result = await request(agnesBase + '/models?all=true', bearer(env.AGNES_API_KEY));
-      return (result.data || []).filter(model => model.id === agnesMedia[kind])
-        .map(model => describeAIModel(provider, { id: model.id, name: model.id }, kind));
+      return (result.data || []).filter(model => agnesMedia[kind].includes(model.id))
+        .map(model => ({ ...describeAIModel(provider, { id: model.id, name: model.id }, kind), testable: false }));
     }
     let models = [];
     if (id === 'gemini') {
@@ -138,6 +162,7 @@ export function createAIService(env = process.env, fetcher = fetch) {
       const result = await request(openRouterBase + '/models', bearer(env.OPENROUTER_API_KEY));
       models = (result.data || []).filter(model =>
         typeof model.id === 'string' && model.id.endsWith(':free') &&
+        !model.id.startsWith('~') && model.id !== 'scaledown/toolcall:free' &&
         zero(model.pricing?.prompt) && zero(model.pricing?.completion) &&
         Object.values(model.pricing).every(zero) &&
         model.architecture?.input_modalities?.includes('text') &&
@@ -156,9 +181,9 @@ export function createAIService(env = process.env, fetcher = fetch) {
       // These are documented candidates, not a live entitlement check.
       models = nvidiaModels.map(id => ({ id, name: id }));
     } else if (id === 'freellmapi') {
-      const result = await request(gatewayBase() + '/models?execution_status=ready', bearer(env.FREELLMAPI_API_KEY));
+      const result = await request(gatewayBase() + '/models?execution_status=ready&provider_qualified=true', bearer(env.FREELLMAPI_API_KEY));
       const allowed = gatewayModels(env);
-      models = (result.data || []).filter(model => allowed.includes(model.id))
+      models = (result.data || []).filter(model => model.execution_status === 'ready' && allowed.includes(model.id))
         .map(model => ({ id: model.id, name: model.id }));
     } else if (id === 'ollama') {
       const result = await request(localUrl(env.OLLAMA_BASE_URL) + '/api/tags', {});
@@ -168,7 +193,7 @@ export function createAIService(env = process.env, fetcher = fetch) {
       ).map(model => ({ id: model.name, name: model.name }));
     }
     return models.sort((a, b) => a.name.localeCompare(b.name))
-      .map(model => describeAIModel(provider, model, kind));
+      .map(model => ({ ...describeAIModel(provider, model, kind), testable: true, candidateOnly: id === 'nvidia' }));
   }
 
   async function generateText(id, model, prompt) {
@@ -194,6 +219,14 @@ export function createAIService(env = process.env, fetcher = fetch) {
       const isRouter = id === 'openrouter';
       const body = { model, messages: [{ role: 'user', content: prompt }], stream: false };
       if (isRouter) {
+        // OpenRouter keys can also use paid routes. Reject funded or unknown account status.
+        const account = await request(openRouterBase + '/key', bearer(env.OPENROUTER_API_KEY));
+        if (account.data?.is_free_tier !== true) {
+          throw new AIError(409, 'OpenRouter must report an unfunded free account.');
+        }
+        if (account.data.free_model_daily_requests?.remaining === 0) {
+          throw new AIError(429, 'Free model daily quota exhausted.');
+        }
         body.max_tokens = 256;
         body.provider = { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0, image: 0 } };
         body.plugins = [];

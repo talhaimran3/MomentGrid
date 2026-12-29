@@ -10,6 +10,24 @@ const profiles = {
     inputs: ['text', 'image', 'video', 'audio'], outputs: ['text'], tasks: [...quickTasks, 'ranking'],
     source: 'https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/'
   },
+  'gemma-4-26b-a4b-it': {
+    bestFor: 'Efficient multimodal instruction following, caption correction and research synthesis',
+    capabilities: ['Text generation', 'Analysis', 'Translation', 'Image understanding'],
+    inputs: ['text', 'image'], outputs: ['text'], tasks: [...quickTasks, 'research', 'ranking'],
+    source: 'https://gemma.ai/models/gemma-4/model-card/'
+  },
+  'gemma-4-31b-it': {
+    bestFor: 'Multimodal instruction following and detailed content planning',
+    capabilities: ['Text generation', 'Analysis', 'Image understanding'],
+    inputs: ['text', 'image'], outputs: ['text'], tasks: [...analysisTasks, ...writingTasks],
+    source: 'https://gemma.ai/models/gemma-4/model-card/'
+  },
+  'nvidia/nemotron-3.5-super-vl-120b-a12b': {
+    bestFor: 'Complex visual reasoning and long-context content planning',
+    capabilities: ['Text generation', 'Analysis', 'Reasoning', 'Image understanding', 'Video understanding'],
+    inputs: ['text', 'image', 'video'], outputs: ['text'], tasks: analysisTasks,
+    source: 'https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b'
+  },
   'openai/gpt-oss-120b': {
     bestFor: 'Detailed reasoning, research synthesis and clip scoring',
     capabilities: ['Text generation', 'Analysis', 'Reasoning'],
@@ -74,7 +92,8 @@ const profiles = {
     bestFor: 'Long-context planning and structured text analysis',
     capabilities: ['Text generation', 'Analysis', 'Planning'],
     inputs: ['text'], outputs: ['text'], tasks: analysisTasks,
-    source: 'https://build.nvidia.com/deepseek-ai/deepseek-v4-flash'
+    source: 'https://build.nvidia.com/deepseek-ai/deepseek-v4-flash',
+    note: 'The NVIDIA-hosted free endpoint is deprecated.'
   },
   'z-ai/glm4.7': {
     bestFor: 'GLM-4.7 family: multilingual reasoning and planning',
