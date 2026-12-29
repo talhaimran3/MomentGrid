@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readCookie } from '../utils/cookies.js';
 import { Router } from 'express';
 import { requireAuth } from '../middleware/require-auth.js';
+import { getAIProviderDirectory, accessLabels, checkedOn } from '../services/ai-directory.js';
 import { aiProviders, aiTasks, createAIService } from '../services/ai.js';
 
 export function createAIRouter(env = process.env, service = createAIService(env)) {
@@ -16,7 +17,10 @@ export function createAIRouter(env = process.env, service = createAIService(env)
     return createHmac('sha256', process.env.JWT_SECRET)
       .update('ai-test:' + readCookie(req, 'mg_session')).digest('hex');
   }
-  router.get('/providers', (req, res) => res.json({ providers: aiProviders(env), tasks: aiTasks, csrfToken: csrfToken(req) }));
+  router.get('/providers', (req, res) => {
+    const providers = aiProviders(env);
+    res.json({ providers, directory: getAIProviderDirectory(providers), accessLabels, checkedOn, tasks: aiTasks, csrfToken: csrfToken(req) });
+  });
   router.get('/models', async (req, res) => {
     try {
       res.json({ models: await service.listModels(req.query.provider, req.query.kind || 'text') });
