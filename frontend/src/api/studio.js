@@ -40,4 +40,16 @@ export async function uploadAsset(id, asset) {
 export const startJob = (id, settings) => mutation('/' + id + '/jobs', 'POST', settings);
 export const getJob = (id, jobId) => request('/' + id + '/jobs/' + jobId);
 
+export async function downloadVoiceover(id, jobId) {
+  const response = await fetch(base + '/' + id + '/jobs/' + jobId + '/download', {
+    credentials: 'include',
+    cache: 'no-store'
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || 'Voiceover download failed (' + response.status + ').');
+  }
+  return response.blob();
+}
+
 export const cancelJob = (id, jobId) => mutation('/' + id + '/jobs/' + jobId, 'DELETE');
