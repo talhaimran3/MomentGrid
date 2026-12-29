@@ -23,6 +23,8 @@ const authErrors = {
     "The approved Google account does not have an accessible YouTube channel.",
   session_expired:
     "Your MomentGrid session expired. Sign in again before connecting YouTube.",
+  session_expired:
+    "Your MomentGrid session expired. Sign in again before connecting YouTube.",
   refresh_token_missing:
     "Google did not provide offline access. Try connecting again and approve the requested access.",
   insufficient_scopes:
