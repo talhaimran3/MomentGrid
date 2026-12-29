@@ -72,6 +72,14 @@ export function validateDocument(doc) {
     color(design.background) && color(design.textColor) && text(design.title, 100) &&
     text(design.caption, 180) && text(design.watermark, 50) && number(design.fontSize, 24, 96) &&
     number(design.volume, 0, 100) && typeof design.muted === 'boolean');
+  if (design.typography !== undefined) {
+    const s = design.typography;
+    check(s && ['sans-serif','serif','monospace'].includes(s.font) &&
+      ['left','center','right'].includes(s.align) && color(s.highlightColor) && color(s.strokeColor) && color(s.background) &&
+      Array.isArray(s.highlights) && s.highlights.length <= 100 && s.highlights.every(i => Number.isInteger(i) && number(i,0,99)) &&
+      number(s.stroke,0,10) && number(s.shadow,0,10) && number(s.opacity,0,100) && number(s.backgroundOpacity,0,100) &&
+      number(s.x,0,100) && (s.y === null || number(s.y,0,90)) && number(s.spacing,0,12) && number(s.lineSpacing,0,50));
+  }
   if (design.ranking !== undefined) {
     const r = design.ranking;
     check(r && color(r.activeColor) && color(r.hiddenColor) && color(r.listColor) &&

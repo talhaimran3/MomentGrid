@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { TitleText } from './Typography.jsx';
 import { rankingDefaults } from './studio-tools.js';
 
 function clock(seconds) {
@@ -127,7 +128,7 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
           </div>}
           {!asset && <div className="studio-preview-empty"><span className="studio-empty-symbol">▷</span><strong>Start with media</strong><small>Import a video or image to preview your clip.</small></div>}
           {asset && isRank && <>
-            <div className="studio-ranked-title" style={{ color: design.textColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{design.title}</div>
+            {design.typography ? <TitleText design={design} top={2.5}/> : <div className="studio-ranked-title" style={{ color: design.textColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{design.title}</div>}
             <div className="studio-ranked-highlight" style={{ color: settings.activeColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{settings.highlight}</div>
             <div className="studio-ranking-list" style={{ top: settings.listTop + '%', fontFamily: settings.font, fontSize: fontSize + 'cqw' }}>
               {ranked.map(item => {
@@ -139,10 +140,10 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
             </div>
           </>}
           {asset && mode === 'Ranking Videos' && clip?.role === 'intro' && <>
-            <div className="studio-ranked-title" style={{ top:'30%', color:design.textColor, fontFamily:settings.font, fontSize:design.fontSize/1080*100+'cqw' }}>{design.title}</div>
+            {design.typography ? <TitleText design={design} top={30}/> : <div className="studio-ranked-title" style={{ top:'30%', color:design.textColor, fontFamily:settings.font, fontSize:design.fontSize/1080*100+'cqw' }}>{design.title}</div>}
             <div className="studio-ranked-highlight" style={{ top:'43%', color:settings.activeColor, fontFamily:settings.font, fontSize:design.fontSize/1080*100+'cqw' }}>{settings.highlight}</div>
           </>}
-          {asset && mode !== 'Ranking Videos' && design.title && <div className="studio-overlay-title" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.title}</div>}
+          {asset && mode !== 'Ranking Videos' && design.title && (design.typography ? <TitleText design={design}/> : <div className="studio-overlay-title" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.title}</div>)}
           {asset && design.caption && <div className="studio-overlay-caption" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.caption}</div>}
           {asset && activeTracks.filter(t => t.kind === 'Overlay').map(t => <div key={t.id} className="studio-overlay-title" style={{top: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
           {asset && activeTracks.filter(t => t.kind === 'Captions').map(t => <div key={t.id} className="studio-overlay-caption" style={{bottom: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}

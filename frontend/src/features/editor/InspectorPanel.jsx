@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import Typography from './Typography.jsx';
 import { clipDuration } from './studio-tools.js';
 
 const VIEWS = ['Clip', 'Project', 'Export'];
@@ -143,7 +144,7 @@ export default function InspectorPanel({ asset, clip, updateClip, patchClip, mod
         </PropertySection>
 
         <PropertySection title="Titles & captions" {...section('Project', 'text')}>
-          <label>Title<input className="studio-input" value={design.title} maxLength={100} placeholder="Enter title" onChange={e => change('title', e.target.value)}/></label>
+          <Typography design={design} setDesign={setDesign}/>
           <label>Caption<textarea className="studio-input" value={design.caption} maxLength={180} rows={3} placeholder="Enter caption" onChange={e => change('caption', e.target.value)}/></label>
         </PropertySection>
 

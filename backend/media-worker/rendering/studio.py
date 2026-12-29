@@ -1,5 +1,6 @@
 """Render a validated Studio snapshot using only worker-owned local paths."""
 import json
+import re
 import os
 from pathlib import Path
 import subprocess
@@ -30,6 +31,39 @@ def render(doc, resolution, output_format="mp4"):
                      "1:1": (resolution, resolution)}[design["ratio"]]
     width -= width % 2
     height -= height % 2
+    typography = design.get("typography")
+    def title_filter(name, top, duration):
+        if not typography or not design["title"]:
+            return ""
+        s = typography
+        def color(value, opacity=100):
+            return "&H%02X%s%s%s" % (round(255*(1-opacity/100)), value[5:7], value[3:5], value[1:3])
+        def stamp(seconds):
+            cs = round(seconds*100)
+            return f"{cs//360000}:{cs//6000%60:02}:{cs//100%60:02}.{cs%100:02}"
+        # Strip ASS control characters from user text, never interpolate it into a filter.
+        words = re.split(r"(\s+)", design["title"])
+        parts = []
+        i = 0
+        for word in words:
+            if not word.strip():
+                parts.append(" ")
+                continue
+            safe = word.replace("\\", "＼").replace("{", "｛").replace("}", "｝")
+            tint = s["highlightColor"] if i in s["highlights"] else design["textColor"]
+            parts.append("{\\c" + "&H" + color(tint)[4:] + "&}" + safe)
+            i += 1
+        font = {"sans-serif":"DejaVu Sans","serif":"DejaVu Serif","monospace":"DejaVu Sans Mono"}[s["font"]]
+        factor = resolution / 1080
+        align = {"left":7,"center":8,"right":9}[s["align"]]
+        x = width * (s["x"]/100 + {"left":-0.45,"center":0,"right":0.45}[s["align"]])
+        y = height * (top if s["y"] is None else s["y"]/100)
+        style = f"Style: Title,{font},{design['fontSize']*factor},{color(design['textColor'],s['opacity'])},&H00000000,{color(s['strokeColor'],s['opacity'])},{color(s['background'],s['backgroundOpacity'])},-1,0,0,0,100,100,{s['spacing']*factor},0,{3 if s['backgroundOpacity'] else 1},{s['stroke']*factor},{s['shadow']*factor},{align},10,10,10,1"
+        header = f"[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nWrapStyle: 0\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n{style}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        position = "{\\pos(" + str(round(x)) + "," + str(round(y)) + ")}"
+        Path(name).write_text(header + f"Dialogue: 0,0:00:00.00,{stamp(duration)},Title,,0,0,0,," + position + "".join(parts) + "\n", encoding="utf-8")
+        return "ass=" + name
+
     assets = {a["id"]: a for a in doc["assets"]}
     total = 0
     segments = []
@@ -95,7 +129,7 @@ def render(doc, resolution, output_format="mp4"):
                     f"fontsize={max(8, round(font_size))}:x={x_pos}:y={y_pos}:shadowcolor=black@0.65:shadowx=1:shadowy=1")
 
         if is_rank:
-            scale += label(design["title"], "h*0.025", design["textColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
+            scale += (',' + title_filter(f'title-{index}.ass', 0.025, length) if typography and design['title'] else label(design['title'], 'h*0.025', design['textColor'], design['fontSize'] * resolution / 1080, '(w-tw)/2', config['font']))
             scale += label(config["highlight"], "h*0.075", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
             list_top = height * config["listTop"] / 100
             available = max(20, top - list_top) if top > list_top else max(20, height - list_top)
@@ -110,7 +144,7 @@ def render(doc, resolution, output_format="mp4"):
                 color = config["activeColor"] if active else config["listColor"] if visible else config["hiddenColor"]
                 scale += label(rank_text, round(list_top + row * row_height), color, font_size, font=config["font"])
         if ranking and clip.get("role") == "intro":
-            scale += label(design["title"], "h*0.30", design["textColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
+            scale += (',' + title_filter(f'title-{index}.ass', 0.30, length) if typography and design['title'] else label(design['title'], 'h*0.30', design['textColor'], design['fontSize'] * resolution / 1080, '(w-tw)/2', config['font']))
             scale += label(config["highlight"], "h*0.43", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
         scale += label(clip.get("caption", ""), "h*0.85", design["textColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2")
         output = f"segment-{index}.mp4"
@@ -144,7 +178,10 @@ def render(doc, resolution, output_format="mp4"):
                              f"box=1:boxcolor=black@0.45:boxborderw=8:enable='between(t,{start},{end})'")
 
     if not ranking:
-        overlay(design["title"], "h*0.10")
+        if typography and design["title"]:
+            video_filters.append(title_filter("title-global.ass", 0.10, total))
+        else:
+            overlay(design["title"], "h*0.10")
     overlay(design["caption"], "h*0.80")
     overlay(design["watermark"], "h*0.92", size=30)
     for track in doc["tracks"]:
