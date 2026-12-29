@@ -1,7 +1,7 @@
 const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
 
 async function request(path, options = {}) {
-  const response = await fetch(`${baseUrl}${path}`, {
+  const response = await fetch(baseUrl + path, {
     credentials: 'include',
     cache: 'no-store',
     ...options
@@ -21,24 +21,41 @@ export function getSession() {
 
 const signInDestinationKey = 'momentgrid.google.destination';
 
-export function startGoogleSignIn(destination = 'connections') {
+export function startGoogleSignIn(destination = 'home') {
   try {
-    sessionStorage.setItem(signInDestinationKey, destination === 'home' ? 'home' : 'connections');
-  } catch { /* Sign-in still works when browser session storage is unavailable. */ }
-  window.location.assign(`${baseUrl}/api/auth/google`);
+    sessionStorage.setItem(
+      signInDestinationKey,
+      destination === 'connections' ? 'connections' : 'home'
+    );
+  } catch {
+    // Sign-in still works when browser session storage is unavailable.
+  }
+
+  window.location.assign(baseUrl + '/api/auth/google');
 }
 
-// The OAuth backend still returns to Connections after successful authentication.
-// Only change the frontend destination after the session has been verified.
 export function finishGoogleSignIn() {
   const query = new URLSearchParams(window.location.search);
-  if (window.location.pathname !== '/connections' || query.get('auth') !== 'connected') return;
+  if (
+    window.location.pathname !== '/login' ||
+    query.get('auth') !== 'connected'
+  ) {
+    return '';
+  }
+
   let destination = 'home';
   try {
     destination = sessionStorage.getItem(signInDestinationKey) || 'home';
     sessionStorage.removeItem(signInDestinationKey);
-  } catch { /* Default to Home. */ }
-  window.history.replaceState(null, '', destination === 'connections' ? '/connections' : '/');
+  } catch {
+    // Default to the public homepage.
+  }
+
+  return destination === 'connections' ? '/connections' : '/';
+}
+
+export function startYoutubeConnect() {
+  window.location.assign(baseUrl + '/api/auth/google/youtube');
 }
 
 export function logout() {
