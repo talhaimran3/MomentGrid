@@ -69,7 +69,8 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
         recorder.current = null;
       };
       activeRecorder.onstop = async () => {
-        const type = activeRecorder.mimeType || 'audio/webm';
+        const recordedType = activeRecorder.mimeType || 'audio/webm';
+        const type = recordedType.split(';')[0].toLowerCase();
         const extension = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
         const file = new File(chunks.current, 'momentgrid-voiceover-' + Date.now() + '.' + extension, { type });
         audioStream.getTracks().forEach(track => track.stop());
