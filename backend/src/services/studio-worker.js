@@ -4,17 +4,17 @@ import { mkdir, mkdtemp, rm, writeFile, stat, rename } from 'node:fs/promises';
 import { createWriteStream, createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import prisma from '../config/prisma.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
-import { validateDocument, validateSelection, documentForClip, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT } from './studio-document.js';
+import { validateDocument, validateSelection, documentForClip, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, voiceoverKey } from './studio-document.js';
 
 const run = promisify(execFile);
 const worker = fileURLToPath(new URL('../../media-worker/', import.meta.url));
 const inputFormats = 'mov,matroska,webm,avi,mpegts';
 export async function processStudioJob(job, db = prisma, makeStorage = createR2Storage) {
-  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd } = job.data;
+  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText } = job.data;
   if (!validId(id) || !validId(projectId)) throw new Error('Invalid Studio job.');
   const record = await db.studioJob.findFirst({ where: { id, projectId } });
   if (!record || record.kind !== job.name.slice(7)) throw new Error('Unknown Studio job.');
@@ -29,7 +29,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
   }
   try {
     const duration = validateDocument(doc);
-    if (record.kind !== 'scenes' && !duration) throw new Error('Empty project.');
+    if (!['scenes', 'voiceover'].includes(record.kind) && !duration) throw new Error('Empty project.');
     const selection = record.kind === 'extract' ? validateSelection(doc, clipIds) : [];
     const clip = doc.clips.find(c => c.id === clipId);
     if (record.kind === 'transcription' && !clip) throw new Error('Missing clip.');
@@ -48,6 +48,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
     if (selection.length) inputs = selection.map(item => documentForClip(doc, item));
     let ids = [...new Set(inputs.flatMap(input => [...input.clips, ...input.tracks].map(c => c.assetId).filter(Boolean)))];
     if (record.kind === 'transcription') ids = [clip.assetId];
+    if (record.kind === 'voiceover') ids = [];
     if (record.kind === 'scenes') ids = [sourceId];
     stage = 'Download source media';
     for (const asset of ids) {
@@ -63,7 +64,24 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
       env: { ...process.env, HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1' } };
     const python = process.env.PYTHON_PATH || 'python';
     const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
-    if (record.kind === 'transcription') {
+    if (record.kind === 'voiceover') {
+      if (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000) throw new Error('Voiceover text must contain 1 to 5,000 characters.');
+      if (!process.env.PIPER_MODEL_PATH) throw new Error('PIPER_MODEL_PATH is not configured.');
+      const modelPath = resolve(process.env.PIPER_MODEL_PATH);
+      const model = await stat(modelPath);
+      if (!model.isFile() || !modelPath.toLowerCase().endsWith('.onnx')) throw new Error('PIPER_MODEL_PATH must point to a local ONNX voice model.');
+      stage = 'Generate English voiceover';
+      await run(python, ['-m', 'piper_tts', '-m', modelPath, '-f', 'voiceover.wav', '--', voiceoverText], { ...options, timeout: 300000 });
+      const output = join(directory, 'voiceover.wav');
+      const { size } = await stat(output);
+      if (!size || size > 50 * 1024 * 1024) throw new Error('Generated voiceover exceeds the 50 MB limit.');
+      const key = voiceoverKey(projectId, id);
+      uploaded.push(key);
+      uploadedBytes += size;
+      stage = 'Upload generated voiceover';
+      await storage.put(key, createReadStream(output), 'audio/wav', size);
+      await update('completed', 100, { size });
+    } else if (record.kind === 'transcription') {
       stage = 'Extract audio';
       await run(ffmpeg, ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
         '-format_whitelist', inputFormats, '-ss', String(clip.start), '-i', 'media-' + clip.assetId, '-t', String(clip.end - clip.start),
