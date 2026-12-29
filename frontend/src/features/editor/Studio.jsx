@@ -58,6 +58,7 @@ export default function Studio() {
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState('');
   const downloaded = useRef(null);
+  const voiceoverImportJob = useRef(null);
   const saveLock = useRef(false);
   const [processing, setProcessing] = useState(false);
   const [initialMode] = useState(() => MODES.includes(params.get('mode')) ? params.get('mode') : MODES[0]);
@@ -116,6 +117,23 @@ export default function Studio() {
     poll();
     return () => { stopped = true; clearTimeout(timer); };
   }, [job?.id, projectId]);
+
+  useEffect(() => {
+    if (job?.kind !== 'voiceover' || job.state !== 'completed' || !job.downloadUrl ||
+        voiceoverImportJob.current === job.id) return;
+    voiceoverImportJob.current = job.id;
+    (async () => {
+      const response = await fetch(job.downloadUrl);
+      if (!response.ok) throw new Error('Could not download the generated voiceover.');
+      const audio = await response.blob();
+      const file = new File([audio], 'momentgrid-voiceover.wav', { type: 'audio/wav' });
+      await importFiles([file]);
+      setNotice('English voiceover generated and added to your media library.');
+    })().catch(e => {
+      voiceoverImportJob.current = null;
+      setError(e.message);
+    });
+  }, [job?.id, job?.kind, job?.state, job?.downloadUrl]);
 
   useEffect(() => {
     if (!projectId || loadFailed) return;
@@ -435,7 +453,9 @@ export default function Studio() {
       toolbar={<><StudioToolbar name={name} setName={setName} mode={mode} setMode={setCreationMode} clipCount={clips.length} duration={duration}
         canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={undo} onRedo={redo} onLeave={onLeave} saving={saving || loading || importing || loadFailed} saved={!hasDraft && Boolean(projectId)} onSave={() => persist().catch(e => setError(e.message))} onExport={exportCurrent} exportDisabled={!clips.length || busy}/>
         {(error || notice || importing || loading) && <div className="studio-notification" role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading project…' : importing ? 'Reading local media…' : notice)}{(error || notice) && <button className="studio-button studio-icon-button" onClick={() => { setError(''); setNotice(''); }} aria-label="Dismiss message">×</button>}</div>}</>}
-      library={<MediaPanel assets={assets} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError} openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
+      library={<MediaPanel assets={assets} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
+        onGenerateVoiceover={() => submit('voiceover', { text: script })} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
+        openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} busy={busy} job={job} onError={setError}/>}
         rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration}/>}/>}
       preview={<VideoPreview clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
