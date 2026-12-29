@@ -1,4 +1,4 @@
-export default function TrackEditor({ tracks, setTracks, assets, duration, position }) {
+export default function TrackEditor({ tracks, setTracks, assets, duration, position, compact = false }) {
   function add(kind) {
     const asset = assets.find(a => a.kind === 'audio');
     const audio = ['Audio', 'Voiceover'].includes(kind);
@@ -13,9 +13,9 @@ export default function TrackEditor({ tracks, setTracks, assets, duration, posit
     setTracks(items => items.map(t => t.id === id ? { ...t, ...patch } : t));
   }
   return <section className="studio-panel studio-extra-tracks">
-    <div className="studio-panel-heading"><h2>Tracks</h2><span className="studio-counter">{tracks.length}</span></div>
-    {['Captions', 'Overlay', 'Voiceover', 'Audio'].map(kind => <div key={kind} className="studio-track-editor">
-      <div className="studio-track-heading"><strong>{kind}</strong><button className="studio-button" disabled={!duration || (['Audio','Voiceover'].includes(kind) && !assets.some(a => a.kind === 'audio'))} onClick={() => add(kind)}>+ Add</button></div>
+    {!compact&&<div className="studio-panel-heading"><h2>Tracks</h2><span className="studio-counter">{tracks.length}</span></div>}
+    {['Captions', 'Overlay', 'Voiceover', 'Audio'].filter(kind=>!compact||tracks.some(t=>t.kind===kind)).map(kind => <div key={kind} className="studio-track-editor">
+      <div className="studio-track-heading"><strong>{kind}</strong><button hidden={compact} className="studio-button" disabled={!duration || (['Audio','Voiceover'].includes(kind) && !assets.some(a => a.kind === 'audio'))} onClick={() => add(kind)}>+ Add</button></div>
       {tracks.filter(t => t.kind === kind).map(track => {
         const audio = ['Audio', 'Voiceover'].includes(kind);
         const asset = assets.find(a => a.id === track.assetId);
@@ -32,7 +32,7 @@ export default function TrackEditor({ tracks, setTracks, assets, duration, posit
           <button className="studio-button" onClick={() => setTracks(items => items.filter(t => t.id !== track.id))}>Remove</button>
         </div>;
       })}
-      <div className="studio-track-strip">{tracks.filter(t => t.kind === kind).map(t => <span key={t.id} title={t.text || assets.find(a => a.id === t.assetId)?.name} style={{ left: 100 * t.start / (duration || 1) + '%', width: 100 * (t.end-t.start) / (duration || 1) + '%' }}/>)}</div>
+      <div hidden={compact} className="studio-track-strip">{tracks.filter(t => t.kind === kind).map(t => <span key={t.id} title={t.text || assets.find(a => a.id === t.assetId)?.name} style={{ left: 100 * t.start / (duration || 1) + '%', width: 100 * (t.end-t.start) / (duration || 1) + '%' }}/>)}</div>
     </div>)}
   </section>;
 }

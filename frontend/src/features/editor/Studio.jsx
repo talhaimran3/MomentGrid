@@ -9,7 +9,6 @@ import Timeline from './Timeline.jsx';
 import ClipDialog from './ClipDialog.jsx';
 import './studio.css';
 import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob } from '../../api/studio.js';
-import TrackEditor from './TrackEditor.jsx';
 import ClippingTools from './ClippingTools.jsx';
 import RankingTools from './RankingTools.jsx';
 import { MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
@@ -445,7 +444,7 @@ export default function Studio() {
       inspector={<InspectorPanel asset={asset} clip={selected} updateClip={updateClip} patchClip={patchClip} mode={mode} design={design} setDesign={setDesign}
         resolution={resolution} setResolution={setResolution} onExport={exportCurrent} onDownload={openDownload} onTranscribe={() => submit('transcription')}
         busy={busy} job={job} jobs={jobs} onJobSelect={setJob} onRefreshJob={refreshJob} onApply={applyTranscript} onCancel={cancel}/>}
-      timeline={<div className="studio-timeline-area"><Timeline clips={clips} assets={assets} selectedId={selected?.id} onSelect={id => { if (id !== selected?.id) selectClip(id); }} onMove={moveClip} onRemove={removeClip} onSplit={() => splitClip()} canSplit={canSplit} onDownload={openDownload} downloadDisabled={busy} position={absolutePosition} onSeek={seekTimeline} caption={design.caption} ranking={mode === "Ranking Videos"}/><TrackEditor tracks={tracks} setTracks={setTracks} assets={assets} duration={duration} position={absolutePosition}/>
+      timeline={<div className="studio-timeline-area"><Timeline clips={clips} assets={assets} selectedId={selected?.id} onSelect={id => { if (id !== selected?.id) selectClip(id); }} onMove={moveClip} onRemove={removeClip} onSplit={() => splitClip()} canSplit={canSplit} onDownload={openDownload} downloadDisabled={busy} position={absolutePosition} onSeek={seekTimeline} caption={design.caption} ranking={mode === "Ranking Videos"} tracks={tracks} setTracks={setTracks} design={design} setDesign={setDesign} onUndo={undo} onRedo={redo} canUndo={history.past.length>0} canRedo={history.future.length>0}/>
         {dialog && <ClipDialog dialog={dialog} setDialog={setDialog} clip={clips.find(c => c.id === dialog.clipId)}
           asset={assets.find(a => a.id === clips.find(c => c.id === dialog.clipId)?.assetId)}
           job={job?.id === dialog.jobId ? job : null} busy={processing || saving} error={error}
