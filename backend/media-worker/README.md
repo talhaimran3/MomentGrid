@@ -1,6 +1,6 @@
 # Python media analysis worker
 
-The Node.js BullMQ worker invokes Python for scene detection, image perceptual hashing and speech transcription. These commands operate on trusted local paths; only synthetic diagnostics are exposed through the queue. No automatic publishing or storage upload is included.
+The Node.js BullMQ worker invokes Python for scene detection, image perceptual hashing, speech transcription and local Piper text-to-speech. Authenticated Studio jobs use validated local paths, project-scoped status and private R2 storage. No automatic publishing is included.
 
 ## Setup (from backend/)
 
@@ -42,7 +42,7 @@ python media-worker/analysis_cli.py duplicate /path/to/first.png /path/to/second
 python media-worker/analysis_cli.py transcription /path/to/approved-audio.wav
 ```
 
-These return JSON to stdout. A future authorized asset workflow must provide validated local paths, upload outputs to private storage, persist status and enforce resource limits. Image similarity is a heuristic and not yet video-level duplicate detection. GPU acceleration is not enabled.
+These return JSON to stdout. Studio's authenticated asset workflow supplies validated local paths, uploads generated media to private storage, persists job status and enforces resource limits. Image similarity is a heuristic and not yet video-level duplicate detection. GPU acceleration is not enabled.
 
 ## Tests
 
