@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { google } from 'googleapis';
 import prisma from '../config/prisma.js';
 import { isAllowedEmail } from '../config/allowedEmails.js';
+import { requireAuth } from '../middleware/require-auth.js';
 import {
   YOUTUBE_SCOPES,
   encryptRefreshToken,
@@ -19,8 +20,10 @@ import {
 const router = Router();
 const SESSION_COOKIE = 'mg_session';
 const STATE_COOKIE = 'mg_oauth_state';
+const PURPOSE_COOKIE = 'mg_oauth_purpose';
 const STATE_COOKIE_PATH = '/api/auth/google/callback';
 const SESSION_SECONDS = 60 * 60 * 24 * 7;
+const GOOGLE_IDENTITY_SCOPES = ['openid', 'email', 'profile'];
 
 function frontendUrl(path) {
   const origin = new URL(process.env.FRONTEND_ORIGIN || 'http://localhost:5173').origin;
@@ -29,18 +32,19 @@ function frontendUrl(path) {
 
 function authConfigurationReady() {
   const required = [
-    'DATABASE_URL',
     'GOOGLE_CLIENT_ID',
     'GOOGLE_CLIENT_SECRET',
     'GOOGLE_REDIRECT_URI',
-    'JWT_SECRET',
-    'YOUTUBE_TOKEN_ENCRYPTION_KEY'
+    'JWT_SECRET'
   ];
 
-  if (!required.every(key => process.env[key]?.trim())) return false;
-  if (process.env.JWT_SECRET.length < 32) return false;
+  return required.every(key => process.env[key]?.trim()) &&
+    process.env.JWT_SECRET.length >= 32;
+}
 
-  return Buffer.from(process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY, 'base64').length === 32;
+function youtubeConfigurationReady() {
+  if (!authConfigurationReady() || !process.env.DATABASE_URL?.trim()) return false;
+  return Buffer.from(process.env.YOUTUBE_TOKEN_ENCRYPTION_KEY || '', 'base64').length === 32;
 }
 
 function validState(received, expected) {
@@ -51,6 +55,30 @@ function validState(received, expected) {
 
   if (receivedBytes.length !== expectedBytes.length) return false;
   return timingSafeEqual(receivedBytes, expectedBytes);
+}
+
+function sessionEmail(req) {
+  const token = readCookie(req, SESSION_COOKIE);
+  if (!token || !process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return null;
+
+  try {
+    const session = jwt.verify(token, process.env.JWT_SECRET, {
+      issuer: 'momentgrid',
+      audience: 'momentgrid-app'
+    });
+
+    if (
+      session.sub !== 'owner' ||
+      typeof session.email !== 'string' ||
+      !isAllowedEmail(session.email)
+    ) {
+      return null;
+    }
+
+    return session.email.trim().toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 function signSession(email) {
@@ -67,51 +95,52 @@ function signSession(email) {
 }
 
 function redirectWithError(res, code) {
-  return res.redirect(303, frontendUrl(`/?authError=${encodeURIComponent(code)}`));
+  return res.redirect(303, frontendUrl('/?authError=' + encodeURIComponent(code)));
+}
+
+function setOAuthCookies(res, purpose) {
+  const state = randomBytes(32).toString('base64url');
+  setHttpOnlyCookie(res, STATE_COOKIE, state, {
+    path: STATE_COOKIE_PATH,
+    maxAge: 10 * 60
+  });
+  setHttpOnlyCookie(res, PURPOSE_COOKIE, purpose, {
+    path: STATE_COOKIE_PATH,
+    maxAge: 10 * 60
+  });
+  return state;
+}
+
+function clearOAuthCookies(res) {
+  clearHttpOnlyCookie(res, STATE_COOKIE, STATE_COOKIE_PATH);
+  clearHttpOnlyCookie(res, PURPOSE_COOKIE, STATE_COOKIE_PATH);
 }
 
 router.get('/session', (req, res) => {
   res.set('Cache-Control', 'no-store');
 
   const token = readCookie(req, SESSION_COOKIE);
+  const authConfigured = authConfigurationReady();
 
-  if (!token || !process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-    return res.json({
-      authenticated: false,
-      authConfigured: authConfigurationReady()
-    });
+  if (!token || !authConfigured) {
+    if (token) clearHttpOnlyCookie(res, SESSION_COOKIE);
+    return res.json({ authenticated: false, authConfigured });
   }
 
-  try {
-    const session = jwt.verify(token, process.env.JWT_SECRET, {
-      issuer: 'momentgrid',
-      audience: 'momentgrid-app'
-    });
-
-    if (
-      session.sub !== 'owner' ||
-      typeof session.email !== 'string' ||
-      !isAllowedEmail(session.email)
-    ) {
-      return res.json({
-        authenticated: false,
-        authConfigured: authConfigurationReady()
-      });
-    }
-
-    return res.json({
-      authenticated: true,
-      email: session.email,
-      authConfigured: authConfigurationReady()
-    });
-  } catch {
-    return res.json({
-      authenticated: false,
-      authConfigured: authConfigurationReady()
-    });
+  const email = sessionEmail(req);
+  if (!email) {
+    clearHttpOnlyCookie(res, SESSION_COOKIE);
+    return res.json({ authenticated: false, authConfigured });
   }
+
+  return res.json({
+    authenticated: true,
+    email,
+    authConfigured
+  });
 });
 
+// MomentGrid sign-in uses Google identity only. YouTube permissions are requested separately.
 router.get('/google', (req, res) => {
   if (!authConfigurationReady()) {
     return res.status(503).json({
@@ -121,13 +150,29 @@ router.get('/google', (req, res) => {
 
   try {
     const oauthClient = getGoogleOAuthClient();
-    const state = randomBytes(32).toString('base64url');
-
-    setHttpOnlyCookie(res, STATE_COOKIE, state, {
-      path: STATE_COOKIE_PATH,
-      maxAge: 10 * 60
+    const state = setOAuthCookies(res, 'login');
+    const url = oauthClient.generateAuthUrl({
+      scope: GOOGLE_IDENTITY_SCOPES,
+      prompt: 'select_account',
+      state
     });
+    return res.redirect(302, url);
+  } catch {
+    return res.status(503).json({ error: 'Google sign-in is unavailable.' });
+  }
+});
 
+// YouTube channel authorization requires an existing MomentGrid session.
+router.get('/google/youtube', requireAuth, (req, res) => {
+  if (!youtubeConfigurationReady()) {
+    return res.status(503).json({
+      error: 'YouTube connection is not configured. Check the database and YouTube token encryption settings.'
+    });
+  }
+
+  try {
+    const oauthClient = getGoogleOAuthClient();
+    const state = setOAuthCookies(res, 'youtube');
     const url = oauthClient.generateAuthUrl({
       access_type: 'offline',
       include_granted_scopes: true,
@@ -135,19 +180,19 @@ router.get('/google', (req, res) => {
       scope: YOUTUBE_SCOPES,
       state
     });
-
     return res.redirect(302, url);
   } catch {
-    return res.status(503).json({ error: 'Google sign-in is unavailable.' });
+    return res.status(503).json({ error: 'YouTube connection is unavailable.' });
   }
 });
 
 router.get('/google/callback', async (req, res) => {
   const expectedState = readCookie(req, STATE_COOKIE);
+  const purpose = readCookie(req, PURPOSE_COOKIE);
   const receivedState = typeof req.query.state === 'string' ? req.query.state : '';
-  clearHttpOnlyCookie(res, STATE_COOKIE, STATE_COOKIE_PATH);
+  clearOAuthCookies(res);
 
-  if (!validState(receivedState, expectedState)) {
+  if (!validState(receivedState, expectedState) || !['login', 'youtube'].includes(purpose)) {
     return redirectWithError(res, 'invalid_state');
   }
 
@@ -155,7 +200,19 @@ router.get('/google/callback', async (req, res) => {
     return redirectWithError(res, 'google_denied');
   }
 
-  if (typeof req.query.code !== 'string' || !authConfigurationReady()) {
+  if (typeof req.query.code !== 'string') {
+    return redirectWithError(res, 'oauth_failed');
+  }
+
+  if (purpose === 'youtube' && !sessionEmail(req)) {
+    return redirectWithError(res, 'session_expired');
+  }
+
+  if (purpose === 'login' && !authConfigurationReady()) {
+    return redirectWithError(res, 'oauth_failed');
+  }
+
+  if (purpose === 'youtube' && !youtubeConfigurationReady()) {
     return redirectWithError(res, 'oauth_failed');
   }
 
@@ -168,17 +225,6 @@ router.get('/google/callback', async (req, res) => {
       return redirectWithError(res, 'identity_missing');
     }
 
-    if (tokens.scope) {
-      const grantedScopes = tokens.scope.split(' ');
-      const requiredScopes = [
-        'https://www.googleapis.com/auth/youtube.readonly',
-        'https://www.googleapis.com/auth/youtube.upload'
-      ];
-      if (!requiredScopes.every(scope => grantedScopes.includes(scope))) {
-        return redirectWithError(res, 'insufficient_scopes');
-      }
-    }
-
     const ticket = await oauthClient.verifyIdToken({
       idToken: tokens.id_token,
       audience: process.env.GOOGLE_CLIENT_ID
@@ -188,6 +234,25 @@ router.get('/google/callback', async (req, res) => {
 
     if (!email || identity.email_verified !== true || !isAllowedEmail(email)) {
       return redirectWithError(res, 'account_not_allowed');
+    }
+
+    if (purpose === 'login') {
+      const sessionToken = signSession(email);
+      setHttpOnlyCookie(res, SESSION_COOKIE, sessionToken, {
+        maxAge: SESSION_SECONDS
+      });
+      return res.redirect(303, frontendUrl('/login?auth=connected'));
+    }
+
+    if (tokens.scope) {
+      const grantedScopes = tokens.scope.split(/\s+/);
+      const requiredScopes = [
+        'https://www.googleapis.com/auth/youtube.readonly',
+        'https://www.googleapis.com/auth/youtube.upload'
+      ];
+      if (!requiredScopes.every(scope => grantedScopes.includes(scope))) {
+        return redirectWithError(res, 'insufficient_scopes');
+      }
     }
 
     const youtube = google.youtube({
@@ -241,30 +306,25 @@ router.get('/google/callback', async (req, res) => {
       }
     });
 
-    const sessionToken = signSession(email);
-    setHttpOnlyCookie(res, SESSION_COOKIE, sessionToken, {
-      maxAge: SESSION_SECONDS
-    });
-
-    return res.redirect(303, frontendUrl('/connections?auth=connected'));
+    return res.redirect(303, frontendUrl('/connections?youtube=connected'));
   } catch {
     return redirectWithError(res, 'oauth_failed');
   }
 });
 
 router.post('/logout', (req, res) => {
+  const allowedOrigin = new URL(
+    process.env.FRONTEND_ORIGIN || 'http://localhost:5173'
+  ).origin;
   const origin = req.get('origin');
-  if (origin) {
-    const allowedOrigin = new URL(
-      process.env.FRONTEND_ORIGIN || 'http://localhost:5173'
-    ).origin;
 
-    if (origin !== allowedOrigin) {
-      return res.status(403).json({ error: 'Request origin is not allowed.' });
-    }
+  if (origin !== allowedOrigin) {
+    return res.status(403).json({ error: 'Request origin is not allowed.' });
   }
 
+  res.set('Cache-Control', 'no-store');
   clearHttpOnlyCookie(res, SESSION_COOKIE);
+  clearOAuthCookies(res);
   return res.json({ success: true });
 });
 
