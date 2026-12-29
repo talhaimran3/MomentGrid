@@ -145,3 +145,54 @@ test('Studio worker generates a WAV with the configured local Piper model', {
   assert.equal(wav.subarray(8, 12).toString(), 'WAVE');
   assert.ok(result.size > 0);
 });
+
+
+test('Studio streams completed voiceovers through the authenticated API', async () => {
+  const previous = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-secret-very-long-for-studio-download-tests';
+  const projectId = randomUUID();
+  const jobId = randomUUID();
+  const owner = 'talhatlh3@gmail.com';
+  const item = { id: projectId, owner, assets: [] };
+  const payload = Buffer.from('RIFF0000WAVE');
+  const db = {
+    studioProject: {
+      findFirst: async ({ where }) => where.id === projectId && where.owner === owner ? item : null
+    },
+    studioJob: {
+      findFirst: async ({ where }) => where.id === jobId && where.projectId === projectId
+        ? { id: jobId, projectId, kind: 'voiceover', state: 'completed' }
+        : null
+    }
+  };
+  const storage = {
+    get: async key => {
+      assert.equal(key, voiceoverKey(projectId, jobId));
+      const { Readable } = await import('node:stream');
+      return { Body: Readable.from(payload), ContentLength: payload.length };
+    }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use('/studio', createStudioRouter(db, () => storage, () => ({})));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port + '/studio';
+  const cookie = 'mg_session=' + jwt.sign(
+    { sub: 'owner', email: owner },
+    process.env.JWT_SECRET,
+    { issuer: 'momentgrid', audience: 'momentgrid-app' }
+  );
+
+  try {
+    const response = await fetch(base + '/' + projectId + '/jobs/' + jobId + '/download', { headers: { cookie } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'audio/wav');
+    assert.match(response.headers.get('content-disposition'), /momentgrid-voiceover\\.wav/);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), payload);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    if (previous === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previous;
+  }
+});
