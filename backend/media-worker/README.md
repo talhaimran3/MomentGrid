@@ -21,7 +21,7 @@ python -m piper_tts.download_voices en_US-ljspeech-medium --data-dir .models/pip
 export PIPER_MODEL_PATH="$PWD/.models/piper/en_US-ljspeech-medium.onnx"
 ```
 
-Set `PIPER_MODEL_PATH` in the environment used by the Node media worker. The model is about 64 MB; keep the `.onnx` and matching `.onnx.json` together. The worker runs Piper offline and does not download models during a job. The Piper engine is GPL-3.0-or-later; the selected LJSpeech model repository is MIT-licensed.
+Set `PIPER_MODEL_PATH` in the environment used by the Node media worker. The model is about 64 MB; keep the `.onnx`, matching `.onnx.json` and `MODEL_CARD` together. The worker runs Piper offline and does not download models during a job. The Piper engine is GPL-3.0-or-later. The LJSpeech Medium model card identifies the LJSpeech dataset as public domain and says the voice was trained from scratch; voice rights come from the dataset and its training history, not from the engine license.
 
 ## Diagnostic commands
 
