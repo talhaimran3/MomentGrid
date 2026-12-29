@@ -5,7 +5,7 @@ import './app-layout.css';
 
 export const workspaceSections = [
   { label: 'Workspace', links: [
-    { path: '/', name: 'Home', icon: 'home' },
+    { path: '/dashboard', name: 'Dashboard', icon: 'home' },
     { path: '/projects', name: 'Projects', icon: 'folder' },
     { path: '/research', name: 'Research', icon: 'search' },
   ] },
@@ -70,13 +70,13 @@ export default function AppLayout({ email, children }) {
   return (
     <div className="mg-app">
       <aside className={'mg-sidebar ' + (menuOpen ? 'mg-menu-open' : '')}>
-        <div className="mg-brand"><NavLink to="/" onClick={() => setMenuOpen(false)} aria-label="MomentGrid home"><span className="mg-logo">M<span/></span><strong>MomentGrid</strong></NavLink>
+        <div className="mg-brand"><NavLink to="/dashboard" onClick={() => setMenuOpen(false)} aria-label="MomentGrid dashboard"><span className="mg-logo">M<span/></span><strong>MomentGrid</strong></NavLink>
           <button className="mg-menu-toggle" type="button" onClick={() => setMenuOpen(open => !open)} aria-expanded={menuOpen} aria-controls="mg-main-nav">{menuOpen ? 'Close' : 'Menu'}</button>
         </div>
         <nav id="mg-main-nav" className="mg-nav" aria-label="Main navigation">
           {workspaceSections.map(section => <div className="mg-nav-group" key={section.label}>
             <span className="mg-nav-label">{section.label}</span>
-            {section.links.map(link => <NavLink key={link.path} to={link.path} end={link.path === '/'} onClick={() => setMenuOpen(false)}
+            {section.links.map(link => <NavLink key={link.path} to={link.path} end={link.path === '/dashboard'} onClick={() => setMenuOpen(false)}
               className={({ isActive }) => 'mg-nav-link' + (isActive ? ' is-active' : '')}>
               <WorkspaceIcon name={link.icon}/><span>{link.name}</span>
             </NavLink>)}
