@@ -6,7 +6,7 @@ import {
   decryptRefreshToken,
   getGoogleOAuthClient
 } from '../integrations/youtube/oauth.js';
-
+import { getAllowedFrontendOrigins } from '../config/frontendOrigins.js';
 const router = Router();
 
 router.get('/connection', requireAuth, async (req, res) => {
@@ -45,17 +45,15 @@ router.get('/upload-count', requireAuth, async (req, res) => {
 });
 
 router.post('/disconnect', requireAuth, async (req, res) => {
-  const origin = req.get('origin');
-  if (origin) {
-    const allowedOrigin = new URL(
-      process.env.FRONTEND_ORIGIN || 'http://localhost:5173'
-    ).origin;
+  
+const allowedOrigins = getAllowedFrontendOrigins();
+const origin = req.get('origin');
 
-    if (origin !== allowedOrigin) {
-      return res.status(403).json({ error: 'Request origin is not allowed.' });
-    }
-  }
-
+if (!allowedOrigins.includes(origin)) {
+  return res.status(403).json({
+    error: 'Request origin is not allowed.'
+  });
+}
   try {
     const connection = await prisma.youtubeConnection.findUnique({
       where: { id: 'owner' }
