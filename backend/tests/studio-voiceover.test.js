@@ -85,3 +85,63 @@ test('Studio accepts authenticated local voiceover jobs without requiring video 
     else process.env.JWT_SECRET = previous;
   }
 });
+
+
+test('Studio worker generates a WAV with the configured local Piper model', {
+  skip: process.env.TEST_PIPER !== '1',
+  timeout: 120000
+}, async () => {
+  const { processStudioJob } = await import('../src/services/studio-worker.js');
+  const { randomUUID } = await import('node:crypto');
+  const { Buffer } = await import('node:buffer');
+  const projectId = randomUUID();
+  const id = randomUUID();
+  const doc = {
+    name: 'Voiceover integration test',
+    mode: 'Manual Editing',
+    script: 'A short local narration.',
+    assets: [],
+    clips: [],
+    tracks: [],
+    design: {
+      ratio: '9:16',
+      fit: 'contain',
+      background: '#000000',
+      textColor: '#ffffff',
+      title: '',
+      caption: '',
+      watermark: '',
+      fontSize: 48,
+      volume: 100,
+      muted: false
+    }
+  };
+  let result;
+  let wav;
+  const db = {
+    studioJob: {
+      findFirst: async () => ({ kind: 'voiceover' }),
+      update: async ({ data }) => { if (data.result) result = data.result; }
+    }
+  };
+  const storage = {
+    put: async (key, body, mimeType, size) => {
+      const chunks = [];
+      for await (const chunk of body) chunks.push(chunk);
+      wav = Buffer.concat(chunks);
+      assert.match(key, new RegExp('/voiceovers/' + id + '\\.wav$'));
+      assert.equal(mimeType, 'audio/wav');
+      assert.equal(size, wav.length);
+    },
+    remove: async () => {}
+  };
+  await processStudioJob({
+    name: 'studio-voiceover',
+    data: { id, projectId, doc, text: 'Hello from MomentGrid.' },
+    updateProgress: async () => {}
+  }, db, () => storage);
+  assert.ok(wav.length > 44);
+  assert.equal(wav.subarray(0, 4).toString(), 'RIFF');
+  assert.equal(wav.subarray(8, 12).toString(), 'WAVE');
+  assert.ok(result.size > 0);
+});
