@@ -53,3 +53,9 @@ TEST_MEDIA_ANALYSIS=1 TEST_WHISPER=1 TEST_REDIS_URL=redis://127.0.0.1:6379 npm r
 ```
 
 The integration test uses only loopback Redis and an isolated queue. Without opt-in flags, heavyweight diagnostics are skipped. Stop the worker when not testing and monitor Redis command usage.
+
+To run the Piper integration test after installing the engine and downloading the voice model, from backend/:
+
+```bash
+TEST_PIPER=1 node --test tests/studio-voiceover.test.js
+```
