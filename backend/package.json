@@ -9,11 +9,13 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "start:ollama": "node scripts/start-with-ollama.js web",
     "test": "node --test",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "worker": "node src/workers/start-media-worker.js",
+    "worker:ollama": "node scripts/start-with-ollama.js worker",
     "queue:submit": "node src/queues/media.cli.js submit",
     "queue:status": "node src/queues/media.cli.js status",
     "test:queue": "node --test tests/media-queue.integration.test.js",

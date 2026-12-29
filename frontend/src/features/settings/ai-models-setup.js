@@ -6,6 +6,6 @@ export const setup = {
   agnes: { url: 'https://agnes-ai.com/', text: 'Use an account eligible for the free promotion, without paid billing. Set AGNES_FREE_TIER_CONFIRMED=true only after checking current eligibility.' },
   requesty: { url: 'https://docs.requesty.ai/', text: 'Use an unfunded free account. Only documented free models with zero catalog prices are listed. Confirm the free plan without paid routing.' },
   nvidia: { url: 'https://build.nvidia.com/', text: 'Use eligible hosted developer prototype access only, with no paid billing. Listed models are documented candidates; test to verify access.' },
-  ollama: { url: 'https://docs.ollama.com/', text: 'On the backend host, install Ollama, start it with OLLAMA_NO_CLOUD=1, and manually install a local model. Set OLLAMA_BASE_URL=http://127.0.0.1:11434 and OLLAMA_LOCAL_ONLY=true. A Codespace cannot reach Ollama on your PC through localhost.' }
+  ollama: { url: 'https://docs.ollama.com/', text: 'Install the Ollama runtime and explicitly pull a local model on the web-service host. Start MomentGrid with npm run start:ollama to let Node supervise the private, cloud-disabled daemon. Alternatively use an existing local daemon with OLLAMA_BASE_URL and OLLAMA_LOCAL_ONLY=true. Separate workers need their own runtime or a daemon on the same host.' }
 };
 

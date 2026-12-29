@@ -88,3 +88,31 @@ Open **Connections → AI providers → Google Gemini**. Existing `GEMINI_API_KE
 Disable removes UI-stored ciphertext and prevents fallback to an environment credential, but does not change or revoke the original environment key. Explicitly choose **Use environment key** to re-enable that source and confirm again. FreeLLMAPI retains its existing localhost-only URL and explicit qualified model allowlist; Ollama stays environment/local-only, and direct OpenAI remains disabled. Model eligibility and the free-only adapter policies remain unchanged. The API and worker read current managed configuration per AI operation so publishing retains the same safeguards.
 
 Do not downgrade to environment-only mode on one service while others use managed mode; that would bypass managed credential and confirmation state on that service. The UI stores operator confirmations, not independent provider billing verification.
+
+### Run Ollama alongside the Node.js web service
+
+Ollama inference is local: Node.js supervises the native runtime; installing an npm client alone does not install model weights or provide CPU/GPU capacity. The host must have the Ollama executable and enough free RAM/disk for an installed model.
+
+1. Install Ollama on the backend host using the official Linux installation instructions: https://docs.ollama.com/linux
+2. Start a temporary local daemon with cloud features disabled and explicitly install a model you choose (for example a small compatible text model):
+
+```bash
+OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434 ollama serve
+# In a separate terminal:
+OLLAMA_HOST=127.0.0.1:11434 ollama pull qwen2.5:0.5b
+OLLAMA_HOST=127.0.0.1:11434 ollama list
+```
+
+3. Stop that temporary daemon before starting the Node-managed service. In the backend directory run:
+
+```bash
+npm run start:ollama
+```
+
+Use `npm run start:ollama` as the web-service start command if the runtime and model files are available on that host. The launcher starts `ollama serve`, waits for the private version endpoint, then starts the existing Express server with local-only Ollama enabled. It supervises both processes and shuts them down together. Cloud features are disabled, model loading is restricted to one resident model and one parallel request, and the daemon unloads the model after use. It never downloads models, uses a shell, exposes the daemon publicly or sends provider credentials to it. Normal `npm start` and `npm run dev` are unchanged.
+
+Optional environment settings: `OLLAMA_BINARY` (path to installed executable), `OLLAMA_MANAGED_PORT` (default 11434), and `OLLAMA_MODELS` (persistent model directory shared with the manual pull). Use the same port and model directory when manually installing models. Do not expose or forward the Ollama port on a hosting platform. Only expose the authenticated MomentGrid web service.
+
+Separate worker on the same host: use the existing `OLLAMA_BASE_URL=http://127.0.0.1:11434` and `OLLAMA_LOCAL_ONLY=true` environment settings, then run `npm run worker`. A separate worker host needs Ollama and the same installed model on that host; launch it with `npm run worker:ollama`. Do not launch two managed daemons on the same port. A hosted web service cannot access Ollama on your desktop through localhost.
+
+In Connections → AI providers → Ollama, refresh configuration, load installed text models and explicitly run a diagnostic. The existing free-only filters reject cloud and remote variants. Publishing uses the same adapter. The model must fit the host: small free web-service instances may not have sufficient RAM or disk, and ephemeral hosting may require manually reinstalling weights after redeployment. No paid API, subscription, or infrastructure upgrade is enabled by the launcher.
