@@ -10,11 +10,12 @@ import { requireAuth } from './middleware/require-auth.js';
 import { createWorkspaceHandler } from '../../github-workspace/routes.js';
 import { githubApp } from '../../github-workspace/app-auth.js';
 import { createGitHubSession } from '../../github-workspace/user-session.js';
+import { getAllowedFrontendOrigins } from './config/frontendOrigins.js';
 
 export function createApp(github = githubApp()) {
   const app = express();
   app.use(cors({
-    origin: process.env.FRONTEND_ORIGIN || 'http://localhost:5173',
+    origin: getAllowedFrontendOrigins(),
     credentials: true
   }));
   app.use(express.json({ limit: '1mb' }));
