@@ -1,94 +1,192 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { clipDuration } from './studio-tools.js';
 
-const TABS = ['Clip', 'Text', 'Canvas', 'Audio', 'Branding', 'Export'];
+const VIEWS = ['Clip', 'Project', 'Export'];
 const COLORS = ['#ffffff', '#ffe06b', '#52dbd4', '#ff8b9b', '#111820'];
 
+function PropertySection({ title, value, expanded, onToggle, children }) {
+  const id = useId();
+  return <section className="studio-property-section">
+    <h3>
+      <button type="button" className="studio-property-toggle" aria-expanded={expanded} aria-controls={id} onClick={onToggle}>
+        <span className="studio-property-title">{title}</span>
+        {value && <span className="studio-property-value" title={value}>{value}</span>}
+        <span className="studio-property-chevron" aria-hidden="true"/>
+      </button>
+    </h3>
+    <div id={id} className="studio-property-fields" hidden={!expanded}>{children}</div>
+  </section>;
+}
+
+function Slider({ label, value, min = 0, max = 100, step = 1, unit = '%', onChange }) {
+  return <label className="studio-range-label">
+    <span>{label}</span><strong>{value}{unit}</strong>
+    <input type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))}/>
+  </label>;
+}
+
+function JobPanel({ job, jobs, busy, onJobSelect, onRefreshJob, onApply, onCancel }) {
+  if (!jobs.length && !job) return <p className="studio-muted studio-small">No processing jobs yet.</p>;
+  return <>
+    {jobs.length > 0 && <label>Previous processing jobs
+      <select className="studio-input" value={job?.id || ''} disabled={busy} onChange={e => onJobSelect(jobs.find(j => j.id === e.target.value))}>
+        {job && !jobs.some(j => j.id === job.id) && <option value={job.id}>{job.kind} · {job.state}</option>}
+        {jobs.map(j => <option key={j.id} value={j.id}>{j.kind} · {j.state} · {j.createdAt ? new Date(j.createdAt).toLocaleString() : 'Current'}</option>)}
+      </select>
+    </label>}
+    {job && <div className="studio-inspector-job" role="status">
+      <div className="studio-information"><span>{job.kind}</span><strong>{job.state}</strong></div>
+      <progress aria-label="Processing progress" max="100" value={job.progress || 0}/>
+      {job.state === 'failed' && <p className="studio-muted studio-small">Processing failed. Check worker setup and retry from the relevant tool.</p>}
+      {job.state === 'waiting' && <button className="studio-button" onClick={onCancel}>Cancel queued job</button>}
+      {job.downloads?.map(file => <a className="studio-button studio-inspector-download" key={file.id} href={file.url} target="_blank" rel="noreferrer">Download {file.label}</a>)}
+      {job.zipUrl && <a className="studio-button" href={job.zipUrl} target="_blank" rel="noreferrer">Download all clips (ZIP)</a>}
+      {job.kind === 'extract' && job.state === 'completed' && !job.zipUrl && job.downloads?.length > 1 && <small>ZIP skipped to stay within project storage allowance. Individual downloads are available.</small>}
+      {job.kind === 'scenes' && job.state === 'completed' && <p className="studio-muted studio-small">{job.result?.scenes?.length || 0} scenes detected. Open Clipping to review.</p>}
+      {job.downloadUrl && <a className="studio-button" href={job.downloadUrl} target="_blank" rel="noreferrer">Download MP4</a>}
+      {job.state === 'completed' && ['extract', 'render'].includes(job.kind) && <button className="studio-button" onClick={onRefreshJob}>Refresh download links</button>}
+      {job.kind === 'transcription' && job.state === 'completed' && <button className="studio-button studio-primary" onClick={onApply}>Add word captions</button>}
+    </div>}
+  </>;
+}
+
 export default function InspectorPanel({ asset, clip, updateClip, patchClip, mode, design, setDesign, resolution, setResolution, onExport, onDownload, onTranscribe, busy, job, jobs = [], onJobSelect, onRefreshJob, onApply, onCancel }) {
-  const [tab, setTab] = useState('Clip');
+  const [view, setView] = useState('Clip');
+  const [expanded, setExpanded] = useState({ Clip: 'timing', Project: 'canvas', Export: 'download' });
+  const hasClip = Boolean(clip && asset);
   function change(key, value) {
     setDesign(previous => ({ ...previous, [key]: value }));
   }
-  return (
-    <aside className="studio-panel studio-inspector" aria-label="Clip customization">
-      <div className="studio-panel-heading"><span className="studio-panel-mark">☷</span><h2>Inspector</h2></div>
-      <div className="studio-tabs" aria-label="Inspector tools">
-        {TABS.map(item => <button key={item} aria-pressed={tab === item} className={tab === item ? 'is-active' : ''} onClick={() => setTab(item)}>{item}</button>)}
-      </div>
-      <div className="studio-panel-body">
-        {tab === 'Clip' && <>
-          <h3>Clip timing</h3>
-          {!clip ? <p className="studio-empty-small">Select a timeline clip to adjust timing.</p> : <>
-            <p className="studio-selected-filename">{asset?.name}</p>
-            <label>Clip name<input className="studio-input" maxLength={60} value={clip.label || ""} onChange={e => patchClip(clip.id, { label: e.target.value })}/></label>
-            <label>Clip caption<input className="studio-input" maxLength={180} value={clip.caption || ""} onChange={e => patchClip(clip.id, { caption: e.target.value })}/></label>
-            <div className="studio-field-row">
-              <label>Start (s)<input className="studio-input" type="number" min="0" max={clip.end - 0.1} step=".1" value={Math.round(clip.start * 10) / 10} onChange={event => updateClip('start', event.target.valueAsNumber)} /></label>
-              <label>End (s)<input className="studio-input" type="number" min={clip.start + 0.1} max={asset.duration} step=".1" value={Math.round(clip.end * 10) / 10} onChange={event => updateClip('end', event.target.valueAsNumber)} /></label>
+  function patch(key, value) {
+    if (hasClip) patchClip(clip.id, { [key]: value });
+  }
+  function section(scope, key) {
+    return {
+      expanded: expanded[scope] === key,
+      onToggle: () => setExpanded(previous => ({
+        ...previous, [scope]: previous[scope] === key ? null : key
+      }))
+    };
+  }
+  function openJobs() {
+    setView('Export');
+    setExpanded(previous => ({ ...previous, Export: 'jobs' }));
+  }
+
+  return <aside className="studio-panel studio-inspector" aria-label="Inspector">
+    <div className="studio-panel-heading">
+      <span className="studio-panel-mark" aria-hidden="true">☷</span>
+      <h2>Inspector</h2>
+      <span className="studio-inspector-scope">{view === 'Clip' ? 'Selected clip' : view === 'Project' ? 'All clips' : 'Output'}</span>
+    </div>
+    <div className="studio-inspector-tabs" role="group" aria-label="Inspector tools">
+      {VIEWS.map(item => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}>{item}</button>)}
+    </div>
+
+    <div className="studio-inspector-body">
+      <div className="studio-inspector-view" hidden={view !== 'Clip'}>
+        {!hasClip ? <div className="studio-inspector-empty">
+          <strong>No clip selected</strong>
+          <p>Select a video or image in the timeline to edit its properties.</p>
+          <button className="studio-button" onClick={() => setView('Project')}>Project settings</button>
+        </div> : <>
+          <div className="studio-inspector-selection">
+            <div className="studio-inspector-file-icon" aria-hidden="true">{asset.kind === 'image' ? '▧' : '▷'}</div>
+            <div>
+              <strong title={clip.label || asset.name}>{clip.label || asset.name}</strong>
+              <small title={asset.name}>{asset.kind === 'image' ? 'Image' : 'Video'} · {clipDuration(clip).toFixed(2)}s</small>
             </div>
-            <div className="studio-information"><span>Clip duration</span><strong>{((clip.end - clip.start)/(clip.speed || 1)).toFixed(1)}s</strong></div>
-          </>}
-          {clip && <>
-          <label>Speed<select className="studio-input" value={clip.speed || 1} onChange={e => patchClip(clip.id, { speed: Number(e.target.value) })}>
-            {[0.5,0.75,1,1.25,1.5,2].map(value => <option key={value} value={value}>{value}×</option>)}
-          </select></label>
-          <label>Clip volume ({clip.volume ?? 100}%)<input type="range" min="0" max="100" value={clip.volume ?? 100} onChange={e => patchClip(clip.id, { volume: Number(e.target.value) })}/></label>
-          <label>Clip fit<select className="studio-input" value={clip.fit || ''} onChange={e => patchClip(clip.id, { fit: e.target.value || undefined })}>
-            <option value="">Use canvas setting</option><option value="contain">Fit</option><option value="cover">Crop</option></select></label>
-          <label>Zoom ({(clip.zoom || 1).toFixed(1)}×)<input type="range" min="1" max="2" step=".1" value={clip.zoom || 1} onChange={e => patchClip(clip.id, { zoom: Number(e.target.value) })}/></label>
-          <label>Horizontal crop<input type="range" min="0" max="100" value={clip.cropX ?? 50} onChange={e => patchClip(clip.id, { cropX: Number(e.target.value) })}/></label>
-          <label>Vertical crop<input type="range" min="0" max="100" value={clip.cropY ?? 50} onChange={e => patchClip(clip.id, { cropY: Number(e.target.value) })}/></label>
-          <label className="studio-check"><input type="checkbox" checked={Boolean(clip.fade)} onChange={e => patchClip(clip.id, { fade: e.target.checked })}/> Fade in and out</label>
-          </>}
-          <h3>Frame</h3><label>Fit<select className="studio-input" value={design.fit} onChange={event => change('fit', event.target.value)}><option value="contain">Fit entire image</option><option value="cover">Fill canvas / crop</option></select></label>
+          </div>
+
+          <PropertySection title="Timing" value={clipDuration(clip).toFixed(2) + 's'} {...section('Clip', 'timing')}>
+            <div className="studio-field-row">
+              <label>Start (s)<input className="studio-input" type="number" min="0" max={Math.max(0, clip.end - 0.1)} step=".1" value={Number(clip.start.toFixed(3))} onChange={e => updateClip('start', e.target.valueAsNumber)}/></label>
+              <label>End (s)<input className="studio-input" type="number" min={clip.start + 0.1} max={asset.duration} step=".1" value={Number(clip.end.toFixed(3))} onChange={e => updateClip('end', e.target.valueAsNumber)}/></label>
+            </div>
+            <label>Speed<select className="studio-input" value={clip.speed || 1} onChange={e => patch('speed', Number(e.target.value))}>
+              {[0.5, 0.75, 1, 1.25, 1.5, 2].map(value => <option key={value} value={value}>{value}×</option>)}
+            </select></label>
+          </PropertySection>
+
+          <PropertySection title="Transform & crop" value={(clip.zoom || 1).toFixed(1) + '×'} {...section('Clip', 'transform')}>
+            <label>Clip fit<select className="studio-input" value={clip.fit || ''} onChange={e => patch('fit', e.target.value || undefined)}>
+              <option value="">Use canvas setting</option><option value="contain">Fit</option><option value="cover">Crop</option>
+            </select></label>
+            <Slider label="Zoom" value={clip.zoom || 1} min={1} max={2} step={0.1} unit="×" onChange={value => patch('zoom', value)}/>
+            <Slider label="Horizontal crop" value={clip.cropX ?? 50} onChange={value => patch('cropX', value)}/>
+            <Slider label="Vertical crop" value={clip.cropY ?? 50} onChange={value => patch('cropY', value)}/>
+            <label className="studio-check"><input type="checkbox" checked={Boolean(clip.fade)} onChange={e => patch('fade', e.target.checked)}/> Fade in and out</label>
+          </PropertySection>
+
+          <PropertySection title="Clip audio" value={(clip.volume ?? 100) + '%'} {...section('Clip', 'audio')}>
+            <Slider label="Clip volume" value={clip.volume ?? 100} onChange={value => patch('volume', value)}/>
+            <p className="studio-muted studio-small">This clip only. Adjust overall video volume under Project.</p>
+          </PropertySection>
+
+          <PropertySection title="Name & captions" {...section('Clip', 'captions')}>
+            <label>Clip name<input className="studio-input" maxLength={60} placeholder="Clip label" value={clip.label || ''} onChange={e => patch('label', e.target.value)}/></label>
+            <label>Clip caption<textarea className="studio-input" maxLength={180} rows={2} value={clip.caption || ''} onChange={e => patch('caption', e.target.value)}/></label>
+            <button className="studio-button" disabled={busy || asset.kind !== 'video'} onClick={() => { onTranscribe(); openJobs(); }}>Transcribe selected clip</button>
+          </PropertySection>
         </>}
-        {tab === 'Text' && <>
-          <h3>Titles & captions</h3>
-          <label>Title<input className="studio-input" value={design.title} maxLength={100} placeholder="Enter title" onChange={event => change('title', event.target.value)} /></label>
-          <label>Caption<textarea className="studio-input" value={design.caption} maxLength={180} rows={3} placeholder="Enter preview caption" onChange={event => change('caption', event.target.value)} /></label>
-          <label className="studio-range-label"><span>Text size</span><strong>{design.fontSize}px</strong><input type="range" min="24" max="96" value={design.fontSize} onChange={event => change('fontSize', Number(event.target.value))}/></label>
-          <label>Text color</label>
-          <div className="studio-color-row">{COLORS.map(color => <button aria-label={'Text color ' + color} aria-pressed={design.textColor === color} key={color} style={{background: color}} className={'studio-color ' + (design.textColor === color ? 'is-selected' : '')} onClick={() => change('textColor', color)}/>)}<input type="color" aria-label="Custom text color" value={design.textColor} onChange={event => change('textColor', event.target.value)} /></div>
-          <p className="studio-muted studio-small">Titles, captions and overlays are included in the rendered video.</p><button className="studio-button" disabled={busy || asset?.kind !== "video"} onClick={onTranscribe}>Transcribe selected clip</button>
-        </>}
-        {tab === 'Canvas' && <>
-          <h3>Canvas settings</h3>
-          <label>Aspect ratio<select className="studio-input" value={design.ratio} onChange={event => change('ratio', event.target.value)}><option value="9:16">9:16 · Vertical</option><option value="16:9">16:9 · Landscape</option><option value="1:1">1:1 · Square</option></select></label>
-          <label>Background <input className="studio-color-input" type="color" value={design.background} onChange={event => change('background', event.target.value)}/></label>
-          <label>Video fit<select className="studio-input" value={design.fit} onChange={event => change('fit', event.target.value)}><option value="contain">Contain</option><option value="cover">Fill</option></select></label>
-        </>}
-        {tab === 'Audio' && <>
-          <h3>Video audio</h3>
-          <label className="studio-check"><input type="checkbox" checked={design.muted} onChange={event => change('muted', event.target.checked)}/> Mute video</label>
-          <label className="studio-range-label"><span>Volume</span><strong>{design.volume}%</strong><input type="range" min="0" max="100" value={design.volume} onChange={event => change('volume', Number(event.target.value))}/></label>
-          <p className="studio-muted studio-small">Import audio and edit its timing and volume in Tracks.</p>
-        </>}
-        {tab === 'Branding' && <>
-          <h3>Watermark</h3>
-          <label>Text<input className="studio-input" placeholder="@yourhandle" value={design.watermark} maxLength={50} onChange={event => change('watermark', event.target.value)}/></label>
-          <p className="studio-muted studio-small">Text watermark appears in the preview and export.</p>
-        </>}
-        {tab === 'Export' && <>
-          <h3>Export video</h3>
-          <label>Resolution<select className="studio-input" value={resolution} onChange={e => setResolution(Number(e.target.value))}><option value={720}>720p</option><option value={1080}>1080p</option></select></label>
-          <button className="studio-button studio-primary" disabled={busy || !clip} onClick={onDownload}>Download selected clip</button>
-          {mode !== "AI Clipping" && <button className="studio-button" disabled={busy || !clip} onClick={onExport}>Export entire timeline (MP4)</button>}
-          <p className="studio-muted studio-small">Uses your configured FFmpeg worker. No paid AI API.</p>
-        </>}
-        {jobs.length > 0 && <label>Previous processing jobs<select className="studio-input" value={job?.id || ''} disabled={busy} onChange={e => onJobSelect(jobs.find(j => j.id === e.target.value))}>
-          {job && !jobs.some(j => j.id === job.id) && <option value={job.id}>{job.kind} · {job.state}</option>}
-          {jobs.map(j => <option key={j.id} value={j.id}>{j.kind} · {j.state} · {j.createdAt ? new Date(j.createdAt).toLocaleString() : 'Current'}</option>)}
-        </select></label>}
-        {job && <div className="studio-pending" role="status"><strong>{job.kind}: {job.state}</strong><progress max="100" value={job.progress || 0}/>{job.state === 'failed' && <p>Processing failed. Check worker setup and retry from the relevant tab.</p>}
-          {job.state === 'waiting' && <button className="studio-button" onClick={onCancel}>Cancel queued job</button>}
-          {job.downloads?.map(file => <a className="studio-download-link" key={file.id} href={file.url} target="_blank" rel="noreferrer">Download {file.label}</a>)}
-          {job.zipUrl && <a className="studio-download-link" href={job.zipUrl} target="_blank" rel="noreferrer">Download all clips (ZIP)</a>}
-          {job.kind === 'extract' && job.state === 'completed' && !job.zipUrl && job.downloads?.length > 1 && <small>ZIP skipped to stay within project storage allowance. Individual downloads are available.</small>}
-          {job.kind === 'scenes' && job.state === 'completed' && <p>{job.result?.scenes?.length || 0} scenes detected. Open Clipping to review.</p>}
-          {job.state === 'completed' && ['extract','render'].includes(job.kind) && <button className="studio-button" onClick={onRefreshJob}>Refresh download links</button>}
-          {job.downloadUrl && <a href={job.downloadUrl} target="_blank" rel="noreferrer">Download MP4</a>}
-          {job.kind === 'transcription' && job.state === 'completed' && <button className="studio-button" onClick={onApply}>Add word captions</button>}
-        </div>}
       </div>
-    </aside>
-  );
+
+      <div className="studio-inspector-view" hidden={view !== 'Project'}>
+        <PropertySection title="Canvas" value={design.ratio} {...section('Project', 'canvas')}>
+          <label>Aspect ratio<select className="studio-input" value={design.ratio} onChange={e => change('ratio', e.target.value)}>
+            <option value="9:16">9:16 · Vertical</option><option value="16:9">16:9 · Landscape</option><option value="1:1">1:1 · Square</option>
+          </select></label>
+          <label>Video fit<select className="studio-input" value={design.fit} onChange={e => change('fit', e.target.value)}>
+            <option value="contain">Fit entire image</option><option value="cover">Fill canvas / crop</option>
+          </select></label>
+          <label className="studio-inspector-color-field">Background <input className="studio-color-input" type="color" value={design.background} onChange={e => change('background', e.target.value)}/></label>
+        </PropertySection>
+
+        <PropertySection title="Titles & captions" {...section('Project', 'text')}>
+          <label>Title<input className="studio-input" value={design.title} maxLength={100} placeholder="Enter title" onChange={e => change('title', e.target.value)}/></label>
+          <label>Caption<textarea className="studio-input" value={design.caption} maxLength={180} rows={3} placeholder="Enter caption" onChange={e => change('caption', e.target.value)}/></label>
+        </PropertySection>
+
+        <PropertySection title="Text appearance" value={design.fontSize + 'px'} {...section('Project', 'type')}>
+          <Slider label="Text size" value={design.fontSize} min={24} max={96} unit="px" onChange={value => change('fontSize', value)}/>
+          <span className="studio-inspector-label">Text color</span>
+          <div className="studio-color-row" role="group" aria-label="Text color">
+            {COLORS.map(color => <button type="button" aria-label={'Text color ' + color} aria-pressed={design.textColor === color} key={color} style={{ background: color }} className={'studio-color ' + (design.textColor === color ? 'is-selected' : '')} onClick={() => change('textColor', color)}/>)}
+            <input type="color" aria-label="Custom text color" value={design.textColor} onChange={e => change('textColor', e.target.value)}/>
+          </div>
+        </PropertySection>
+
+        <PropertySection title="Project audio" value={design.muted ? 'Muted' : design.volume + '%'} {...section('Project', 'audio')}>
+          <label className="studio-check"><input type="checkbox" checked={design.muted} onChange={e => change('muted', e.target.checked)}/> Mute video</label>
+          <Slider label="Video volume" value={design.volume} onChange={value => change('volume', value)}/>
+          <p className="studio-muted studio-small">Synced with preview volume. Separate audio and voiceover volume are edited in Tracks.</p>
+        </PropertySection>
+
+        <PropertySection title="Branding" value={design.watermark ? 'On' : 'Off'} {...section('Project', 'branding')}>
+          <label>Text watermark<input className="studio-input" placeholder="@yourhandle" value={design.watermark} maxLength={50} onChange={e => change('watermark', e.target.value)}/></label>
+          <p className="studio-muted studio-small">Appears in preview and export.</p>
+        </PropertySection>
+      </div>
+
+      <div className="studio-inspector-view" hidden={view !== 'Export'}>
+        <PropertySection title="Export video" value={resolution + 'p'} {...section('Export', 'download')}>
+          <label>Resolution<select className="studio-input" value={resolution} onChange={e => setResolution(Number(e.target.value))}><option value={720}>720p</option><option value={1080}>1080p</option></select></label>
+          <button className="studio-button studio-primary" disabled={busy || !hasClip} onClick={onDownload}>Download selected clip</button>
+          {mode !== 'AI Clipping' && <button className="studio-button" disabled={busy || !hasClip} onClick={onExport}>Export entire timeline (MP4)</button>}
+          <p className="studio-muted studio-small">Uses the FFmpeg worker. No paid AI API.</p>
+        </PropertySection>
+        <PropertySection title="Processing & downloads" value={job ? job.state : jobs.length ? String(jobs.length) : undefined} {...section('Export', 'jobs')}>
+          <JobPanel job={job} jobs={jobs} busy={busy} onJobSelect={onJobSelect} onRefreshJob={onRefreshJob} onApply={onApply} onCancel={onCancel}/>
+        </PropertySection>
+      </div>
+    </div>
+
+    {job && (view !== 'Export' || expanded.Export !== 'jobs') && <button type="button" className="studio-inspector-job-shortcut" onClick={openJobs} aria-label={'View processing jobs: ' + job.kind + ' · ' + job.state}>
+      <span className="studio-inspector-job-dot" data-state={job.state}/>
+      <span className="studio-inspector-job-summary"><strong>{job.kind} · {job.state}</strong>
+        {['waiting', 'active'].includes(job.state) && <progress aria-label="Processing progress" max="100" value={job.progress || 0}/>}
+      </span>
+      <span aria-hidden="true">›</span>
+    </button>}
+  </aside>;
 }

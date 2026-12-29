@@ -127,3 +127,14 @@ tests with the actual configured services.
   volume remains independent.
 - Timeline zoom and playhead changes are local UI controls. Existing storage,
   job-count, source-size and project-duration limits still apply.
+
+### Inspector layout
+
+The Inspector separates per-clip changes (Timing, Transform & crop, Clip audio,
+Name & captions) from Project settings (Canvas, Titles & captions, Text appearance,
+Project audio, Branding). Export contains output options and processing/download
+history. Each view remembers its expanded property section; click the section
+heading to collapse it. A processing shortcut stays visible while jobs exist.
+On mobile the same controls use larger touch targets, and the desktop Inspector
+continues to scroll within its resizable sidebar. All existing edit callbacks,
+job actions, and export settings remain unchanged.
