@@ -206,7 +206,7 @@ export default function ConnectionsPage({ email }) {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><strong>MomentGrid</strong></div>
-        <nav aria-label="Main navigation"><a className="nav-link" href="/">Home</a><a className="nav-link" href="/studio">Studio</a><a className="nav-link" href="/ai-models">AI Models</a><a className="nav-active" href="/connections" aria-current="page">Connections</a><a className="nav-link" href="/github-workspace">GitHub Workspace</a></nav>
+        <nav aria-label="Main navigation"><a className="nav-link" href="/dashboard">Dashboard</a><a className="nav-link" href="/studio">Studio</a><a className="nav-link" href="/ai-models">AI Models</a><a className="nav-active" href="/connections" aria-current="page">Connections</a><a className="nav-link" href="/github-workspace">GitHub Workspace</a></nav>
         <div className="sidebar-bottom"><span className="workspace-dot" />Private workspace</div>
       </aside>
       <main className="page">
