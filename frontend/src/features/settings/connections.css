@@ -1,0 +1,54 @@
+.mg-connections,.mg-connections-ai,.mg-conn-section { display:grid; gap:18px; min-width:0; color:var(--mg-text); }
+.mg-connections h1 { font-size:clamp(32px,4vw,46px); letter-spacing:-.045em; line-height:1.1; }
+.mg-connections h2 { font-size:19px; letter-spacing:-.025em; }
+.mg-connections h3 { font-size:14px; }
+.mg-connections p,.mg-connections small { color:var(--mg-muted); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+.mg-connections small { display:block; font-size:11px; }
+.mg-connections a { color:var(--mg-text); text-decoration:underline; font-size:12px; }
+.mg-conn-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.mg-conn-heading p { margin-top:5px; }
+.mg-conn-tabs { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--mg-border); }
+.mg-conn-tabs button { background:transparent; color:var(--mg-muted); border:0; border-bottom:2px solid transparent; padding:12px 15px; font:inherit; font-size:13px; font-weight:600; }
+.mg-conn-tabs button.selected { color:var(--mg-text); border-color:var(--mg-text); background:var(--mg-panel); }
+.mg-connections button { cursor:pointer; }
+.mg-connections button:disabled { cursor:not-allowed; opacity:.55; }
+.mg-conn-provider-layout { display:grid; grid-template-columns:minmax(240px,1fr) minmax(0,1.65fr); gap:14px; align-items:start; }
+.mg-conn-panel,.mg-conn-callout { display:grid; gap:14px; min-width:0; border:1px solid var(--mg-border); border-radius:10px; padding:18px; background:var(--mg-background); }
+.mg-conn-callout { background:var(--mg-panel); gap:4px; }
+.mg-conn-provider-list { gap:7px; }
+.mg-conn-provider-row { display:flex; align-items:center; text-align:left; gap:9px; min-width:0; padding:10px; border:1px solid var(--mg-border); background:var(--mg-background); color:var(--mg-text); border-radius:7px; font:inherit; }
+.mg-conn-provider-row > span:nth-child(2) { min-width:0; flex:1; overflow-wrap:anywhere; font-size:13px; }
+.mg-conn-provider-row:hover,.mg-conn-provider-row.selected { background:var(--mg-panel); }
+.mg-conn-provider-row.selected { border-color:var(--mg-accent); }
+.mg-conn-provider-icon { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; border-radius:6px; background:var(--mg-active); font-weight:700; font-size:12px; }
+.mg-conn-badge { border:1px solid var(--mg-border); padding:4px 7px; font-size:10px; line-height:1.3; border-radius:5px; background:var(--mg-panel); color:var(--mg-muted); max-width:110px; text-align:center; }
+.mg-conn-badge.good,.mg-conn-notice { color:#246342; background:#e8f5ee; border-color:#caddd1; }
+[data-theme="dark"] .mg-conn-badge.good,[data-theme="dark"] .mg-conn-notice { color:#a5dfb4; background:#20382a; border-color:#38543f; }
+.mg-conn-step { display:grid; gap:10px; border-top:1px solid var(--mg-border); padding-top:16px; }
+.mg-conn-step > button { justify-self:start; }
+.mg-conn-step summary { cursor:pointer; font-size:13px; font-weight:600; }
+.mg-conn-step ul { padding-left:19px; margin:10px 0; overflow-wrap:anywhere; font-size:12px; }
+.mg-conn-key-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:10px 12px; border-radius:6px; background:var(--mg-panel); font-size:12px; }
+.mg-conn-field { display:grid; gap:6px; min-width:0; font-size:12px; font-weight:600; }
+.mg-conn-field input,.mg-conn-field select { width:100%; min-width:0; border:1px solid var(--mg-border); background:var(--mg-background); color:var(--mg-text); padding:10px; border-radius:6px; font:inherit; font-weight:400; }
+.mg-conn-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; }
+.mg-conn-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.mg-conn-check { display:flex; align-items:flex-start; gap:9px; font-size:12px; line-height:1.5; }
+.mg-conn-check input { flex-shrink:0; width:16px; height:16px; margin-top:2px; accent-color:var(--mg-accent); }
+.mg-conn-alert,.mg-conn-notice { padding:12px; border:1px solid var(--mg-border); border-radius:7px; overflow-wrap:anywhere; font-size:13px; }
+.mg-connections .mg-conn-alert { background:#fce9eb; color:#962e3a; border-color:#f0b9c0; }
+[data-theme="dark"] .mg-connections .mg-conn-alert { background:#432930; color:#ffb0ba; border-color:#76424e; }
+.mg-connections :is(.youtube-panel,.quota-panel,.service-card,.metric,.empty-state) { background:var(--mg-background); color:var(--mg-text); border:1px solid var(--mg-border); border-radius:8px; box-shadow:none; }
+.mg-connections :is(.quota-grid > div,.service-icon) { color:var(--mg-text); background:var(--mg-panel); border-color:var(--mg-border); }
+.mg-connections :is(.search-field input,.filter-field select) { background:var(--mg-background); border-color:var(--mg-border); color:var(--mg-text); }
+.mg-connections :is(.quota-table th,.quota-table td,.quota-table-details) { border-color:var(--mg-border); color:var(--mg-text); }
+.mg-connections :is(.refresh-button,.disconnect-button,.logout-button) { background:var(--mg-background); border:1px solid var(--mg-border); color:var(--mg-text); }
+.mg-connections .service-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr)); }
+@media(max-width:950px) { .mg-conn-provider-layout { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:600px) { .mg-conn-form { grid-template-columns:minmax(0,1fr); } .mg-conn-panel { padding:12px; } .mg-conn-tabs button { padding:9px 6px; font-size:12px; } }
+.mg-connections :is(.quota-table th,.quota-table td,.quota-table td small,.quota-panel li,.quota-grid span,.metric span,.service-card details,.service-card code,.quota-panel summary,.check-line,.page-footer) { color:var(--mg-muted); }
+.mg-connections .quota-table th { background:var(--mg-panel); }
+.mg-connections .quota-grid strong { color:var(--mg-text); }
+.mg-connections :is(.service-card details,.quota-panel summary) { border-color:var(--mg-border); }
+.mg-connections .youtube-panel,.mg-connections .quota-panel { margin:0; }
+@media(max-width:650px) { .mg-conn-provider-row { flex-wrap:wrap; } .mg-conn-provider-row > span:nth-child(2) { flex-basis:110px; } }

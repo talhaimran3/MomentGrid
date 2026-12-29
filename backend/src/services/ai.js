@@ -1,3 +1,4 @@
+import { resolveAIEnvironment } from './ai-configuration.js';
 import { describeAIModel } from './ai-model-catalog.js';
 
 // Free-tier text inference only. No tools, paid fallback or automatic retries.
@@ -95,7 +96,19 @@ class AIError extends Error {
   }
 }
 
-export function createAIService(env = process.env, fetcher = fetch) {
+// Each call uses a consistent credential snapshot, including all allowlist checks.
+export function createAIService(env = process.env, fetcher = fetch, db) {
+  return {
+    async listModels(id, kind) {
+      return createAIServiceForEnvironment(await resolveAIEnvironment(env, db, id), fetcher).listModels(id, kind);
+    },
+    async generateText(id, model, prompt, maxTokens) {
+      return createAIServiceForEnvironment(await resolveAIEnvironment(env, db, id), fetcher).generateText(id, model, prompt, maxTokens);
+    }
+  };
+}
+
+function createAIServiceForEnvironment(env, fetcher) {
   function requireProvider(id) {
     const provider = aiProviders(env).find(item => item.id === id);
     if (!provider) throw new AIError(400, 'Unknown AI provider.');
@@ -202,6 +215,7 @@ export function createAIService(env = process.env, fetcher = fetch) {
       throw new AIError(400, 'Invalid model or text.');
     }
     const models = await listModels(id);
+    requireProvider(id);
     if (!models.some(item => item.id === model)) throw new AIError(400, 'Model is not in the permitted free model list.');
     let result;
     let output;

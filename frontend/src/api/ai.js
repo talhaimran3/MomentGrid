@@ -16,3 +16,10 @@ export const testAIModel = (provider, model, csrfToken) => request('/test', {
   headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
   body: JSON.stringify({ provider, model })
 });
+
+export const getAIConfiguration = () => request('/configuration');
+export const updateAIConfiguration = (provider, body, csrfToken) => request('/configuration/' + encodeURIComponent(provider), {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
+  body: JSON.stringify(body)
+});

@@ -67,7 +67,7 @@ export function ConnectionsView({ providers, labels, live, busy, onLoad, onBrows
   const currentPage = Math.min(page, limit);
   function change(setter, value) { setter(value); setPage(0); }
   return <section className="mg-ai-panel" aria-labelledby="ai-connections-title">
-    <div className="mg-ai-section-heading"><div><h2 id="ai-connections-title">Provider connections</h2><p>Manage configured adapters, setup instructions and catalogue-only options. Credentials stay in the backend environment.</p></div></div>
+    <div className="mg-ai-section-heading"><div><h2 id="ai-connections-title">Provider connections</h2><p>Manage configured adapters, setup instructions and catalogue-only options. Manage hosted API keys and free-tier confirmation in Connections; credentials stay on the backend.</p></div></div>
     <div className="mg-ai-filters">
       <label className="mg-ai-field mg-ai-search-field">Search providers or models<input type="search" value={query} onChange={e => change(setQuery, e.target.value)} placeholder="Search FreeLLMAPI, Gemini, Whisper…" /></label>
       <LabelledSelect label="Provider type" value={scope} onChange={value => change(setScope, value)}><option value="adapters">Adapters & disabled APIs</option><option value="all">All providers and tools</option><option value="directory">Catalogue only</option></LabelledSelect>
@@ -85,13 +85,13 @@ export function ConnectionsView({ providers, labels, live, busy, onLoad, onBrows
           <Chips items={(provider.capabilities || []).map(kind => kindLabels[kind] || kind)} limit={8}/>
           {setup[provider.id] && <div className="mg-ai-setup">
             <h3>Server setup</h3><p>{setup[provider.id].text}</p>
-            <p>Add these settings to <code>backend/.env</code> and restart the backend. For hosted or gateway access, confirm today's UTC free-plan date only after checking billing, quota and routing.</p>
+            <p>Use the <a href="/connections">Connections page</a> for secure key management, or add these settings to <code>backend/.env</code> and restart the backend. For hosted or gateway access, confirm today's UTC free-plan date only after checking billing, quota and routing.</p>
             <div className="mg-ai-env">{(provider.settings || []).map(key => <code key={key}>{key}</code>)}</div>
             <a href={setup[provider.id].url} target="_blank" rel="noreferrer">Open provider setup ↗</a>
           </div>}
           {provider.source && <a href={provider.source} target="_blank" rel="noreferrer">Provider documentation ↗</a>}
           {provider.ready && <div className="mg-ai-actions">{(provider.liveCapabilities || []).map(kind => <LoadButton key={kind} provider={provider} kind={kind} live={live} busy={busy} onLoad={onLoad}/>)}</div>}
-          {!provider.ready && provider.hasAdapter && providerStatus(provider) !== 'disabled' && <p>Finish backend setup, then refresh configuration to enable model loading.</p>}
+          {!provider.ready && provider.hasAdapter && providerStatus(provider) !== 'disabled' && <p>Complete setup in Connections or the backend, then refresh configuration to enable model loading.</p>}
           {provider.models.length > 0 && <button className="mg-secondary-button" type="button" onClick={() => onBrowse(provider.id)}>Browse this provider's models</button>}
         </div>
       </details>)}

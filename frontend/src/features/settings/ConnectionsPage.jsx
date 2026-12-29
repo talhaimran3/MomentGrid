@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import {
   disconnectYoutube,
   getYoutubeConnection,
-  logout,
   startYoutubeConnect
 } from '../../api/auth.js';
 import { getConnections } from '../../api/connections.js';
+import AIProviderConnections from './AIProviderConnections.jsx';
+import './connections.css';
 
 // The backend provides the shared stack catalog and its current status.
 const initialServices = [];
@@ -126,7 +127,7 @@ function GoogleQuotaGuide() {
   );
 }
 
-export default function ConnectionsPage({ email }) {
+export default function ConnectionsPage() {
   const [services, setServices] = useState(initialServices);
   const [checkedAt, setCheckedAt] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -137,7 +138,7 @@ export default function ConnectionsPage({ email }) {
   const [youtubeLoading, setYoutubeLoading] = useState(true);
   const [youtubeError, setYoutubeError] = useState('');
   const [disconnecting, setDisconnecting] = useState(false);
-  const [logoutError, setLogoutError] = useState('');
+  const [tab, setTab] = useState('ai');
 
   async function refresh() {
     setLoading(true);
@@ -179,20 +180,10 @@ export default function ConnectionsPage({ email }) {
     }
   }
 
-  async function handleLogout() {
-    setLogoutError('');
-    try {
-      await logout();
-      window.location.assign('/');
-    } catch (err) {
-      setLogoutError(err.message || 'Could not sign out.');
-    }
-  }
-
   useEffect(() => {
-    refresh();
-    refreshYoutubeConnection();
-  }, []);
+    if (tab === 'infrastructure') refresh();
+    if (tab === 'platforms') refreshYoutubeConnection();
+  }, [tab]);
 
   const count = status => services.filter(service => service.status === status).length;
   const attention = count('not-configured') + count('check-failed');
@@ -203,27 +194,15 @@ export default function ConnectionsPage({ email }) {
   const categories = [...new Set(matching.map(service => service.category))];
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><strong>MomentGrid</strong></div>
-        <nav aria-label="Main navigation"><a className="nav-link" href="/dashboard">Dashboard</a><a className="nav-link" href="/studio">Studio</a><a className="nav-link" href="/ai-models">AI Models</a><a className="nav-active" href="/connections" aria-current="page">Connections</a><a className="nav-link" href="/github-workspace">GitHub Workspace</a></nav>
-        <div className="sidebar-bottom"><span className="workspace-dot" />Private workspace</div>
-      </aside>
-      <main className="page">
-        <header className="page-heading">
-          <div>
-            <h1>Connections &amp; services</h1>
-            <p>Review the application stack, integrations and their verification status.</p>
-            {email && <p className="owner-email">Signed in as {email}</p>}
-          </div>
-          <div className="page-actions">
-            <button className="refresh-button" onClick={refresh} disabled={loading}>{loading ? 'Checking...' : 'Refresh status'}</button>
-            <button className="logout-button" onClick={handleLogout}>Sign out</button>
-          </div>
-        </header>
-
-        {logoutError && <div className="notice" role="alert">{logoutError}</div>}
-
+    <div className="mg-connections">
+      <header className="mg-conn-heading mg-conn-page-heading">
+        <div><h1>Connections</h1><p>Configure AI providers, connect publishing accounts and check infrastructure.</p></div>
+      </header>
+      <nav className="mg-conn-tabs" aria-label="Connection sections">
+        {[['ai','AI providers'], ['platforms','Platform accounts'], ['infrastructure','Infrastructure & services']].map(([id,label]) => <button type="button" key={id} className={tab === id ? 'selected' : ''} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+      </nav>
+      {tab === 'ai' && <AIProviderConnections />}
+      {tab === 'platforms' && <div className="mg-conn-section">
         <section className="youtube-panel" aria-labelledby="youtube-title">
           <div className="youtube-panel-copy">
             <span className="panel-eyebrow">PLATFORM ACCOUNT</span>
@@ -259,7 +238,9 @@ export default function ConnectionsPage({ email }) {
         </section>
 
         <GoogleQuotaGuide />
-
+      </div>}
+      {tab === 'infrastructure' && <div className="mg-conn-section">
+        <div className="mg-conn-heading"><div><h2>Infrastructure &amp; services</h2><p>Review stack status and provider configuration.</p></div><button className="mg-secondary-button" onClick={refresh} disabled={loading}>{loading ? 'Checking…' : 'Refresh status'}</button></div>
         <div className="check-line" aria-live="polite">
           <span>{loading ? 'Checking available services…' : checkedAt ? `Last successful check: ${new Date(checkedAt).toLocaleString()}` : 'No successful status check yet'}</span>
           {error && checkedAt && <span className="stale-label">Stale results</span>}
@@ -286,12 +267,12 @@ export default function ConnectionsPage({ email }) {
         )}
         {categories.map(category => (
           <section key={category} className="service-section">
-            <h2>{category}</h2>{category === 'AI providers' && <p><a href="/ai-models">Configure and test free AI models</a></p>}
+            <h2>{category}</h2>{category === 'AI providers' && <p><button className="mg-secondary-button" onClick={() => setTab('ai')}>Manage AI providers</button></p>}
             <div className="service-grid">{matching.filter(service => service.category === category).map(service => <ServiceCard key={service.id} service={service} />)}</div>
           </section>
         ))}
         <footer className="page-footer">Diagnostics require your private session. YouTube uploads and receipts are available in Publishing; live upload access is verified during upload. Instagram and TikTok are not implemented.</footer>
-      </main>
+      </div>}
     </div>
   );
 }

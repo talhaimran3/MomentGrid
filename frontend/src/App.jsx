@@ -189,7 +189,7 @@ export default function App() {
         <Route path="/studio" element={<Studio />} />
         <Route
           path="/connections"
-          element={<ConnectionsPage email={session.email} />}
+          element={<AppLayout email={session.email}><ConnectionsPage /></AppLayout>}
         />
         <Route path="/github-workspace" element={<GitHubWorkspace />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />

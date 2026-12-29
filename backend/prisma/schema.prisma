@@ -156,3 +156,14 @@ model StudioJob {
   project   StudioProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
   @@index([projectId, createdAt])
 }
+
+// Single-workspace encrypted provider settings shared by API and media workers.
+model AiProviderConfiguration {
+  id                   String  @id
+  mode                 String
+  encryptedKey         String?
+  confirmedOn          String?
+  confirmedFingerprint String?
+  revision             String
+  updatedAt            DateTime @updatedAt
+}

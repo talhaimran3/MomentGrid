@@ -1,3 +1,4 @@
+import { resolveAIEnvironment } from './ai-configuration.js';
 import { aiProviders } from './ai.js';
 import { redisConnectionOptions } from '../config/redis.js';
 import { heartbeatKey, HEARTBEAT_TTL_SECONDS, renderCheckKey, analysisCheckKey } from '../queues/media.constants.js';
@@ -157,6 +158,9 @@ export async function getConnections(
   }
 ) {
   let workerCheck;
+  let aiStatus;
+  try { aiStatus = aiProviders(await resolveAIEnvironment(env)); }
+  catch { aiStatus = aiProviders({}).map(provider => ({ ...provider, detail: 'AI configuration storage is unavailable.', unknown: true })); }
   const infrastructure = await Promise.all([
     liveService(
       env,
@@ -267,8 +271,8 @@ export async function getConnections(
       analysisService('whisper', 'Faster-Whisper', 'transcription', 'queue:transcription-test'),
       analysisService('opencv', 'OpenCV / perceptual hashing', 'duplicate', 'queue:duplicate-test'),
 
-      ...aiProviders(env).map(provider => service(provider.id, provider.name, 'AI providers',
-        provider.ready ? 'configured' : provider.id === 'openai' ? 'reference' : 'not-configured',
+      ...aiStatus.map(provider => service(provider.id, provider.name, 'AI providers',
+        provider.unknown ? 'unknown' : provider.ready ? 'configured' : provider.id === 'openai' ? 'reference' : 'not-configured',
         provider.detail + ' Manage models under AI Models.', provider.settings)),
 
       { ...research, category: 'Research' },
