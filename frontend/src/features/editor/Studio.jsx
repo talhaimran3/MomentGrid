@@ -78,6 +78,7 @@ export default function Studio() {
   const asset = assets.find(item => item.id === selected?.assetId);
   const selectedIndex = clips.findIndex(clip => clip.id === selected?.id);
   const duration = timelineDuration(clips);
+  const absolutePosition = timelineDuration(clips.slice(0, Math.max(0, selectedIndex))) + position / (selected?.speed || 1);
   const snapshot = { name, mode, script, design, clips, tracks, assets: assets.map(({ id, name, kind, duration }) => ({ id, name, kind, duration })) };
   const serialized = JSON.stringify(snapshot);
   const hasDraft = savedSnapshot ? serialized !== savedSnapshot : tracks.length > 0 || assets.length > 0 || script !== '' || name !== 'Untitled project' ||
@@ -125,7 +126,8 @@ export default function Studio() {
     (async () => {
       const audio = await downloadVoiceover(projectId, job.id);
       const file = new File([audio], 'momentgrid-voiceover.wav', { type: 'audio/wav' });
-      await importFiles([file]);
+      const imported = await importFiles([file]);
+      if (!imported?.added) throw new Error('The generated voiceover could not be added. Check the media library limit.');
       setNotice('English voiceover generated and added to your media library.');
     })().catch(e => {
       voiceoverImportJob.current = null;
@@ -296,6 +298,7 @@ export default function Studio() {
     }
     if (rejected.length) setError('Could not import (supported media, 400 MB and 4-hour source limits): ' + rejected.join(', '));
     setImporting(false);
+    return { added: added.length, rejected };
   }
 
   function addVoiceoverAsset(id) {
@@ -463,7 +466,6 @@ export default function Studio() {
 
   function exportClips(ids) { submit('extract', { clipIds: ids }); }
   function exportCurrent() { if (mode === 'AI Clipping') openDownload(); else submit('render'); }
-  const absolutePosition = timelineDuration(clips.slice(0, Math.max(0, selectedIndex))) + position / (selected?.speed || 1);
   const activeJob = job && !['completed', 'failed', 'cancelled'].includes(job.state);
   const busy = loadFailed || saving || loading || importing || processing || activeJob;
   return (
