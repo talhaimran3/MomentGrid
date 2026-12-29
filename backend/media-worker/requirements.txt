@@ -4,3 +4,4 @@ faster-whisper==1.2.1
 opencv-python-headless==4.14.0.94
 # Faster-Whisper 1.2.1 uses PyAV's metadata_errors argument; PyAV 19 removed it.
 av==16.0.1
+piper-tts==1.9.0
