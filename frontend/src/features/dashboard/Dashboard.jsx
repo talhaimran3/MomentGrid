@@ -21,10 +21,14 @@ export default function Dashboard() {
   return (
     <div className="mg-dashboard">
       <header className="mg-dashboard-heading">
-        <div><h1>Welcome back</h1><p>Start a new video or manage your content workspace.</p></div>
-        <Link className="mg-primary-button" to="/studio"><span aria-hidden="true">+</span> New video <WorkspaceIcon name="arrow" size={16}/></Link>
+        <div><span className="mg-editorial-kicker">WORKSPACE / OVERVIEW</span><h1>Your creative space.</h1><p>Everything you need to turn moments into content.</p></div>
+
       </header>
 
+      <section className="mg-hero">
+        <div><span className="mg-editorial-kicker">START SOMETHING NEW</span><h2>Make every moment count.</h2><p>Import your footage and start creating your next video.</p><Link className="mg-primary-button" to="/studio">New video <WorkspaceIcon name="arrow" size={16}/></Link></div>
+        <svg className="mg-hero-art" viewBox="0 0 160 140" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="15" y="30" width="105" height="80" rx="5" transform="rotate(-12 67 70)"/><rect x="57" y="10" width="75" height="115" rx="5" fill="var(--mg-panel)" transform="rotate(8 94 67)"/><circle cx="94" cy="67" r="19"/><path d="M89 58l14 9-14 9z" fill="currentColor"/><path d="M140 5v20m-10-10h20"/></svg>
+      </section>
       <section aria-labelledby="create-heading" className="mg-dashboard-section">
         <div className="mg-section-heading"><h2 id="create-heading">Create a video</h2></div>
         <div className="mg-creation-grid">
