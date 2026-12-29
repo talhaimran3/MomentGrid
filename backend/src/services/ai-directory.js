@@ -7,6 +7,10 @@ export const accessLabels = {
   browser: 'Free browser / desktop tool', local: 'Local / self-hosted', unverified: 'Free access unverified'
 };
 const groups = {
+  analytics: ['Analytics and reporting', 'text', 'Structured analysis, reports and content planning'],
+  coding: ['Coding assistance', 'text', 'Code explanation, generation and debugging'],
+  summarization: ['Summarization', 'text', 'Summarise transcripts and long-form content'],
+  lightweight: ['Lightweight text processing', 'text', 'Short classification, metadata and simple text tasks'],
   text: ['Text generation', 'text', 'Draft scripts, captions and metadata'],
   coding: ['Coding / agent development', 'text', 'Software development, not a specialist clipping model'],
   reasoning: ['Analysis / reasoning', 'text', 'Analyse transcripts, rank clips and plan content'],
@@ -36,11 +40,26 @@ function add(id, name, access, source, quota, entries, options = {}) {
   for (const [type, ids] of entries) {
     const [capability, kinds, bestFor] = groups[type];
     for (const modelId of ids.split('|')) {
-      models.push({ id: modelId, name: modelId, bestFor, capabilities: [capability],
-        kinds: kinds.split(' '), source, accessStatus: access, quota,
-        evidence: access === 'unverified' ? 'Candidate; free access and exact capability not confirmed' : 'Published documentation; account access not tested',
-        commercialUse: options.commercialUse || 'Confirm model licence and provider terms before monetising.',
-        integration: 'Planning only; no inference from this catalog entry.', testable: false });
+      const profile = options.modelProfiles?.[modelId] || {};
+      models.push({
+        id: modelId,
+        name: profile.name || modelId,
+        bestFor: profile.bestFor || bestFor,
+        capabilities: profile.capabilities || [capability],
+        kinds: profile.kinds || kinds.split(' '),
+        source: profile.source || source,
+        accessStatus: profile.accessStatus || access,
+        quota: profile.quota || quota,
+        evidence: profile.evidence || (access === 'unverified'
+          ? 'Candidate; free access and exact capability not confirmed'
+          : 'Published documentation; account access not tested'),
+        commercialUse: profile.commercialUse || options.commercialUse || 'Confirm model licence and provider terms before monetising.',
+        recommendedTasks: profile.recommendedTasks || [],
+        inputs: profile.inputs || [],
+        outputs: profile.outputs || [],
+        integration: profile.integration || 'Planning only; no inference from this catalog entry.',
+        testable: false
+      });
     }
   }
   directory.push({ id, name, accessStatus: access, plan: accessLabels[access], source, quota,
@@ -48,9 +67,71 @@ function add(id, name, access, source, quota, entries, options = {}) {
     capabilities: [...new Set(models.flatMap(model => model.kinds))], models });
 }
 
-add('freellmapi', 'FreeLLMAPI', 'local', 'https://github.com/tashfeenahmed/freellmapi', 'Free upstream limits vary; free catalogue snapshot lags 30 days.', [
-  ['reasoning', 'groq:openai/gpt-oss-120b|groq:openai/gpt-oss-20b'], ['multimodal', 'groq:qwen/qwen3.8-27b'], ['text', 'google:gemini-3.1-flash-lite']
-], { commercialUse: 'Personal experimentation only; not production.' });
+add('freellmapi', 'FreeLLMAPI', 'unverified', 'https://github.com/tashfeenahmed/freellmapi', 'AI Horde volunteer workers; queue times and model availability vary. Free access and commercial terms must be checked before use.', [
+  ['reasoning', 'aihorde:Qwen/Qwen3.8-Flash-Next|aihorde:koboldcpp/Qwen/Qwen3.8-27B|aihorde:lmstudio/Qwen3.6-35B-A3B|aihorde:koboldcpp/Qwen3-14B'],
+  ['coding', 'aihorde:koboldcpp/Qwen2.5-Coder-3B-Instruct'],
+  ['summarization', 'aihorde:koboldcpp/Phi-3.5-mini-instruct'],
+  ['lightweight', 'aihorde:koboldcpp/gemma-3-4b-it-Q4_K_M|aihorde:koboldcpp/Llama-3.2-3B-Instruct|aihorde:koboldcpp/Qwen3-1.7B']
+], {
+  detail: 'FreeLLMAPI gateway configured for an explicit AI Horde text-model allowlist only. OVH models, paid providers, automatic routing and media generation are not enabled.',
+  commercialUse: 'Check the individual model licence and AI Horde terms before commercial use.',
+  modelProfiles: {
+    'aihorde:Qwen/Qwen3.8-Flash-Next': {
+      name: 'Qwen3.8 Flash Next',
+      bestFor: 'Analytics and content planning; benchmark quality and queue time first',
+      capabilities: ['Text generation', 'Analysis', 'Planning'],
+      recommendedTasks: ['analytics', 'research', 'hooks', 'script', 'storyboard']
+    },
+    'aihorde:koboldcpp/Qwen/Qwen3.8-27B': {
+      name: 'Qwen3.8 27B',
+      bestFor: 'Reasoning, transcript analysis and highlight selection',
+      capabilities: ['Text generation', 'Analysis', 'Reasoning'],
+      recommendedTasks: ['reasoning', 'highlight', 'ranking', 'research', 'quality']
+    },
+    'aihorde:lmstudio/Qwen3.6-35B-A3B': {
+      name: 'Qwen3.6 35B A3B',
+      bestFor: 'Analysis and coding experiments; benchmark before production',
+      capabilities: ['Text generation', 'Analysis', 'Coding assistance'],
+      recommendedTasks: ['analytics', 'reasoning', 'coding', 'research']
+    },
+    'aihorde:koboldcpp/Qwen3-14B': {
+      name: 'Qwen3 14B',
+      bestFor: 'General-purpose text analysis',
+      capabilities: ['Text generation', 'Analysis'],
+      recommendedTasks: ['analytics', 'research', 'summarization']
+    },
+    'aihorde:koboldcpp/Qwen2.5-Coder-3B-Instruct': {
+      name: 'Qwen2.5 Coder 3B',
+      bestFor: 'Basic coding, code explanations and small debugging tasks',
+      capabilities: ['Text generation', 'Coding assistance'],
+      recommendedTasks: ['coding']
+    },
+    'aihorde:koboldcpp/Phi-3.5-mini-instruct': {
+      name: 'Phi 3.5 Mini',
+      bestFor: 'Short summaries and lightweight text processing',
+      capabilities: ['Text generation', 'Summarization'],
+      recommendedTasks: ['summarization', 'caption-edit', 'titles']
+    },
+    'aihorde:koboldcpp/gemma-3-4b-it-Q4_K_M': {
+      name: 'Gemma 3 4B',
+      bestFor: 'Basic content processing and short summaries',
+      capabilities: ['Text generation', 'Summarization'],
+      recommendedTasks: ['summarization', 'caption-edit', 'titles', 'hashtags']
+    },
+    'aihorde:koboldcpp/Llama-3.2-3B-Instruct': {
+      name: 'Llama 3.2 3B',
+      bestFor: 'Simple text tasks and metadata drafting',
+      capabilities: ['Text generation', 'Content processing'],
+      recommendedTasks: ['hooks', 'caption-edit', 'titles', 'hashtags']
+    },
+    'aihorde:koboldcpp/Qwen3-1.7B': {
+      name: 'Qwen3 1.7B',
+      bestFor: 'Lightweight text processing and short classifications',
+      capabilities: ['Text generation', 'Classification'],
+      recommendedTasks: ['caption-edit', 'titles', 'hashtags']
+    }
+  }
+});
 add('gemini', 'Google Gemini', 'free_api', 'https://ai.google.dev/gemini-api/docs/pricing', 'Limited free project quota; billing must remain disabled.', [['multimodal', 'gemini-3.1-flash-lite|gemma-4-26b-a4b-it|gemma-4-31b-it']]);
 add('groq', 'Groq', 'free_api', 'https://console.groq.com/docs/rate-limits', 'Free limits vary by model; chat candidates 10 RPM / 100 RPD.', [
   ['reasoning', 'openai/gpt-oss-120b|openai/gpt-oss-20b'], ['multimodal', 'qwen/qwen3.8-27b'],
@@ -109,7 +190,12 @@ add('ai-horde', 'AI Horde', 'unverified', 'https://www.aihorde.net/', 'Volunteer
 add('modelscope', 'ModelScope', 'unverified', 'https://www.modelscope.ai/posts/434366', 'Free resources advertised; account/region/API quota must be confirmed.', [['text', 'Inference catalog'], ['image', 'Image model catalog'], ['video', 'Video model catalog']]);
 add('siliconflow', 'SiliconFlow', 'unverified', 'https://docs.siliconflow.com/en/userguide/introduction', 'Pay-as-you-go platform; individual free model status needs confirmation.', [['text', 'Text catalog'], ['image', 'Image catalog'], ['speech', 'Voice catalog'], ['embedding', 'Embedding catalog']]);
 add('kilo', 'Kilo Gateway', 'unverified', 'https://kilo.ai/docs/gateway/authentication', 'Free routes reported; query current catalog and account policy before use.', [['text', 'Free-route catalog']]);
-add('ovh', 'OVHcloud AI Endpoints', 'unverified', 'https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-capabilities', 'Anonymous quota reported; current API eligibility not confirmed.', [['text', 'Anonymous endpoint catalog']]);
+add('ovh', 'OVHcloud AI Endpoints', 'unverified', 'https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-capabilities', 'Not enabled in free-only mode. Pricing, account eligibility and current quota must be verified before use.', [
+  ['reasoning', 'ovh:DeepSeek-V4.1-Flash-1017|ovh:gemma-4-26b-a4b|ovh:qwen3.6-35b-a3b|ovh:nemotron3-nano-30b'],
+  ['multimodal', 'ovh:nemotron3-omni-30b|ovh:qwen3-vl-30b-a3b'],
+  ['coding', 'ovh:laguna-xs-2.1'],
+  ['decision', 'ovh:Qwen3Guard-Gen-0.6B']
+]);
 add('longcat', 'LongCat', 'unverified', 'https://longcat.chat/platform/docs/APIDocs.html', 'API documented; recurring free quota not independently confirmed.', [['reasoning', 'LongCat model family']]);
 
 // Community-directory candidates: explicitly unverified, not executable and not claims of free access.

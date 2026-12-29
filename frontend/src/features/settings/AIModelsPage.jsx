@@ -6,7 +6,7 @@ const setup = {
   gemini: { url: 'https://aistudio.google.com/api-keys', text: 'Create a key on an eligible Free project without billing. Set GEMINI_FREE_TIER_CONFIRMED=true only after checking.' },
   groq: { url: 'https://console.groq.com/keys', text: 'Create a key on the Free plan. Do not link paid billing. Set GROQ_FREE_TIER_CONFIRMED=true only after checking.' },
   openrouter: { url: 'https://openrouter.ai/keys', text: 'Create a key without purchasing credits. Disable paid default plugins, BYOK and auto-topups; do not fund the account. Only zero-priced :free text models are tested.' },
-  freellmapi: { url: 'https://github.com/tashfeenahmed/freellmapi', text: 'Run FreeLLMAPI on the backend host. For personal testing only: configure free upstream accounts, disable paid routing, enable List models per provider, and allowlist exact supported upstream text IDs. Arbitrary, OpenRouter, Ollama, auto and fusion handles are blocked.' },
+  freellmapi: { url: 'https://github.com/tashfeenahmed/freellmapi', text: 'Run FreeLLMAPI on the backend host. This MomentGrid integration permits an explicit AI Horde text-model allowlist only. Configure AI Horde, disable every paid provider and all paid/automatic fallback routes, and enable List models per provider. OVH, image generation, video generation and vision requests are not enabled. Rotate any API key previously exposed in chat before configuring the replacement key.' },
   agnes: { url: 'https://agnes-ai.com/', text: 'Use an account eligible for the free promotion, without paid billing. Set AGNES_FREE_TIER_CONFIRMED=true only after checking current eligibility.' },
   requesty: { url: 'https://docs.requesty.ai/', text: 'Use an unfunded free account. Only documented free models with zero catalog prices are listed. Confirm the free plan without paid routing.' },
   nvidia: { url: 'https://build.nvidia.com/', text: 'Use eligible hosted developer prototype access only, with no paid billing. Listed models are documented candidates; test to verify access.' },
@@ -72,7 +72,7 @@ export default function AIModelsPage() {
     const next = tasks.find(item => item.id === id);
     const preference = saved[id] || {};
     setTask(id);
-    const defaultProvider = next?.kind === 'text' ? 'gemini' : providers.find(item => item.capabilities?.includes(next?.kind))?.id;
+    const defaultProvider = providers.find(item => item.ready && item.liveCapabilities?.includes(next?.kind))?.id || (next?.kind === 'text' ? 'gemini' : providers.find(item => item.capabilities?.includes(next?.kind))?.id);
     chooseProvider(preference.provider || defaultProvider || 'gemini');
     setAccessFilter(''); setProviderSearch('');
     setModel(preference.model || '');
@@ -112,7 +112,7 @@ export default function AIModelsPage() {
   const mergedModels = new Map(catalogModels.map(item => [item.id, item]));
   for (const liveModel of models) {
     const catalog = mergedModels.get(liveModel.id);
-    mergedModels.set(liveModel.id, { ...catalog, ...liveModel, accessStatus: current?.accessStatus });
+    mergedModels.set(liveModel.id, { ...catalog, ...liveModel, name: catalog?.name || liveModel.name, accessStatus: current?.accessStatus });
   }
   const availableModels = [...mergedModels.values()];
   const selectedModel = availableModels.find(item => item.id === model);

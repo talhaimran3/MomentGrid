@@ -198,3 +198,70 @@ test('NVIDIA uses explicit prototype candidates and rejects other capabilities',
   await assert.rejects(service.generateText('nvidia', 'unknown', 'test'));
   assert.equal(await service.generateText('nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'test'), 'READY');
 });
+
+test('FreeLLMAPI permits only exact AI Horde text IDs and filters unavailable models', async () => {
+  const ids = [
+    'aihorde:Qwen/Qwen3.8-Flash-Next',
+    'aihorde:koboldcpp/Qwen/Qwen3.8-27B',
+    'aihorde:lmstudio/Qwen3.6-35B-A3B',
+    'aihorde:koboldcpp/Qwen3-14B',
+    'aihorde:koboldcpp/Qwen2.5-Coder-3B-Instruct',
+    'aihorde:koboldcpp/Phi-3.5-mini-instruct',
+    'aihorde:koboldcpp/gemma-3-4b-it-Q4_K_M',
+    'aihorde:koboldcpp/Llama-3.2-3B-Instruct',
+    'aihorde:koboldcpp/Qwen3-1.7B'
+  ];
+  const env = {
+    FREELLMAPI_BASE_URL: 'http://127.0.0.1:3001/v1',
+    FREELLMAPI_API_KEY: 'test-key',
+    FREELLMAPI_FREE_ONLY_CONFIRMED: 'true',
+    FREELLMAPI_FREE_ONLY_CONFIRMED_ON: today,
+    FREELLMAPI_ALLOWED_MODELS: [...ids, 'ovh:DeepSeek-V4.1-Flash-1017'].join(',')
+  };
+  const calls = [];
+  const service = createAIService(env, async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'GET') {
+      return ok({ data: [
+        ...ids.map((id, index) => ({
+          id,
+          execution_status: index === 8 ? 'exhausted' : 'ready',
+          supports_vision: false,
+          supports_tools: false
+        })),
+        { id: 'ovh:DeepSeek-V4.1-Flash-1017', execution_status: 'ready' }
+      ] });
+    }
+    assert.equal(url, 'http://127.0.0.1:3001/v1/chat/completions');
+    return ok({ choices: [{ message: { content: 'READY' } }] });
+  });
+
+  const available = await service.listModels('freellmapi');
+  assert.deepEqual(available.map(model => model.id).sort(), ids.slice(0, 8).sort());
+  await assert.rejects(service.generateText('freellmapi', 'ovh:DeepSeek-V4.1-Flash-1017', 'test'), /not in the permitted/);
+  assert.equal(await service.generateText('freellmapi', ids[1], 'test'), 'READY');
+  assert.equal(JSON.parse(calls.at(-1).options.body).model, ids[1]);
+  await assert.rejects(service.listModels('freellmapi', 'image'), /does not support/);
+  assert.equal(calls.filter(call => call.options.method === 'POST').length, 1);
+});
+
+test('FreeLLMAPI payment-required responses stop without retries or fallback', async () => {
+  const calls = [];
+  const service = createAIService({
+    FREELLMAPI_BASE_URL: 'http://127.0.0.1:3001/v1',
+    FREELLMAPI_API_KEY: 'test-key',
+    FREELLMAPI_FREE_ONLY_CONFIRMED: 'true',
+    FREELLMAPI_FREE_ONLY_CONFIRMED_ON: today,
+    FREELLMAPI_ALLOWED_MODELS: 'aihorde:koboldcpp/Qwen3-14B'
+  }, async (url, options) => {
+    calls.push(options.method);
+    if (options.method === 'GET') {
+      return ok({ data: [{ id: 'aihorde:koboldcpp/Qwen3-14B', execution_status: 'ready' }] });
+    }
+    return Response.json({ error: 'payment required' }, { status: 402 });
+  });
+
+  await assert.rejects(service.generateText('freellmapi', 'aihorde:koboldcpp/Qwen3-14B', 'test'),
+    error => error.status === 402 && /No paid fallback/.test(error.message));
+  assert.deepEqual(calls, ['GET', 'POST']);
+});

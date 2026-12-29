@@ -97,3 +97,21 @@ test('payment-required errors are explicit and do not retry or fall back', async
   await assert.rejects(service.generateText('openrouter', modelId, 'test'), error => error.status === 402 && !error.message.includes('private message'));
   assert.deepEqual(calls, ['GET', 'GET', 'POST']);
 });
+
+test('FreeLLMAPI directory shows AI Horde text candidates and keeps OVH planning-only', () => {
+  const directory = getAIProviderDirectory(aiProviders({}));
+  const gateway = directory.find(provider => provider.id === 'freellmapi');
+  const hordeModels = gateway.models.filter(model => model.id.startsWith('aihorde:'));
+  assert.equal(hordeModels.length, 9);
+  assert.ok(hordeModels.every(model => model.testable === false));
+  assert.ok(hordeModels.some(model => model.name === 'Qwen3.8 27B' && model.recommendedTasks.includes('highlight')));
+  assert.ok(hordeModels.some(model => model.name === 'Qwen2.5 Coder 3B' && model.recommendedTasks.includes('coding')));
+  assert.ok(hordeModels.some(model => model.name === 'Phi 3.5 Mini' && model.recommendedTasks.includes('summarization')));
+
+  const ovh = directory.find(provider => provider.id === 'ovh');
+  assert.ok(ovh.models.some(model => model.id === 'ovh:DeepSeek-V4.1-Flash-1017'));
+  assert.ok(ovh.models.every(model => model.testable === false));
+  for (const task of ['analytics', 'reasoning', 'coding', 'summarization']) {
+    assert.ok(aiTasks.some(item => item.id === task && item.kind === 'text'));
+  }
+});

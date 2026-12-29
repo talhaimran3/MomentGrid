@@ -7,6 +7,19 @@ const agnesModel = 'agnes-3.0-flash';
 const requestyModels = ['google/gemma-4-31b-it', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'];
 // Hosted chat models documented by NVIDIA. Access depends on the developer key.
 const nvidiaModels = ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3-ultra-550b-a55b'];
+// Exact AI Horde handles observed in the FreeLLMAPI catalogue. OVH and all other
+// providers remain excluded from this free-first integration.
+const aihordeModels = [
+  'Qwen/Qwen3.8-Flash-Next',
+  'koboldcpp/Qwen/Qwen3.8-27B',
+  'lmstudio/Qwen3.6-35B-A3B',
+  'koboldcpp/Qwen3-14B',
+  'koboldcpp/Qwen2.5-Coder-3B-Instruct',
+  'koboldcpp/Phi-3.5-mini-instruct',
+  'koboldcpp/gemma-3-4b-it-Q4_K_M',
+  'koboldcpp/Llama-3.2-3B-Instruct',
+  'koboldcpp/Qwen3-1.7B'
+];
 const agnesMedia = { image: ['agnes-image-2.0-flash', 'agnes-image-2.1-flash', 'agnes-image-2.5-flash'], video: ['agnes-video-2.5-flash'] };
 const has = value => typeof value === 'string' && value.trim() !== '';
 
@@ -31,7 +44,7 @@ function gatewayModels(env) {
   // Restrict exact, documented text-only candidates. The operator must also disable paid fallback.
   const allowlists = {
     groq: groqModels, google: geminiModels, gemini: geminiModels,
-    agnes: [agnesModel], requesty: requestyModels, nvidia: nvidiaModels
+    agnes: [agnesModel], requesty: requestyModels, nvidia: nvidiaModels, aihorde: aihordeModels
   };
   return (env.FREELLMAPI_ALLOWED_MODELS || '').split(',').map(id => id.trim()).filter(id => {
     const colon = id.indexOf(':');
@@ -44,6 +57,10 @@ function gatewayModels(env) {
 }
 
 export const aiTasks = [
+  { id: 'analytics', name: 'Analytics and reporting', kind: 'text' },
+  { id: 'reasoning', name: 'Complex reasoning', kind: 'text' },
+  { id: 'coding', name: 'AI coding assistance', kind: 'text' },
+  { id: 'summarization', name: 'Summarization', kind: 'text' },
   { id: 'highlight', name: 'AI highlight detection', kind: 'text' },
   { id: 'ranking', name: 'Clip ranking and scoring', kind: 'text' },
   { id: 'research', name: 'Content research analysis', kind: 'text' },
