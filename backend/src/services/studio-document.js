@@ -44,6 +44,7 @@ export function validateDocument(doc) {
       number(clip.end, clip.start + 0.01, asset.duration));
     check(clip.label === undefined || text(clip.label, 60));
     check(clip.caption === undefined || text(clip.caption, 180));
+    check(clip.commentary === undefined || text(clip.commentary, 180));
     check(clip.speed === undefined || number(clip.speed, 0.5, 2));
     check(clip.volume === undefined || number(clip.volume, 0, 100));
     check(clip.fit === undefined || ['contain', 'cover'].includes(clip.fit));
