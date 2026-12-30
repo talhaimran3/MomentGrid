@@ -47,3 +47,9 @@ export const searchResearchVideos = (body, csrfToken) => post('/research/search'
 export const startResearchRun = (body, csrfToken) => post('/research/runs', body, csrfToken);
 export const getResearchRuns = () => request('/research/runs');
 export const getResearchRun = id => request('/research/runs/' + encodeURIComponent(id));
+
+export const getAIDashboard = () => request('/notifications');
+export const markAINotificationRead = (id, csrfToken) => post('/notifications/' + encodeURIComponent(id) + '/read', {}, csrfToken);
+export const markAllAINotificationsRead = csrfToken => post('/notifications/read-all', {}, csrfToken);
+export const confirmAIAssistantAction = (id, csrfToken) => post('/actions/' + encodeURIComponent(id) + '/confirm', { confirm: true }, csrfToken);
+export const cancelAIAssistantAction = (id, csrfToken) => post('/actions/' + encodeURIComponent(id) + '/cancel', {}, csrfToken);
