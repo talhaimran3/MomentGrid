@@ -111,7 +111,14 @@ export function createAIRouter(env = process.env, service, db) {
     try {
       const conversation = await store.aiChatThread.findFirst({
         where: { id: req.params.id, owner: req.user.email.toLowerCase() },
-        include: { messages: { orderBy: { createdAt: 'asc' }, take: 100 } }
+        select: {
+          id: true, title: true, provider: true, model: true, consentedAt: true,
+          consentedProvider: true, createdAt: true, updatedAt: true,
+          messages: {
+            orderBy: { createdAt: 'asc' }, take: 100,
+            select: { id: true, role: true, content: true, tools: true, createdAt: true }
+          }
+        }
       });
       if (!conversation) return res.status(404).json({ error: 'Conversation not found.' });
       res.json({ conversation });
