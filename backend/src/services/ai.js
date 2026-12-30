@@ -103,6 +103,7 @@ class AIError extends Error {
   constructor(status, message) {
     super(message);
     this.status = status;
+    this.safeMessage = true;
   }
 }
 
@@ -145,15 +146,31 @@ function createAIServiceForEnvironment(env, fetcher) {
       });
       if (onHeaders) onHeaders(response.headers);
       if (!response.ok) {
-        if (response.status === 402) throw new AIError(402, 'Provider requires payment or credits. No paid fallback was attempted.');
-        if (response.status === 429) throw new AIError(429, 'Provider quota or rate limit reached. No paid fallback was attempted.');
-        if ([401, 403].includes(response.status)) throw new AIError(502, 'Provider denied access. Check credentials and free-tier eligibility.');
-        throw new AIError(502, 'Provider request failed. Check configuration and model availability.');
+        const status = response.status;
+        if (status === 402) throw new AIError(402, 'Provider requires payment or credits. No paid fallback was attempted (HTTP 402).');
+        if (status === 429) throw new AIError(429, 'Provider quota or rate limit reached (HTTP 429). No paid fallback was attempted.');
+        if ([401, 403].includes(status)) throw new AIError(502, `Provider denied access (HTTP ${status}). Check credentials, project access and free-tier eligibility.`);
+        if ([400, 404, 405, 415, 422].includes(status)) {
+          throw new AIError(502, `Provider rejected the model request (HTTP ${status}). Check model availability and API compatibility.`);
+        }
+        if (status === 408 || status === 504) throw new AIError(504, `Provider request timed out (HTTP ${status}). Try again later.`);
+        if (status >= 500) throw new AIError(502, `Provider service returned an error (HTTP ${status}). Try again later.`);
+        throw new AIError(502, `Provider request failed (HTTP ${status}). Check provider configuration.`);
       }
-      return await response.json();
+      try {
+        return await response.json();
+      } catch {
+        throw new AIError(502, 'Provider returned an invalid or unreadable response.');
+      }
     } catch (error) {
       if (error instanceof AIError) throw error;
-      throw new AIError(502, 'Provider unavailable or timed out.');
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new AIError(504, 'Provider request timed out. Check provider availability and try again.');
+      }
+      if (error instanceof TypeError) {
+        throw new AIError(502, 'Could not connect to provider API. Check network access and provider availability.');
+      }
+      throw new AIError(502, 'Provider request failed before a valid response was received.');
     }
   }
 
