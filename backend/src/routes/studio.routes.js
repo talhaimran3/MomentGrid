@@ -132,6 +132,9 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     if (!['scenes', 'voiceover', 'moments'].includes(kind) && !duration) fail(400, 'Add a video or image before processing.');
     if (kind === 'voiceover' && (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000)) fail(400, 'Enter voiceover text between 1 and 5,000 characters.');
     if (['render', 'extract'].includes(kind) && ![720, 1080].includes(resolution)) fail(400, 'Unsupported resolution.');
+    if (kind === 'render' && doc.mode === 'Ranking Videos' && doc.design.ratio !== '9:16') {
+      fail(400, 'Choose a 9:16 canvas before exporting a vertical Ranking Studio MP4.');
+    }
     if (kind === 'transcription' && !doc.clips.some(c => c.id === clipId && doc.assets.find(a => a.id === c.assetId)?.kind === 'video')) fail(400, 'Select a video clip.');
     if (kind === 'extract') {
       validateSelection(doc, clipIds);
