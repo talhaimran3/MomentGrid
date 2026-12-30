@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { executeAssistantTool, runAssistantTurn } from '../src/services/ai-chat.js';
+
+const owner = 'owner@example.com';
+const other = 'other@example.com';
+const now = new Date('2026-12-30T10:00:00.000Z');
+
+function fixture() {
+  const projects = [
+    { id: 'project-owned', owner, document: {
+      name: 'Ranking moments', mode: 'Ranking Videos',
+      design: { ratio: '9:16', title: 'Top moments' },
+      clips: [{ id: 'clip-1', rank: 1, label: 'First clip', start: 0, end: 8 }],
+      assets: [{ id: 'asset-1', name: 'source.mp4', kind: 'video', duration: 8 }]
+    }, updatedAt: now },
+    { id: 'project-private', owner: other, document: { name: 'Private project', clips: [], assets: [] }, updatedAt: now }
+  ];
+  const jobs = [{
+    id: 'job-1', projectId: 'project-owned', kind: 'render', state: 'failed', progress: 35,
+    result: { diagnostic: { stage: 'Render', code: 'FFPROBE_MISSING', detail: 'ffprobe could not be found' } }, createdAt: now
+  }];
+  const messages = [];
+  const usageEvents = [];
+  const thread = { id: 'thread-1', owner, title: 'New conversation', provider: 'gemini', model: 'gemini-3.1-flash-lite' };
+  const db = {
+    studioProject: {
+      async findMany({ where }) { return projects.filter(project => project.owner === where.owner); },
+      async findFirst({ where }) { return projects.find(project => project.id === where.id && project.owner === where.owner) || null; }
+    },
+    studioJob: {
+      async findMany({ where }) {
+        const ids = where.projectId?.in || [where.projectId];
+        return jobs.filter(job => ids.includes(job.projectId));
+      }
+    },
+    aiRoutingPolicy: { async findUnique() { return null; } },
+    aiUsageEvent: {
+      async create({ data }) { const row = { ...data, id: String(usageEvents.length), createdAt: now }; usageEvents.push(row); return row; },
+      async update({ where, data }) { Object.assign(usageEvents.find(row => row.id === where.id), data); }
+    },
+    aiChatMessage: {
+      async create({ data }) { const row = { ...data, id: 'message-' + messages.length, createdAt: new Date(now.getTime() + messages.length) }; messages.push(row); return row; },
+      async findMany() { return [...messages].sort((a, b) => b.createdAt - a.createdAt); }
+    },
+    aiChatThread: {
+      async update({ data }) { Object.assign(thread, data); return { ...thread }; }
+    }
+  };
+  return { db, messages, usageEvents, thread };
+}
+
+test('read-only project tools return only projects owned by the signed-in user', async () => {
+  const { db } = fixture();
+  const result = await executeAssistantTool('list_projects', {}, { owner, db });
+  assert.equal(result.count, 1);
+  assert.equal(result.projects[0].id, 'project-owned');
+  assert.equal(result.projects[0].name, 'Ranking moments');
+  assert.ok(!JSON.stringify(result).includes('project-private'));
+});
+
+test('project detail and recent-job tools are scoped to the signed-in user', async () => {
+  const { db } = fixture();
+  const detail = await executeAssistantTool('get_project_details', { projectId: 'project-owned' }, { owner, db });
+  assert.equal(detail.rankedClips[0].label, 'First clip');
+  assert.equal(detail.recentJobs[0].diagnostic.code, 'FFPROBE_MISSING');
+  const hidden = await executeAssistantTool('get_project_details', { projectId: 'project-private' }, { owner, db });
+  assert.deepEqual(hidden, { error: 'Project not found in this account.' });
+  const recent = await executeAssistantTool('get_recent_jobs', {}, { owner, db });
+  assert.equal(recent.jobs.length, 1);
+  assert.equal(recent.jobs[0].project, 'Ranking moments');
+});
+
+test('assistant can call one read-only project tool and then return a stored final response', async () => {
+  const { db, messages, usageEvents, thread } = fixture();
+  const prompts = [];
+  let attempt = 0;
+  const ai = {
+    async generateTextDetailed(provider, model, prompt) {
+      prompts.push(prompt);
+      attempt++;
+      return {
+        output: attempt === 1
+          ? JSON.stringify({ type: 'tool_call', name: 'list_projects', arguments: {} })
+          : JSON.stringify({ type: 'final', message: 'You have one project called Ranking moments.' }),
+        usage: { inputTokens: 30, outputTokens: 15, totalTokens: 45 }
+      };
+    }
+  };
+  const result = await runAssistantTurn({
+    thread: { ...thread },
+    owner,
+    message: 'Show my projects',
+    db,
+    ai
+  });
+  assert.equal(attempt, 2);
+  assert.equal(result.message.content, 'You have one project called Ranking moments.');
+  assert.deepEqual(result.message.tools, ['list_projects']);
+  assert.equal(messages.length, 2);
+  assert.equal(messages[0].role, 'user');
+  assert.equal(messages[1].role, 'assistant');
+  assert.equal(usageEvents.length, 2);
+  assert.ok(prompts[1].includes('Ranking moments'));
+  assert.equal(result.thread.title, 'Show my projects');
+});
