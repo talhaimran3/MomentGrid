@@ -135,6 +135,7 @@ export default function AssistantPage() {
     let active = true;
     setModelsLoading(true);
     setModels([]);
+    setSelectedModel('');
     getAIModels(selectedProvider, 'text')
       .then(data => {
         if (!active) return;
@@ -244,8 +245,13 @@ export default function AssistantPage() {
       getAIUsage().then(setUsage).catch(() => {});
     } catch (err) {
       setError(err.message || 'The assistant could not complete this reply.');
+      setDraft(message);
       if (conversationId) {
-        getAIConversation(conversationId).then(data => setMessages(data.conversation.messages || [])).catch(() => {});
+        getAIConversation(conversationId).then(data => {
+          const savedMessages = data.conversation.messages || [];
+          setMessages(savedMessages);
+          if (savedMessages.some(item => item.role === 'user' && item.content === message)) setDraft('');
+        }).catch(() => {});
       }
     } finally {
       setSending(false);
@@ -313,7 +319,7 @@ export default function AssistantPage() {
             <h2>What would you like to know?</h2>
             <p>Your assistant can read your own MomentGrid project list, project details, recent processing jobs and AI usage. It cannot change anything in this first version.</p>
             <div className="mg-assistant-prompts">
-              {['Show my recent projects', 'Did any rendering jobs fail?', 'How much AI usage have I used today?'].map(prompt => <button type="button" key={prompt} disabled={!selectedModel || sending} onClick={() => sendMessage(prompt)}>{prompt} <span>↗</span></button>)}
+              {['Show my recent projects', 'Did any rendering jobs fail?', 'How much AI usage have I used today?'].map(prompt => <button type="button" key={prompt} disabled={!selectedModel || modelsLoading || sending} onClick={() => sendMessage(prompt)}>{prompt} <span>↗</span></button>)}
             </div>
           </div> : messages.map(message => <article className={'mg-assistant-message ' + (message.role === 'user' ? 'user' : 'assistant')} key={message.id}>
             <div className="mg-assistant-message-label">{message.role === 'user' ? 'You' : 'MomentGrid AI'}</div>
@@ -326,10 +332,10 @@ export default function AssistantPage() {
 
         <form className="mg-assistant-composer" onSubmit={event => { event.preventDefault(); sendMessage(); }}>
           {(!activeId || selectedProvider !== activeConversation?.consentedProvider) && <label className="mg-assistant-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/> I agree that my messages and relevant read-only MomentGrid project information may be sent to {selectedProviderInfo?.name || 'the selected AI provider'} to answer my questions.</label>}
-          <textarea ref={textareaRef} rows="3" maxLength={5000} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={selectedModel ? 'Ask about your MomentGrid workspace…' : 'Connect a free provider and load a model in AI Models first.'} disabled={!selectedModel || sending}/>
+          <textarea ref={textareaRef} rows="3" maxLength={5000} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={selectedModel ? 'Ask about your MomentGrid workspace…' : 'Connect a free provider and load a model in AI Models first.'} disabled={!selectedModel || modelsLoading || sending}/>
           <div className="mg-assistant-composer-bottom">
             <small>Enter to send · Shift + Enter for a new line · Read-only tools</small>
-            <button type="submit" className="mg-assistant-send" disabled={!draft.trim() || !selectedModel || sending || ((!activeId || selectedProvider !== activeConversation?.consentedProvider) && !consent)}>{sending ? 'Thinking…' : 'Send ↑'}</button>
+            <button type="submit" className="mg-assistant-send" disabled={!draft.trim() || !selectedModel || modelsLoading || sending || ((!activeId || selectedProvider !== activeConversation?.consentedProvider) && !consent)}>{sending ? 'Thinking…' : 'Send ↑'}</button>
           </div>
         </form>
       </main>
