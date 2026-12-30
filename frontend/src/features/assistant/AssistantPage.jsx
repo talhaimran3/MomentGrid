@@ -162,9 +162,11 @@ export default function AssistantPage() {
   async function refreshQuota() {
     setRefreshingQuota(true);
     try {
-      const data = await getAIUsage(true);
+      const data = await getAIUsage(selectedProvider === 'openrouter');
       setUsage(data);
-      setNotice('Provider quota snapshot refreshed.');
+      setNotice(selectedProvider === 'openrouter'
+        ? 'OpenRouter provider balance refreshed.'
+        : 'MomentGrid usage refreshed. Live provider balances are available only where the provider reports them.');
       setError('');
     } catch (err) { setError(err.message); }
     finally { setRefreshingQuota(false); }
@@ -309,7 +311,7 @@ export default function AssistantPage() {
               <small>{selectedModel || 'Select an AI model'}</small>
               <small>{ring.detail}</small>
             </div>
-            <button type="button" className="mg-assistant-refresh" disabled={refreshingQuota || !selectedProvider} onClick={refreshQuota} title="Refresh provider quota">{refreshingQuota ? '…' : '↻'}</button>
+            <button type="button" className="mg-assistant-refresh" disabled={refreshingQuota || !selectedProvider} onClick={refreshQuota} title={selectedProvider === 'openrouter' ? 'Refresh usage and OpenRouter balance' : 'Refresh MomentGrid usage'}>{refreshingQuota ? '…' : '↻'}</button>
           </div>
         </div>
 
