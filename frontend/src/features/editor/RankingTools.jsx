@@ -70,6 +70,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
       </div>
       <input className="studio-input" aria-label="Rank label" placeholder="Rank label" maxLength={60} value={clip.label || ''} onChange={e => onPatch(clip.id, { label: e.target.value })}/>
       <input className="studio-input" aria-label="Clip caption" placeholder="Clip caption" maxLength={180} value={clip.caption || ''} onChange={e => onPatch(clip.id, { caption: e.target.value })}/>
+      {clip.commentary && <p className="studio-small"><strong>AI commentary:</strong> {clip.commentary}</p>}
     </div>)}
     <h3>AI hook and clip commentary</h3>
     <p className="studio-muted studio-small">Uses locally transcribed speech plus your clip labels and captions. It does not visually understand the footage or predict virality.</p>
