@@ -254,7 +254,7 @@ export async function executeAssistantTool(name, args, { owner, db, queue, threa
         projectName: clipText(asObject(project.document).name, 100) || 'Untitled project',
         jobKind: previousRecord.kind,
         status: 'pending',
-        expiresAt: approval.expiresAt
+        expiresAt: approval.expiresAt.toISOString()
       },
       message: 'Retry is eligible. Waiting for the signed-in user to confirm.'
     };
