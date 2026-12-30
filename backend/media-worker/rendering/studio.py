@@ -184,11 +184,15 @@ def render(doc, resolution, output_format="mp4"):
     rendered_frames = 0
     segments = []
     ranking = doc["mode"] == "Ranking Videos"
+    legacy_ranking = design.get("ranking", {})
     config = {"activeColor": "#ffcf55", "hiddenColor": "#888888", "listColor": "#ffffff",
               "highlight": "", "font": "sans-serif", "fontSize": 42, "videoTop": 43,
               "videoHeight": 54, "videoLeft": 0, "videoRight": 0, "videoFit": "",
-              "listTop": 13, "listBottom": None, "listLeft": 5, "listRight": 5,
-              "listSpacing": 0, "reveal": True, **design.get("ranking", {})}
+              "listPosition": "above-video", "listTop": 13, "listBottom": None,
+              "listLeft": 5, "listRight": 5, "listSpacing": 0, "reveal": True,
+              **legacy_ranking}
+    if "listPosition" not in legacy_ranking:
+        config["listPosition"] = "custom" if legacy_ranking.get("listBottom") is not None else "above-video"
     ranked = [c for c in doc["clips"] if c.get("role", "rank") == "rank"]
     used_ranks = {c.get("rank") for c in ranked if c.get("rank") is not None}
     free_ranks = iter(n for n in range(1, len(doc["clips"]) + 1) if n not in used_ranks)
@@ -260,10 +264,23 @@ def render(doc, resolution, output_format="mp4"):
         if is_rank:
             scale += (',' + title_filter(f'title-{index}.ass', 0.025, length) if typography and design['title'] else label(design['title'], 'h*0.025', design['textColor'], design['fontSize'] * resolution / 1080, '(w-tw)/2', config['font']))
             scale += label(config["highlight"], "h*0.075", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
-            list_top = height * config["listTop"] / 100
-            list_bottom_percent = config["listBottom"]
-            if list_bottom_percent is None:
-                list_bottom_percent = config["videoTop"] if config["videoTop"] > config["listTop"] else 100
+            video_top_percent = config["videoTop"]
+            video_bottom_percent = min(100, video_top_percent + config["videoHeight"])
+            if config["listPosition"] == "below-video":
+                list_top_percent, list_bottom_percent = video_bottom_percent, 100
+            elif config["listPosition"] == "over-video":
+                list_top_percent, list_bottom_percent = video_top_percent, video_bottom_percent
+            elif config["listPosition"] == "custom":
+                list_top_percent = config["listTop"]
+                list_bottom_percent = config["listBottom"]
+                if list_bottom_percent is None:
+                    list_bottom_percent = video_top_percent if video_top_percent > list_top_percent else 100
+            else:
+                # Keep the list in the space above the video, even when the
+                # user moves the video higher than the default list top.
+                list_top_percent = min(config["listTop"], max(0, video_top_percent - 1))
+                list_bottom_percent = video_top_percent
+            list_top = height * list_top_percent / 100
             list_bottom = height * list_bottom_percent / 100
             available = max(20, list_bottom - list_top)
             row_gap = height * config["listSpacing"] / 100
