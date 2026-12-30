@@ -13,6 +13,7 @@ export const workspaceSections = [
   { label: 'Production', links: [
     { path: '/media-library', name: 'Media Library', icon: 'media' },
     { path: '/studio', name: 'Studio', icon: 'studio' },
+    { path: '/automation', name: 'Automation Studio', icon: 'spark' },
     { path: '/processing', name: 'Processing', icon: 'queue' },
     { path: '/approvals', name: 'Approvals', icon: 'check' },
   ] },

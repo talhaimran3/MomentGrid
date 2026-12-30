@@ -57,7 +57,7 @@ export function createPublishingRouter(db = prisma, storage = createR2Storage, q
     return job;
   }
   async function projectList(req) {
-    return db.studioProject.findMany({ where: { owner: owner(req) }, include: { assets: true, jobs: { where: { state: 'completed', kind: { in: ['render', 'extract'] } } } } });
+    return db.studioProject.findMany({ where: { owner: owner(req) }, include: { assets: true, jobs: { where: { state: 'completed', kind: { in: ['render', 'extract', 'workflow'] } } } } });
   }
   async function source(req, data) {
     if (!data || ![data.projectId, data.jobId, data.fileId].every(validId)) fail(400, 'Select a completed export.');
@@ -133,6 +133,7 @@ export function createPublishingRouter(db = prisma, storage = createR2Storage, q
     async function save(tx) {
       if (approving) {
         const { job: render, file, thumbnailId } = await reviewExport(tx, job, data.thumbnailKey);
+        if (render.kind === 'workflow' && render.result.approvedETag !== head.ETag) fail(409, 'Export changed. Review a fresh render.');
         const permissions = checkPermissions(file.quality, thumbnailId, req.body.permissions);
         const review = { draftId: job.id, owner: job.owner, channelId: data.channelId,
           approvedAt: data.approvedAt.toISOString(), thumbnailId, permissions };

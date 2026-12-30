@@ -63,7 +63,7 @@ export function Processing() {
   }
   return <Page title="Processing" description="Track durable job state. Only waiting Studio jobs can be cancelled; uploads must never be retried blindly." refresh={refresh} error={error || actionError}>
     {!data ? <p>Loading jobs…</p> : <>
-      <section className="mg-ai-panel"><h2>Studio jobs</h2>{!data.studio.length && <p>No jobs yet.</p>}{data.studio.map(job => <div className="mg-project-row" key={job.id}><div><strong>{job.label} · {job.kind}</strong><p>{job.status} · {job.progress}%</p>{job.error && <p>{job.error}</p>}</div><div>{job.status === 'waiting' && <button disabled={busy} onClick={() => cancel(job)}>Cancel</button>} {job.status === 'failed' && job.kind !== 'moments' && <button disabled={busy} onClick={() => retry(job)}>Retry unchanged job</button>} <Link to={'/studio?project=' + job.projectId}>{job.status === 'failed' ? 'Review and rerun in Studio' : 'Open Studio'}</Link></div></div>)}</section>
+      <section className="mg-ai-panel"><h2>Studio jobs</h2>{!data.studio.length && <p>No jobs yet.</p>}{data.studio.map(job => <div className="mg-project-row" key={job.id}><div><strong>{job.label} · {job.kind}</strong><p>{job.status} · {job.progress}%</p>{job.error && <p>{job.error}</p>}</div><div>{job.kind === 'workflow' ? <Link to="/automation">Manage run</Link> : <>{job.status === 'waiting' && <button disabled={busy} onClick={() => cancel(job)}>Cancel</button>} {job.status === 'failed' && job.kind !== 'moments' && <button disabled={busy} onClick={() => retry(job)}>Retry unchanged job</button>} <Link to={'/studio?project=' + job.projectId}>{job.status === 'failed' ? 'Review and rerun in Studio' : 'Open Studio'}</Link></>}</div></div>)}</section>
       <section className="mg-ai-panel"><h2>Research</h2>{data.research.map(job => <div key={job.id}><p>{job.topic} · {job.status}</p>{job.error && <p>{job.error}</p>}</div>)}<Link to="/research">Open Research</Link></section>
       <section className="mg-ai-panel"><h2>Publishing</h2>{data.publishing.map(job => <p key={job.id}>{job.title} · {job.status} · Analysis: {job.analysisState}</p>)}<Link to="/publishing">Open Publishing</Link></section>
     </>}
@@ -76,6 +76,7 @@ export function Approvals() {
   useEffect(() => { refresh(); }, []);
   const jobs = (data?.jobs || []).filter(job => ['DRAFT','PENDING_APPROVAL','APPROVED','FAILED'].includes(job.status));
   return <Page title="Approvals" description="Review publishing drafts. Rights, disclosure and explicit approval are required in Publishing." refresh={refresh} error={error}>
+    <Link to="/automation">Review automated productions</Link>
     <section className="mg-ai-panel">{!data ? <p>Loading drafts…</p> : !jobs.length ? <p>No drafts awaiting review.</p> : jobs.map(job => <div className="mg-project-row" key={job.id}><div><strong>{job.title}</strong><p>{job.status} · {job.privacyStatus}</p></div><Link to={"/publishing?draft=" + encodeURIComponent(job.id)}>Review in Publishing</Link></div>)}<Link to="/publishing">Create or review drafts</Link></section>
   </Page>;
 }

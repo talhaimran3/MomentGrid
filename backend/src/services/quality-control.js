@@ -51,4 +51,5 @@ export async function verifyApproval(db, record) {
       review.channelId !== record.channelId || review.thumbnailId !== thumbnailId ||
       review.approvedAt !== record.approvedAt.toISOString()) fail(409, 'Approval does not match this export.');
   checkPermissions(file.quality, thumbnailId, review.permissions);
+  if (job.kind === 'workflow') return job.result.approvedETag;
 }

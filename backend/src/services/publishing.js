@@ -6,14 +6,18 @@ export function fail(status, message) {
 
 export function exportFiles(job) {
   if (job.state !== 'completed' || !validId(job.id) || !validId(job.projectId)) return [];
-  const files = job.kind === 'render'
-    ? [{ id: job.id, label: 'Full video', format: 'mp4', size: job.result?.size, quality: job.result?.quality }]
+  const automated = job.kind === 'workflow';
+  if (automated && (!job.result?.approvedAt || !job.result.etag || job.result.approvedETag !== job.result.etag)) return [];
+  const full = automated || job.kind === 'render';
+  const label = automated ? 'Automated draft ' + job.id.slice(0,8) : 'Full video';
+  const files = full
+    ? [{ id: job.id, label, format: 'mp4', size: job.result?.size, quality: job.result?.quality }]
     : job.kind === 'extract' && Array.isArray(job.result?.files) ? job.result.files : [];
   return files.filter(f => validId(f.id) && ['mp4', 'webm'].includes(f.format) &&
     Number.isSafeInteger(f.size) && f.size > 0 && f.size <= MAX_OUTPUT).map(f => ({
     id: f.id, jobId: job.id, projectId: job.projectId, label: f.label || 'Clip',
     format: f.format, size: f.size, quality: f.quality,
-    key: job.kind === 'render' ? outputKey(job.projectId, job.id) : clipKey(job.projectId, job.id, f.id, f.format)
+    key: full ? outputKey(job.projectId, job.id) : clipKey(job.projectId, job.id, f.id, f.format)
   }));
 }
 

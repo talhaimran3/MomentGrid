@@ -109,13 +109,14 @@ export async function processPublishingUpload(job, db = prisma, makeStorage = cr
     const connection = await db.youtubeConnection.findUnique({ where: { id: 'owner' } });
     if (!connection || connection.channelId !== record.channelId) throw new Error('Connected channel changed. Review before publishing.');
     if (record.scheduledAt && record.scheduledAt <= new Date(Date.now() + 60000)) throw new Error('Schedule expired before upload. No video was submitted.');
-    await verifyApproval(db, record);
+    const approvedETag = await verifyApproval(db, record);
     const youtube = await makeYoutube(connection);
     const channels = await youtube.channels.list({ part: ['id'], mine: true, maxResults: 50 });
     if (!channels.data.items?.some(c => c.id === record.channelId)) throw new Error('Connected channel could not be verified.');
     const storage = makeStorage();
     const object = await download(record, storage);
     body = object.Body;
+    if (approvedETag && object.ETag !== approvedETag) throw new Error("Export changed after approval.");
     await db.publishingJob.update({ where: { id }, data: { attemptCount: { increment: 1 }, lastAttemptAt: new Date() } });
     inserted = true;
     await job.updateProgress(15);

@@ -224,3 +224,20 @@ test('permissions cover every distinct source and custom thumbnail exactly once'
   assert.throws(() => checkPermissions(report,'image',[entries[0],entries[1],entries[1]]));
   assert.throws(() => checkPermissions(report,'image',[entries[0],entries[1],{id:'image',basis:'unknown'}]));
 });
+
+test('workflow upload checks the downloaded R2 version even for a same-size replacement', async () => {
+  const {record,job,db,render} = fixture();
+  render.kind = 'workflow';
+  Object.assign(render.result,{approvedAt:new Date().toISOString(),etag:'original',approvedETag:'original'});
+  let uploads = 0;
+  const storage = () => ({get:async () => ({
+    Body:Readable.from([Buffer.from('new')]),ContentLength:3,ETag:'changed'
+  })});
+  const youtube = async () => ({
+    channels:{list:async () => ({data:{items:[{id:'channel'}]}})},
+    videos:{insert:async () => {uploads++;}}
+  });
+  await assert.rejects(processPublishingUpload(job,db,storage,youtube));
+  assert.equal(uploads,0);
+  assert.equal(record.status,'FAILED');
+});

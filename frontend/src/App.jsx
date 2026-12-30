@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import ResearchPage from "./features/research/ResearchPage.jsx";
 import AIModelsPage from "./features/settings/AIModelsPage.jsx";
@@ -9,9 +9,12 @@ import Dashboard from "./features/dashboard/Dashboard.jsx";
 import WorkspaceSection, { pendingSections } from "./features/dashboard/WorkspaceSection.jsx";
 import { MediaLibrary, Processing, Approvals, WorkspaceSettings, Analytics, Planner } from "./features/dashboard/ProductionPages.jsx";
 import PublishingPage from "./features/publishing/PublishingPage.jsx";
-import Studio from "./features/editor/Studio.jsx";
+
 import GitHubWorkspace from "./features/github/GitHubWorkspace.jsx";
 import { getSession, startGoogleSignIn, finishGoogleSignIn } from "./api/auth.js";
+const Automation = lazy(() => import('./features/automation/Automation.jsx'));
+const Studio = lazy(() => import('./features/editor/Studio.jsx'));
+
 
 const authErrors = {
   invalid_state:
@@ -186,6 +189,7 @@ export default function App() {
           <Route key={section.path} path={section.path} element={<AppLayout email={session.email}><WorkspaceSection section={section} /></AppLayout>} />
         ))}
         <Route path="/media-library" element={<AppLayout email={session.email}><MediaLibrary /></AppLayout>} />
+        <Route path="/automation" element={<AppLayout email={session.email}><Suspense fallback={<p role="status">Loading automation…</p>}><Automation /></Suspense></AppLayout>} />
         <Route path="/processing" element={<AppLayout email={session.email}><Processing /></AppLayout>} />
         <Route path="/analytics" element={<AppLayout email={session.email}><Analytics /></AppLayout>} />
         <Route path="/planner" element={<AppLayout email={session.email}><Planner /></AppLayout>} />
@@ -195,7 +199,7 @@ export default function App() {
         <Route path="/publishing" element={<AppLayout email={session.email}><PublishingPage /></AppLayout>} />
         <Route path="/projects" element={<AppLayout email={session.email}><Projects /></AppLayout>} />
         <Route path="/ai-models" element={<AppLayout email={session.email}><AIModelsPage /></AppLayout>} />
-        <Route path="/studio" element={<Studio />} />
+        <Route path="/studio" element={<Suspense fallback={<p role="status">Loading Studio…</p>}><Studio /></Suspense>} />
         <Route
           path="/connections"
           element={<AppLayout email={session.email}><ConnectionsPage /></AppLayout>}

@@ -37,7 +37,7 @@ export function createR2Storage(config = process.env) {
   return {
     async put(key, body, contentType, length = body.length) {
       validateKey(key);
-      await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, ContentLength: length }));
+      return client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, ContentLength: length }));
     },
     async get(key) {
       validateKey(key);

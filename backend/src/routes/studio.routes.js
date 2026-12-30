@@ -50,7 +50,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const assets = await Promise.all(item.document.assets.map(async a => ({
       ...a, url: saved.has(a.id) ? await storage().createDownloadUrl(assetKey(item.id, a.id)) : null
     })));
-    const jobs = await db.studioJob.findMany({ where: { projectId: item.id }, orderBy: { createdAt: 'desc' }, take: 20 });
+    const jobs = await db.studioJob.findMany({ where: { projectId: item.id, kind: { notIn: ['workflow', 'workflow-template'] } }, orderBy: { createdAt: 'desc' }, take: 20 });
     res.json({ ...item.document, assets, jobs });
   }));
   router.post('/:id/media/:assetId/upload', wrap(async (req, res) => {
@@ -154,8 +154,8 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     }
     const id = randomUUID();
     await db.$transaction(async tx => {
-      if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting', 'active'] } } })) fail(409, 'A project job is already running.');
-      if (await tx.studioJob.count({ where: { projectId: item.id } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+      if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting', 'active', 'pausing', 'cancelling'] } } })) fail(409, 'A project job is already running.');
+      if (await tx.studioJob.count({ where: { projectId: item.id, kind: { not: 'workflow-template' } } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
     try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText, ...(kind === 'moments' ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
@@ -165,14 +165,14 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
   router.post('/:id/jobs/:jobId/retry', wrap(async (req, res) => {
     const item = await project(req);
     const old = await db.studioJob.findFirst({ where: { id: req.params.jobId, projectId: item.id } });
-    if (!old || old.state !== 'failed' || old.kind === 'moments' || old.result?.leftovers?.length) fail(409, 'Only failed Studio jobs without leftover outputs can be retried. Start moment analysis again to reconfirm consent.');
+    if (!old || old.kind === 'workflow' || old.state !== 'failed' || old.kind === 'moments' || old.result?.leftovers?.length) fail(409, 'Only failed Studio jobs without leftover outputs can be retried. Start moment analysis again to reconfirm consent.');
     const previous = await queue().getJob(old.id);
     if (!previous || await previous.getState() !== 'failed' || previous.data.projectId !== item.id || previous.name !== 'studio-' + old.kind) fail(409, 'Original job parameters unavailable. Rerun in Studio.');
     if (JSON.stringify(previous.data.doc) !== JSON.stringify(item.document)) fail(409, 'Project changed. Review and rerun in Studio.');
     const id = randomUUID();
     await db.$transaction(async tx => {
-      if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting','active'] } } })) fail(409, 'A project job is already running.');
-      if (await tx.studioJob.count({ where: { projectId: item.id } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+      if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting','active','pausing','cancelling'] } } })) fail(409, 'A project job is already running.');
+      if (await tx.studioJob.count({ where: { projectId: item.id, kind: { not: 'workflow-template' } } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
       await tx.studioJob.create({ data: { id, projectId: item.id, kind: old.kind } });
     }, { isolationLevel: 'Serializable' });
     try { await queue().add(previous.name, { ...previous.data, id }, { jobId: id, attempts: 1 }); }
@@ -186,7 +186,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const item = await project(req);
     let job = await db.studioJob.findFirst({ where: { id: req.params.jobId, projectId: item.id } });
     if (!job) fail(404, 'Job not found.');
-    if (['waiting', 'active'].includes(job.state)) {
+    if (job.kind !== 'workflow' && ['waiting', 'active'].includes(job.state)) {
       try {
         const queued = await queue().getJob(job.id);
         if (queued && await queued.getState() === 'failed') {
@@ -220,7 +220,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
   router.delete('/:id/jobs/:jobId', wrap(async (req, res) => {
     const item = await project(req);
     const record = await db.studioJob.findFirst({ where: { id: req.params.jobId, projectId: item.id } });
-    if (!record || record.state !== 'waiting') fail(409, 'Only waiting jobs can be cancelled.');
+    if (!record || record.kind === 'workflow' || record.state !== 'waiting') fail(409, 'Only waiting jobs can be cancelled.');
     const queued = await queue().getJob(record.id);
     if (!queued || await queued.getState() !== 'waiting') fail(409, 'Job is no longer waiting.');
     try { await queued.remove(); } catch { fail(409, 'Job has already started.'); }
@@ -230,12 +230,12 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
   router.delete('/:id', wrap(async (req, res) => {
     const item = await project(req);
     const jobs = await db.studioJob.findMany({ where: { projectId: item.id } });
-    if (jobs.some(j => ['waiting', 'active'].includes(j.state))) fail(409, 'Wait for processing to finish before deleting.');
+    if (jobs.some(j => ['waiting', 'active', 'pausing', 'cancelling'].includes(j.state))) fail(409, 'Wait for processing to finish before deleting.');
     if (item.assets.some(a => a.uploadExpiresAt && new Date(a.uploadExpiresAt).getTime() > Date.now())) fail(409, 'Wait for outstanding upload links to expire before deleting.');
-    if (item.assets.length || jobs.some(j => ['render', 'extract', 'voiceover'].includes(j.kind))) {
+    if (item.assets.length || jobs.some(j => ['render', 'extract', 'voiceover', 'workflow'].includes(j.kind))) {
       const r2 = storage();
       for (const a of item.assets) await r2.remove(assetKey(item.id, a.id));
-      for (const j of jobs.filter(j => j.kind === 'render')) await r2.remove(outputKey(item.id, j.id));
+      for (const j of jobs.filter(j => ['render','workflow'].includes(j.kind))) await r2.remove(outputKey(item.id, j.id));
       for (const j of jobs.filter(j => j.kind === 'voiceover')) await r2.remove(voiceoverKey(item.id, j.id));
       for (const j of jobs) for (const key of j.result?.leftovers || []) await r2.remove(key);
       for (const j of jobs.filter(j => j.kind === 'extract')) {

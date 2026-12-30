@@ -1,3 +1,4 @@
+import { createAutomationRouter } from './routes/automation.routes.js';
 import express from 'express';
 import cors from 'cors';
 import { createWorkspaceRouter } from './routes/workspace.routes.js';
@@ -33,6 +34,7 @@ export function createApp(github = githubApp()) {
   app.use('/api', connectionsRouter);
   app.use('/api/ai', createAIRouter());
   app.use('/api/workspace', createWorkspaceRouter());
+  app.use('/api/automation', createAutomationRouter());
   app.use('/api/studio', createStudioRouter());
   app.use('/api/publishing', createPublishingRouter());
   const githubAuth = createGitHubSession(github);

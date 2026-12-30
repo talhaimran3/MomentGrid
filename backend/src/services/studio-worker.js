@@ -17,16 +17,28 @@ const run = promisify(execFile);
 const worker = fileURLToPath(new URL('../../media-worker/', import.meta.url));
 const inputFormats = 'mov,matroska,webm,avi,mpegts';
 export async function processStudioJob(job, db = prisma, makeStorage = createR2Storage) {
-  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain = [] } = job.data;
+  const { id, projectId } = job.data;
   if (!validId(id) || !validId(projectId)) throw new Error('Invalid Studio job.');
   const record = await db.studioJob.findFirst({ where: { id, projectId } });
   if (!record || record.kind !== job.name.slice(7)) throw new Error('Unknown Studio job.');
+  return runStudioStage(record.kind, job, db, makeStorage);
+}
+
+// Internal workflow stages share the Studio media path but checkpoint in their parent run.
+export async function runStudioStage(kind, job, db, makeStorage, workflow = false) {
+  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain = [] } = job.data;
+  const record = { kind };
+  let output;
   let stage = 'Validate project';
   let directory;
   let storage;
   const uploaded = [];
   let uploadedBytes = 0;
   async function update(state, progress, result) {
+    if (workflow) {
+      if (state === 'completed') output = result;
+      return;
+    }
     await db.studioJob.update({ where: { id }, data: { state, progress, ...(result ? { result } : {}) } });
     await job.updateProgress(progress);
   }
@@ -151,7 +163,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
       stage = 'Validate export and output quota';
       if (![720, 1080].includes(resolution)) throw new Error('Invalid resolution.');
       if (!['mp4', 'webm'].includes(format) || (record.kind !== 'extract' && format !== 'mp4')) throw new Error('Invalid export format.');
-      const previous = await db.studioJob.findMany({ where: { projectId, kind: { in: ['render', 'extract'] }, state: { in: ['completed', 'failed'] } }, select: { result: true } });
+      const previous = await db.studioJob.findMany({ where: { projectId, kind: { in: ['render', 'extract', 'workflow'] } }, select: { result: true } });
       const used = previous.reduce((sum, row) => sum + (row.result?.size || 0), 0);
       let total = used;
       const files = [];
@@ -178,8 +190,8 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
         const key = outputKey(projectId, id);
         uploaded.push(key);
         uploadedBytes += files[0].size;
-        await storage.put(key, createReadStream(files[0].path), 'video/mp4', files[0].size);
-        await update('completed', 100, { size: files[0].size, quality: files[0].quality });
+        const receipt = await storage.put(key, createReadStream(files[0].path), 'video/mp4', files[0].size);
+        await update('completed', 100, { size: files[0].size, quality: files[0].quality, ...(workflow ? { etag: receipt?.ETag || null } : {}) });
       } else {
         let zipSize = 0;
         const zipPath = join(directory, 'clips.zip');
@@ -206,7 +218,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
         await update('completed', 100, { size: total - used + zipSize, zipSize, files: files.map(({ path, ...file }) => file) });
       }
     }
-    return { ok: true };
+    return workflow ? output : { ok: true };
   } catch (error) {
     // Never expose storage credentials, signed URLs or arbitrary SDK responses.
     const code = String(error?.code || error?.name || 'Error').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
@@ -219,6 +231,9 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
     const leftovers = [];
     for (const key of uploaded) {
       try { await storage.remove(key); } catch { leftovers.push(key); }
+    }
+    if (workflow) {
+      throw Object.assign(new Error(stage), { code, stage, leftovers, uploadedBytes });
     }
     await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic, ...(leftovers.length ? { leftovers, size: uploadedBytes } : {}) } } });
     throw new Error('Studio processing failed at ' + stage + ' (' + code + ').');
