@@ -1,8 +1,9 @@
 const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
 
 async function request(path, options = {}) {
+  const { timeoutMs = 65000, ...fetchOptions } = options;
   const response = await fetch(baseUrl + '/api/ai' + path, {
-    credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(65000), ...options
+    credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs), ...fetchOptions
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'AI request failed.');
@@ -32,7 +33,12 @@ export const getAIUsage = (refreshProviders = false) => request('/usage' + (refr
 export const listAIConversations = () => request('/conversations');
 export const getAIConversation = id => request('/conversations/' + encodeURIComponent(id));
 export const createAIConversation = (body, csrfToken) => post('/conversations', body, csrfToken);
-export const sendAIChatMessage = (id, body, csrfToken) => post('/conversations/' + encodeURIComponent(id) + '/messages', body, csrfToken);
+export const sendAIChatMessage = (id, body, csrfToken) => request('/conversations/' + encodeURIComponent(id) + '/messages', {
+  method: 'POST',
+  timeoutMs: 180000,
+  headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
+  body: JSON.stringify(body)
+});
 export const deleteAIConversation = (id, csrfToken) => request('/conversations/' + encodeURIComponent(id), {
   method: 'DELETE', headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken }
 });
