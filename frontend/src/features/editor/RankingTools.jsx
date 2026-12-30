@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { getAIUsage } from '../../api/ai.js';
 import { clipDuration, rankingDefaults } from './studio-tools.js';
 
-export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, onGenerateVoiceover, voiceoverBusy }) {
+export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, onGenerateVoiceover, voiceoverBusy, script = '', setScript = () => {} }) {
   const [dragId, setDragId] = useState(null);
   const [target, setTarget] = useState(60);
   const [chain, setChain] = useState([]);
@@ -11,6 +11,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [transcriptConsent, setTranscriptConsent] = useState(false);
   const [lastCommentary, setLastCommentary] = useState(null);
+  const [commentaryApplied, setCommentaryApplied] = useState(false);
   const ranking = { ...rankingDefaults, ...design.ranking };
   const ranked = clips.filter(c => c.rank);
   const listBottom = Number.isFinite(ranking.listBottom)
@@ -37,7 +38,10 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
   }
   const commentaryJob = job?.kind === 'ranking-commentary' ? job : null;
   useEffect(() => {
-    if (commentaryJob?.state === 'completed' && commentaryJob.result) setLastCommentary(commentaryJob.result);
+    if (commentaryJob?.state === 'completed' && commentaryJob.result) {
+      setLastCommentary(commentaryJob.result);
+      setCommentaryApplied(false);
+    }
   }, [commentaryJob?.id, commentaryJob?.state]);
   const commentaryResult = commentaryJob?.state === 'completed' ? commentaryJob.result : lastCommentary;
   const canGenerateCommentary = ranked.length > 0 && ranked.length <= 20 && chain.length > 0 &&
@@ -92,8 +96,12 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
       </div>)}
       <p className="studio-muted studio-small">{commentaryResult.evidence}</p>
       {commentaryResult.attempts?.map((attempt, index) => <small key={index}>{attempt.provider} · {attempt.model} · {attempt.status}{attempt.reason ? ' · ' + attempt.reason : ''}</small>)}
-      <button className="studio-button" disabled={busy} onClick={() => onApplyCommentary(commentaryResult)}>Apply commentary to ranked clips and script</button>
-      <button className="studio-button studio-primary" disabled={busy || voiceoverBusy || !commentaryResult.narrationText} onClick={() => onGenerateVoiceover(commentaryResult.narrationText)}>Generate local Piper voiceover</button>
+      <button className="studio-button" disabled={busy} onClick={() => {
+        onApplyCommentary(commentaryResult);
+        setCommentaryApplied(true);
+      }}>Apply commentary to ranked clips and script</button>
+      <label>Review / edit narration script<textarea className="studio-input" rows="6" maxLength={5000} value={script} onChange={event => setScript(event.target.value)}/></label>
+      <button className="studio-button studio-primary" disabled={busy || voiceoverBusy || !commentaryApplied || !script.trim() || script.length > 5000} onClick={() => onGenerateVoiceover(script)}>Generate local Piper voiceover</button>
     </>}
     <h3>Timing planner</h3>
     <label>Target duration (s)<input className="studio-input" type="number" min="1" max="600" value={target} onChange={e => setTarget(e.target.valueAsNumber)}/></label>
