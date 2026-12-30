@@ -85,7 +85,7 @@ export function createAIRouter(env = process.env, service, db) {
         where: { owner },
         orderBy: { updatedAt: 'desc' },
         take: 30,
-        select: { id: true, title: true, provider: true, model: true, createdAt: true, updatedAt: true }
+        select: { id: true, title: true, provider: true, model: true, consentedProvider: true, createdAt: true, updatedAt: true }
       });
       res.json({ conversations });
     } catch { res.status(503).json({ error: 'Assistant conversations are unavailable. Check the AI chat database migration.' }); }
@@ -100,8 +100,8 @@ export function createAIRouter(env = process.env, service, db) {
       const owner = req.user.email.toLowerCase();
       if (await store.aiChatThread.count({ where: { owner } }) >= 50) return res.status(409).json({ error: 'Conversation limit reached. Delete an older conversation first.' });
       const thread = await store.aiChatThread.create({
-        data: { id: randomUUID(), owner, title: 'New conversation', provider, model, consentedAt: new Date() },
-        select: { id: true, title: true, provider: true, model: true, createdAt: true, updatedAt: true, consentedAt: true }
+        data: { id: randomUUID(), owner, title: 'New conversation', provider, model, consentedAt: new Date(), consentedProvider: provider },
+        select: { id: true, title: true, provider: true, model: true, createdAt: true, updatedAt: true, consentedAt: true, consentedProvider: true }
       });
       res.status(201).json({ conversation: thread });
     } catch (error) { safeError(res, error); }
@@ -130,6 +130,15 @@ export function createAIRouter(env = process.env, service, db) {
       const provider = req.body?.provider || thread.provider;
       const model = req.body?.model || thread.model;
       await validateChatModel(provider, model);
+      if (thread.consentedProvider !== provider) {
+        if (req.body?.consent !== true) {
+          return res.status(400).json({ error: 'You selected a different provider. Confirm that your messages and relevant MomentGrid data may be shared with this provider.' });
+        }
+        await store.aiChatThread.update({
+          where: { id: thread.id },
+          data: { consentedAt: new Date(), consentedProvider: provider }
+        });
+      }
       const selected = await store.aiChatThread.update({
         where: { id: thread.id }, data: { provider, model }
       });
