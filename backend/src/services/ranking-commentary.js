@@ -39,10 +39,11 @@ export function parseRankingCommentary(output, sourceClips) {
   if (!hook || hook.length > 100 || !Array.isArray(value.clips) ||
       value.clips.length !== source.size) throw new Error('Invalid ranking commentary response.');
   const seen = new Set();
-  const clips = value.clips.map(item => {
+  const clips = value.clips.map((item, index) => {
     const original = source.get(item?.clipId);
     const commentary = clean(item?.commentary);
-    if (!original || seen.has(item.clipId) || !commentary || commentary.length > 180) {
+    if (!original || item.clipId !== sourceClips[index]?.clipId || seen.has(item.clipId) ||
+        !commentary || commentary.length > 180) {
       throw new Error('Invalid ranking commentary response.');
     }
     seen.add(item.clipId);
