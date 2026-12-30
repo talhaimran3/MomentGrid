@@ -26,6 +26,9 @@ function fixture(policy = { chain: [], providerLimits: {} }) {
       async aggregate({ where }) {
         return { _sum: { totalTokens: events.filter(e => e.provider === where.provider && (!where.model || e.model === where.model)).reduce((sum,e) => sum + (e.totalTokens || 0), 0) } };
       },
+      async count({ where }) {
+        return events.filter(e => e.provider === where.provider && e.model === where.model && e.status !== 'skipped').length;
+      },
       async groupBy() {
         return events.map(e => ({ provider: e.provider, model: e.model, status: e.status,
           _sum: { inputTokens: e.inputTokens ?? null, outputTokens: e.outputTokens ?? null, totalTokens: e.totalTokens ?? null },
@@ -70,10 +73,25 @@ test('provider and model tracked thresholds skip exhausted entries without makin
   assert.deepEqual(events.slice(2).map(e => e.status), ['skipped','skipped','success']);
 });
 
+test('per-model daily request thresholds skip a model after the tracked request count', async () => {
+  const { db, events } = fixture({ chain: [{ ...gemini, dailyRequestLimit: 2 }], providerLimits: {} });
+  events.push(
+    { id: 'older-request-1', provider: 'gemini', model: gemini.model, status: 'success' },
+    { id: 'older-request-2', provider: 'gemini', model: gemini.model, status: 'failed' }
+  );
+  const calls = [];
+  await runTextTask({ db, chain: [gemini, groq], task: 'research', prompt: 'topic',
+    ai: { async generateTextDetailed(provider) { calls.push(provider); return { output: 'ready', usage }; } } });
+  assert.deepEqual(calls, ['groq']);
+  assert.equal(events.at(-2).status, 'skipped');
+  assert.equal(events.at(-1).status, 'success');
+});
+
 test('fallback is bounded, rejects duplicates and disabled providers, and never retries invalid input', async () => {
   assert.throws(() => validateChain([gemini, gemini]), /Duplicate/);
   assert.throws(() => validateChain([{ provider: 'openai', model: 'paid' }]), /Invalid/);
   assert.throws(() => validateChain(Array(6).fill(gemini)), /five/);
+  assert.throws(() => validateChain([{ ...gemini, dailyRequestLimit: 0 }]), /threshold/);
   const { db, events } = fixture();
   await assert.rejects(runTextTask({ db, chain: [gemini, groq], task: 'research', prompt: 'topic',
     ai: { async generateTextDetailed() { throw error(400); } } }), /Invalid AI request/);
@@ -105,7 +123,7 @@ test('unknown counts stay null; Gemini full total, Ollama and OpenAI-compatible 
 
 test('routing policy persists only validated IDs and thresholds', async () => {
   const { db } = fixture();
-  assert.deepEqual(await saveRoutingPolicy({ chain: [gemini], providerLimits: { gemini: 1000 } }, db), { chain: [{ ...gemini, dailyTokenLimit: null }], providerLimits: { gemini: 1000 } });
+  assert.deepEqual(await saveRoutingPolicy({ chain: [gemini], providerLimits: { gemini: 1000 } }, db), { chain: [{ ...gemini, dailyTokenLimit: null, dailyRequestLimit: null }], providerLimits: { gemini: 1000 } });
   await assert.rejects(saveRoutingPolicy({ chain: [gemini], providerLimits: { gemini: -1 } }, db), /Invalid/);
 });
 
