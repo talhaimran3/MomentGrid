@@ -11,6 +11,7 @@ import { runMediaPython } from '../config/media-python.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { suggestMoments, parseMomentOrder } from './moments.js';
 import { runTextTask } from './ai-routing.js';
+import { buildRankingCommentaryPrompt, parseRankingCommentary } from './ranking-commentary.js';
 import { validateDocument, validateSelection, documentForClip, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, voiceoverKey } from './studio-document.js';
 
 const run = promisify(execFile);
@@ -65,6 +66,13 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
     if (record.kind === 'transcription') ids = [clip.assetId];
     if (record.kind === 'voiceover') ids = [];
     if (['scenes','moments'].includes(record.kind)) ids = [sourceId];
+    if (record.kind === 'ranking-commentary') {
+      ids = [...new Set(doc.clips
+        .filter(item => !item.role || item.role === 'rank')
+        .map(item => doc.assets.find(asset => asset.id === item.assetId))
+        .filter(asset => asset?.kind === 'video')
+        .map(asset => asset.id))];
+    }
     stage = 'Download source media';
     for (const asset of ids) {
       const response = await storage.get(assetKey(projectId, asset));
@@ -121,6 +129,63 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
       stage = 'Transcribe audio';
       const response = await runMediaPython([join(worker, 'analysis_cli.py'), 'transcription', join(directory, 'speech.wav')], options);
       await update('completed', 100, { ...JSON.parse(response.stdout), clip });
+    } else if (record.kind === 'ranking-commentary') {
+      if (doc.mode !== 'Ranking Videos') throw new Error('Ranking commentary requires Ranking Videos mode.');
+      const ranked = doc.clips.map((item, index) => ({ item, index }))
+        .filter(({ item }) => !item.role || item.role === 'rank')
+        .sort((a, b) => (a.item.rank ?? a.index + 1) - (b.item.rank ?? b.index + 1))
+        .map(({ item }, index) => ({ ...item, rank: index + 1 }));
+      if (!ranked.length || ranked.length > 20 || !chain.length) {
+        throw new Error('A ranked timeline and approved free AI chain are required.');
+      }
+      const evidence = [];
+      for (let index = 0; index < ranked.length; index++) {
+        const item = ranked[index];
+        const asset = doc.assets.find(candidate => candidate.id === item.assetId);
+        let transcript = '';
+        if (asset?.kind === 'video') {
+          stage = 'Extract speech for rank ' + item.rank + ' of ' + ranked.length;
+          await run(ffmpeg, ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
+            '-format_whitelist', inputFormats, '-ss', String(item.start), '-i', 'media-' + item.assetId,
+            '-t', String(item.end - item.start), '-vn', '-ar', '16000', '-ac', '1', 'ranking-speech-' + index + '.wav'],
+          { ...options, timeout: 120000 });
+          stage = 'Transcribe rank ' + item.rank + ' of ' + ranked.length;
+          const response = await runMediaPython([join(worker, 'analysis_cli.py'), 'transcription',
+            join(directory, 'ranking-speech-' + index + '.wav')], { ...options, timeout: 300000 });
+          const transcription = JSON.parse(response.stdout);
+          transcript = (transcription.segments || []).map(segment => segment.text || '').join(' ').trim().slice(0, 350);
+        }
+        const context = {
+          clipId: item.id,
+          rank: item.rank,
+          label: item.label || '',
+          caption: item.caption || '',
+          transcript
+        };
+        if (!context.label.trim() && !context.caption.trim() && !transcript.trim()) {
+          throw new Error('Rank ' + item.rank + ' has no transcript, label or caption. Add context and retry.');
+        }
+        evidence.push(context);
+        await update('active', 25 + Math.round(35 * (index + 1) / ranked.length));
+      }
+      stage = 'Generate ranking hook and clip commentary';
+      let attempts = [];
+      const prompt = buildRankingCommentaryPrompt(evidence);
+      const generated = await runTextTask({
+        chain, task: 'ranking-commentary', prompt, maxTokens: 768, runId: id, db,
+        validate: output => parseRankingCommentary(output, evidence),
+        onAttempt: async history => { attempts = history; }
+      });
+      const commentary = generated.output;
+      const narrationText = [commentary.hook, ...commentary.clips.map(item =>
+        'At number ' + item.rank + '. ' + item.commentary
+      )].join(' ').slice(0, 5000);
+      await update('completed', 100, {
+        ...commentary,
+        narrationText,
+        evidence: 'Local speech transcription and user-supplied clip labels/captions only; no visual analysis.',
+        attempts
+      });
     } else if (record.kind === 'moments') {
       stage = 'Transcribe moment analysis range';
       await run(ffmpeg, ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
