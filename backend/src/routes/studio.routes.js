@@ -6,6 +6,7 @@ import prisma from '../config/prisma.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { getMediaQueue } from '../queues/media.queue.js';
+import { retryStudioJob } from '../services/studio-jobs.js';
 import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, validateDocument, validateSelection } from '../services/studio-document.js';
 
 export function createStudioRouter(db = prisma, storage = createR2Storage, queue = getMediaQueue) {
@@ -185,24 +186,14 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     res.json({ id });
   }));
   router.post('/:id/jobs/:jobId/retry', wrap(async (req, res) => {
-    const item = await project(req);
-    const old = await db.studioJob.findFirst({ where: { id: req.params.jobId, projectId: item.id } });
-    if (!old || old.kind === 'workflow' || old.state !== 'failed' || old.kind === 'moments' || old.result?.leftovers?.length) fail(409, 'Only failed Studio jobs without leftover outputs can be retried. Start moment analysis again to reconfirm consent.');
-    const previous = await queue().getJob(old.id);
-    if (!previous || await previous.getState() !== 'failed' || previous.data.projectId !== item.id || previous.name !== 'studio-' + old.kind) fail(409, 'Original job parameters unavailable. Rerun in Studio.');
-    if (JSON.stringify(previous.data.doc) !== JSON.stringify(item.document)) fail(409, 'Project changed. Review and rerun in Studio.');
-    const id = randomUUID();
-    await db.$transaction(async tx => {
-      if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting','active','pausing','cancelling'] } } })) fail(409, 'A project job is already running.');
-      if (await tx.studioJob.count({ where: { projectId: item.id, kind: { not: 'workflow-template' } } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
-      await tx.studioJob.create({ data: { id, projectId: item.id, kind: old.kind } });
-    }, { isolationLevel: 'Serializable' });
-    try { await queue().add(previous.name, { ...previous.data, id }, { jobId: id, attempts: 1 }); }
-    catch {
-      await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { detail: 'Queue submission unavailable.' } } } });
-      fail(503, 'Queue unavailable.');
-    }
-    res.json({ id });
+    const result = await retryStudioJob({
+      owner: req.user.email.toLowerCase(),
+      projectId: req.params.id,
+      jobId: req.params.jobId,
+      db,
+      queue: queue()
+    });
+    res.json({ id: result.id });
   }));
   router.get('/:id/jobs/:jobId', wrap(async (req, res) => {
     const item = await project(req);
