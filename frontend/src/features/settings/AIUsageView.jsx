@@ -34,7 +34,7 @@ function UsageRing({ used, limit, unit = 'tokens' }) {
   </div>;
 }
 
-function UsageLine({ label, usage, limit, requestLimit, requestRemaining, detail }) {
+export function UsageLine({ label, usage, limit, requestLimit, requestRemaining, detail }) {
   const ringUsesRequests = Number.isFinite(requestLimit) && requestLimit > 0;
   const ringLimit = ringUsesRequests ? requestLimit : limit;
   const ringUsed = ringUsesRequests
@@ -54,7 +54,7 @@ function UsageLine({ label, usage, limit, requestLimit, requestRemaining, detail
   </div>;
 }
 
-function ProviderQuota({ event }) {
+export function ProviderQuota({ event }) {
   if (!event?.quota) return null;
   const snapshot = event.quota;
   const metrics = Array.isArray(snapshot.metrics) ? snapshot.metrics : [snapshot];
