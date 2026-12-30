@@ -21,13 +21,16 @@ export function checkRankingReport(report) {
     error.publicDetail = error.message;
     throw error;
   }
+  const reject = message => {
+    throw Object.assign(new Error(message), { status: 409, publicDetail: message });
+  };
   const freezeWarning = report.warnings.find(message =>
     /^Check (?:still|black) footage at /.test(message)
   );
-  if (freezeWarning) fail(409, freezeWarning);
-  if (report.duplicates.length) fail(409, 'Potential duplicate clips detected. Replace the repeated footage and render again.');
+  if (freezeWarning) reject(freezeWarning);
+  if (report.duplicates.length) reject('Potential duplicate clips detected. Replace the repeated footage and render again.');
   if (report.warnings.includes('Repeated source selection.')) {
-    fail(409, 'The same source segment is used more than once. Review the ranking list and render again.');
+    reject('The same source segment is used more than once. Review the ranking list and render again.');
   }
 }
 
