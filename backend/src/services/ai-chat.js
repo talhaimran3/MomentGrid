@@ -365,7 +365,15 @@ export async function runAssistantTurn({ thread, owner, message, db, ai }) {
       toolResults.push({ tool: parsed.name, result: { error: 'Unknown tool. Choose only from the listed tools.' } });
       continue;
     }
-    if (parsed.name === 'propose_retry_job' && !/\\b(retry|re-run|rerun)\\b/i.test(message)) {\n      toolResults.push({ tool: parsed.name, result: { error: 'A retry approval can only be prepared after the user explicitly asks to retry or rerun the failed job.' } });\n      continue;\n    }\n    if (parsed.name === 'propose_retry_job' && pendingAction) {\n      toolResults.push({ tool: parsed.name, result: { error: 'Only one retry approval can be prepared in a reply.' } });\n      continue;\n    }\n    const result = await executeAssistantTool(parsed.name, parsed.arguments, { owner, db, queue: parsed.name === 'propose_retry_job' ? getMediaQueue() : undefined, threadId: thread.id });
+    if (parsed.name === 'propose_retry_job' && !/\b(retry|re-run|rerun)\b/i.test(message)) {
+      toolResults.push({ tool: parsed.name, result: { error: 'A retry approval can only be prepared after the user explicitly asks to retry or rerun the failed job.' } });
+      continue;
+    }
+    if (parsed.name === 'propose_retry_job' && pendingAction) {
+      toolResults.push({ tool: parsed.name, result: { error: 'Only one retry approval can be prepared in a reply.' } });
+      continue;
+    }
+    const result = await executeAssistantTool(parsed.name, parsed.arguments, { owner, db, queue: parsed.name === 'propose_retry_job' ? getMediaQueue() : undefined, threadId: thread.id });
     if (result?.action) pendingAction = result.action;
     toolResults.push({ tool: parsed.name, result });
     usedTools.push(parsed.name);
