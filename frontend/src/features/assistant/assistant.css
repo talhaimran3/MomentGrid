@@ -123,3 +123,27 @@
 .mg-assistant-model-card-copy small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mg-muted); font-size:9px; }
 .mg-assistant-model-selected { color:var(--mg-text); font-size:9px; font-weight:750; }
 @media(max-width:760px) { .mg-assistant-model-groups { max-height:220px; } .mg-assistant-model-grid { grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); } }
+
+
+/* Sidebar model picker: compact trigger with an anchored model catalogue panel. */
+.mg-assistant-sidebar { position:relative; overflow:visible; z-index:3; }
+.mg-assistant-picker-anchor { position:relative; z-index:5; }
+.mg-assistant-picker-trigger { display:flex; align-items:center; gap:9px; width:100%; min-width:0; padding:10px; border:1px solid var(--mg-border); border-radius:7px; background:var(--mg-background); color:var(--mg-text); text-align:left; cursor:pointer; }
+.mg-assistant-picker-trigger:hover,.mg-assistant-picker-trigger.open { background:var(--mg-active); border-color:var(--mg-text); }
+.mg-assistant-picker-trigger-icon { display:grid; place-items:center; width:29px; height:29px; flex:0 0 29px; border:1px solid var(--mg-border); border-radius:7px; font-size:16px; }
+.mg-assistant-picker-trigger-copy { display:grid; gap:3px; min-width:0; flex:1; }
+.mg-assistant-picker-trigger-copy strong { font-size:11px; }
+.mg-assistant-picker-trigger-copy small { overflow:hidden; color:var(--mg-muted); font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+.mg-assistant-picker-chevron { color:var(--mg-muted); font-size:22px; line-height:1; }
+.mg-assistant-model-popover { position:absolute; top:0; left:calc(100% + 9px); z-index:30; display:grid; gap:10px; width:min(520px,calc(100vw - 300px)); min-width:340px; max-height:min(570px,calc(100dvh - 170px)); padding:12px; overflow:hidden; border:1px solid var(--mg-border); border-radius:9px; background:var(--mg-background); box-shadow:0 14px 42px rgba(0,0,0,.18); }
+.mg-assistant-popover-heading { display:flex; align-items:center; gap:7px; }
+.mg-assistant-popover-heading > div { display:grid; gap:2px; flex:1; }
+.mg-assistant-popover-heading strong { font-size:12px; }
+.mg-assistant-popover-heading small { color:var(--mg-muted); font-size:10px; }
+.mg-assistant-popover-close { width:30px; height:30px; border:1px solid var(--mg-border); border-radius:6px; background:var(--mg-background); color:var(--mg-muted); font-size:19px; cursor:pointer; }
+.mg-assistant-model-popover .mg-assistant-model-groups { max-height:490px; }
+@media(max-width:760px) {
+  .mg-assistant-sidebar { overflow:visible; }
+  .mg-assistant-model-popover { top:calc(100% + 7px); left:0; width:min(100%,520px); min-width:0; max-height:55dvh; }
+  .mg-assistant-model-popover .mg-assistant-model-groups { max-height:calc(55dvh - 70px); }
+}
