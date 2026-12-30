@@ -338,7 +338,3 @@ export default function AssistantPage() {
   </section>;
 }
 
-function ToolBadges({ tools }) {
-  if (!Array.isArray(tools) || !tools.length) return null;
-  return <div className="mg-assistant-tool-list"><span>Looked up:</span>{tools.map((tool, index) => <span key={tool + index}>{toolLabels[tool] || tool}</span>)}</div>;
-}
