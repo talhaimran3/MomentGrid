@@ -218,11 +218,12 @@ export async function runAssistantMonitoring({ db = prisma, now = new Date(), wo
     for (const job of jobs.filter(item => item.state === 'failed' && item.createdAt >= since24h)) {
       const diagnostic = job.result?.diagnostic || {};
       const project = projects.find(item => item.id === job.projectId);
+      const isTranscription = /transcrib/i.test(job.kind || '') || /transcrib|whisper/i.test([diagnostic.stage, diagnostic.code, diagnostic.detail].filter(Boolean).join(' '));
       await saveNotification(db, owner, {
         type: 'job_failed',
         severity: 'warning',
-        title: job.kind === 'transcription' ? 'A transcription job failed' : 'A Studio job failed',
-        message: (job.kind === 'transcription' ? 'Transcription failed in ' : '') + (text(project?.document?.name, 100) || 'A project') + ' · ' + text(job.kind, 50) +
+        title: isTranscription ? 'A transcription job failed' : 'A Studio job failed',
+        message: (isTranscription ? 'Transcription failed in ' : '') + (text(project?.document?.name, 100) || 'A project') + ' · ' + text(job.kind, 50) +
           (diagnostic.stage ? ' · ' + text(diagnostic.stage, 90) : '') +
           (diagnostic.detail ? ' — ' + text(diagnostic.detail, 260) : ' — Open Processing to inspect the diagnostic.'),
         dedupeKey: 'job-failed:' + job.id,
