@@ -7,6 +7,12 @@ import {
 import './assistant.css';
 
 const fmt = value => Number(value || 0).toLocaleString();
+const modelHealthLabels = {
+  working: 'Working · recently tested',
+  rate_limited: 'Rate-limited',
+  unavailable: 'Unavailable',
+  untested: 'Not tested recently'
+};
 const toolLabels = {
   get_workspace_overview: 'Workspace overview',
   list_projects: 'Project list',
@@ -14,6 +20,55 @@ const toolLabels = {
   get_recent_jobs: 'Recent processing jobs',
   get_ai_usage: 'AI usage'
 };
+
+export function modelHealthFor(usage, providerId, modelId) {
+  return (usage?.modelHealth || []).find(item => item.provider === providerId && item.model === modelId)
+    || { provider: providerId, model: modelId, status: 'untested', detail: 'No diagnostic response recorded in the last 24 hours.', checkedAt: null };
+}
+
+export function chooseAssistantModel(models, usage, providerId, preferredModel = '', chainModel = '') {
+  const candidates = (models || []).filter(model => model.testable === true && !model.candidateOnly);
+  const health = model => modelHealthFor(usage, providerId, model.id);
+  const byRecentSuccess = candidates.filter(model => health(model).status === 'working')
+    .sort((a, b) => (health(b).checkedAt || '').localeCompare(health(a).checkedAt || ''));
+  const untested = candidates.filter(model => health(model).status === 'untested');
+
+  const preferred = candidates.find(model => model.id === preferredModel);
+  if (preferred && health(preferred).status === 'working') return preferred.id;
+  const assigned = candidates.find(model => model.id === chainModel);
+  if (assigned && health(assigned).status === 'working') return assigned.id;
+  if (byRecentSuccess.length) return byRecentSuccess[0].id;
+  if (preferred && health(preferred).status === 'untested') return preferred.id;
+  if (assigned && health(assigned).status === 'untested') return assigned.id;
+  return untested[0]?.id || '';
+}
+
+export function chooseAssistantProvider(providers, usage, preferredProvider = '', preferredModel = '', chainEntry = null, excludedProviders = []) {
+  const available = (providers || []).filter(provider =>
+    provider.id !== 'openai' && !excludedProviders.includes(provider.id)
+  );
+  const hasWorkingModel = providerId => (usage?.modelHealth || []).some(item =>
+    item.provider === providerId && item.status === 'working'
+  );
+  const preferredIsUsable = preferredProvider && available.some(provider => provider.id === preferredProvider);
+  if (preferredIsUsable && (hasWorkingModel(preferredProvider) ||
+    !['unavailable', 'rate_limited'].includes(modelHealthFor(usage, preferredProvider, preferredModel).status))) {
+    return preferredProvider;
+  }
+  if (chainEntry && available.some(provider => provider.id === chainEntry.provider) && hasWorkingModel(chainEntry.provider)) {
+    return chainEntry.provider;
+  }
+  const latestWorking = (usage?.modelHealth || []).find(item =>
+    item.status === 'working' && available.some(provider => provider.id === item.provider)
+  );
+  if (latestWorking) return latestWorking.provider;
+  if (chainEntry && available.some(provider => provider.id === chainEntry.provider) &&
+    !['unavailable', 'rate_limited'].includes(modelHealthFor(usage, chainEntry.provider, chainEntry.model).status)) {
+    return chainEntry.provider;
+  }
+  if (preferredIsUsable) return preferredProvider;
+  return available.find(provider => provider.id !== 'freellmapi')?.id || available[0]?.id || '';
+}
 
 export function quotaFor(providerId, modelId, usage, providerInfo) {
   if (!usage || !providerId || !modelId) return { percent: null, title: 'Quota not loaded', detail: 'Choose a model to see its usage.' };
@@ -83,6 +138,7 @@ export default function AssistantPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const preferredModel = useRef('');
+  const attemptedCatalogProviders = useRef(new Set());
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
 
@@ -90,6 +146,7 @@ export default function AssistantPage() {
   const providerInfo = selectedProviderInfo?.directory || null;
   const ring = useMemo(() => quotaFor(selectedProvider, selectedModel, usage, providerInfo), [selectedProvider, selectedModel, usage, providerInfo]);
   const activeConversation = conversations.find(item => item.id === activeId);
+  const selectedModelHealth = selectedModel ? modelHealthFor(usage, selectedProvider, selectedModel) : null;
 
   useEffect(() => {
     let active = true;
@@ -108,14 +165,17 @@ export default function AssistantPage() {
         setUsage(usageData);
         setConversations(conversationData.conversations || []);
         const chainEntry = usageData.policy?.chain?.find(item => available.some(provider => provider.id === item.provider));
-        const defaultProvider = chainEntry?.provider || available[0]?.id || '';
-        preferredModel.current = chainEntry?.model || '';
+        const first = conversationData.conversations?.[0];
+        const conversationProviderAvailable = first && available.some(provider => provider.id === first.provider);
+        const defaultProvider = chooseAssistantProvider(
+          available, usageData,
+          conversationProviderAvailable ? first.provider : '',
+          conversationProviderAvailable ? first.model : '',
+          chainEntry
+        );
+        preferredModel.current = conversationProviderAvailable ? first.model : (chainEntry?.provider === defaultProvider ? chainEntry.model : '');
         setSelectedProvider(defaultProvider);
-        if (conversationData.conversations?.length) {
-          const first = conversationData.conversations[0];
-          const providerAvailable = available.some(provider => provider.id === first.provider);
-          preferredModel.current = providerAvailable ? first.model : '';
-          if (providerAvailable) setSelectedProvider(first.provider);
+        if (first) {
           setActiveId(first.id);
           const detail = await getAIConversation(first.id);
           if (active) setMessages(detail.conversation.messages || []);
@@ -137,20 +197,31 @@ export default function AssistantPage() {
     setModelsLoading(true);
     setModels([]);
     setSelectedModel('');
+    attemptedCatalogProviders.current.add(selectedProvider);
     getAIModels(selectedProvider, 'text')
       .then(data => {
         if (!active) return;
         const available = (data.models || []).filter(model => model.testable === true);
         setModels(available);
-        const wanted = preferredModel.current;
-        const chainModel = usage?.policy?.chain?.find(item => item.provider === selectedProvider)?.model;
-        const chosen = available.find(model => model.id === wanted)
-          || available.find(model => model.id === chainModel)
-          || available[0];
-        setSelectedModel(chosen?.id || '');
+        const chainModel = usage?.policy?.chain?.find(item => item.provider === selectedProvider)?.model || '';
+        const chosen = chooseAssistantModel(available, usage, selectedProvider, preferredModel.current, chainModel);
+        setSelectedModel(chosen);
         preferredModel.current = '';
+        if (!chosen && available.length) {
+          setNotice('No recently working or untested model is available for automatic selection. Choose a model manually or run a fresh diagnostic.');
+        }
       })
-      .catch(err => { if (active) setError(err.message || 'Could not load available models.'); })
+      .catch(err => {
+        if (!active) return;
+        const alternate = chooseAssistantProvider(providers, usage, '', '', null, [...attemptedCatalogProviders.current]);
+        if (alternate) {
+          setError(`${selectedProviderInfo?.name || selectedProvider} could not load its model catalogue: ${err.message} Switched to ${providers.find(provider => provider.id === alternate)?.name || alternate}.`);
+          preferredModel.current = '';
+          setSelectedProvider(alternate);
+        } else {
+          setError(err.message || 'Could not load available models.');
+        }
+      })
       .finally(() => { if (active) setModelsLoading(false); });
     return () => { active = false; };
   }, [selectedProvider]);
@@ -185,6 +256,7 @@ export default function AssistantPage() {
   async function openConversation(id) {
     setError('');
     setNotice('');
+    attemptedCatalogProviders.current = new Set();
     try {
       const data = await getAIConversation(id);
       const conversation = data.conversation;
@@ -208,6 +280,7 @@ export default function AssistantPage() {
   }
 
   function changeProvider(id) {
+    attemptedCatalogProviders.current = new Set();
     preferredModel.current = '';
     setSelectedProvider(id);
     setSelectedModel('');
@@ -248,6 +321,7 @@ export default function AssistantPage() {
       getAIUsage().then(setUsage).catch(() => {});
     } catch (err) {
       setError(err.message || 'The assistant could not complete this reply.');
+      getAIUsage().then(data => setUsage(previous => ({ ...data, liveQuotaSnapshots: previous?.liveQuotaSnapshots }))).catch(() => {});
       setDraft(message);
       if (conversationId) {
         getAIConversation(conversationId).then(data => {
@@ -297,8 +371,20 @@ export default function AssistantPage() {
               <select value={selectedModel} onChange={event => setSelectedModel(event.target.value)} disabled={sending || modelsLoading || !models.length}>
                 {modelsLoading && <option value="">Loading models…</option>}
                 {!modelsLoading && !models.length && <option value="">No eligible models</option>}
-                {models.map(model => <option value={model.id} key={model.id}>{model.name || model.id}</option>)}
+                {models.map(model => {
+                  const health = modelHealthFor(usage, selectedProvider, model.id);
+                  const suffix = model.candidateOnly ? ' · Unverified candidate'
+                    : health.status === 'working' ? ' · Working'
+                    : health.status === 'rate_limited' ? ' · Rate-limited'
+                    : health.status === 'unavailable' ? ' · Unavailable'
+                    : ' · Untested';
+                  return <option value={model.id} key={model.id}>{model.name || model.id}{suffix}</option>;
+                })}
               </select>
+              {selectedModelHealth && <small className={'mg-assistant-model-health is-' + selectedModelHealth.status}>
+                {modelHealthLabels[selectedModelHealth.status] || modelHealthLabels.untested}
+                {selectedModelHealth.detail ? ' · ' + selectedModelHealth.detail : ''}
+              </small>}
             </label>
           </div>
           <div className="mg-assistant-quota">
