@@ -5,6 +5,9 @@ import { createServer } from 'vite';
 
 let server;
 let quotaFor;
+let modelHealthFor;
+let chooseAssistantModel;
+let chooseAssistantProvider;
 
 before(async () => {
   server = await createServer({
