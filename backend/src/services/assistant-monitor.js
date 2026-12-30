@@ -146,7 +146,7 @@ async function monitorQuotaThresholds({ db, owner, policy, dayStart, dayKey, rep
       title: percent >= 100 ? 'A tracked AI usage limit was reached' : 'AI usage is nearing a tracked limit',
       message: item.provider + (item.model ? ' · ' + item.model : ' · shared provider threshold') +
         ' has used ' + parts.join(' and ') + ' today (UTC). MomentGrid may skip this model or provider at the configured limit. This is application-tracked usage, not a provider account balance or billing statement.',
-      dedupeKey: 'quota-threshold:' + item.scope + ':' + item.provider + ':' + (item.model || 'shared') + ':' + dayKey
+      dedupeKey: 'quota-threshold:' + item.scope + ':' + item.provider + ':' + (item.model || 'shared') + ':' + dayKey + ':' + (percent >= 100 ? '100' : '80')
     });
     report.notifications++;
   }
