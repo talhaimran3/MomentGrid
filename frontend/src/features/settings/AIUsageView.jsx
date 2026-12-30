@@ -34,14 +34,18 @@ function UsageRing({ used, limit, unit = 'tokens' }) {
   </div>;
 }
 
-function UsageLine({ label, usage, limit, requestLimit, detail }) {
+function UsageLine({ label, usage, limit, requestLimit, requestRemaining, detail }) {
   const ringUsesRequests = Number.isFinite(requestLimit) && requestLimit > 0;
   const ringLimit = ringUsesRequests ? requestLimit : limit;
-  const ringUsed = ringUsesRequests ? usage.requests : usage.tokens;
+  const ringUsed = ringUsesRequests
+    ? Number.isFinite(requestRemaining) ? Math.max(0, requestLimit - requestRemaining) : usage.requests
+    : usage.tokens;
   return <div className="mg-ai-usage-line">
     <UsageRing used={ringUsed} limit={ringLimit} unit={ringUsesRequests ? 'requests/day' : 'tokens/day'}/>
-    <div><strong>{label}</strong><small>{fmt(usage.tokens)} reported tokens · {fmt(usage.requests)} attempts{usage.unreported ? ' · ' + usage.unreported + ' without total' : ''}</small>
-      {requestLimit ? <small>{fmt(Math.max(0, requestLimit - usage.requests))} MomentGrid-tracked attempts remaining of {fmt(requestLimit)} per day</small> : null}
+    <div><strong>{label}</strong><small>{fmt(usage.tokens)} reported tokens · {fmt(usage.requests)} MomentGrid attempts{usage.unreported ? ' · ' + usage.unreported + ' without total' : ''}</small>
+      {requestLimit ? <small>{Number.isFinite(requestRemaining)
+        ? fmt(requestRemaining) + ' provider-reported requests remaining of ' + fmt(requestLimit) + ' per day'
+        : fmt(Math.max(0, requestLimit - usage.requests)) + ' MomentGrid-tracked attempts remaining of ' + fmt(requestLimit) + ' per day'}</small> : null}
       {limit ? <small>{fmt(Math.max(0, limit - usage.tokens))} MomentGrid-tracked tokens remaining of {fmt(limit)} per day</small> : null}
       {!limit && !requestLimit ? <small>No tracked daily threshold configured</small> : null}
       {detail ? <small>{detail}</small> : null}
@@ -124,19 +128,26 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
       {data?.quotaRefreshWarnings?.map((warning, index) => <p className="mg-ai-muted" role="status" key={index}>{warning}</p>)}
       {data && <div className="mg-ai-provider-grid">{adapterProviders.map(p => {
         const providerGroups = groups.filter(g => g.provider === p.id);
-        const modelIds = [...new Set([...providerGroups.map(g => g.model), ...chain.filter(c => c.provider === p.id).map(c => c.model), ...entries.filter(e => e.providerId === p.id && e.testable).map(e => e.id)])];
+        const trackedUsage = totals(providerGroups);
+        const storedQuotaEvent = (data.quotaSnapshots || data.recent).find(e => e.provider === p.id && e.quota);
+        const liveQuotaEvent = (data.liveQuotaSnapshots || []).find(e => e.provider === p.id);
+        const providerQuotaEvent = p.id === 'openrouter' ? (liveQuotaEvent || storedQuotaEvent) : null;
+        const providerQuota = providerQuotaEvent?.quota?.unit === 'requests/day' ? providerQuotaEvent.quota : null;
+        const documentedRequestLimit = p.freeQuota?.scope === 'provider' ? p.freeQuota.limit : null;
         return <details className="mg-ai-connection" key={p.id}>
-          <summary><UsageLine label={p.name} usage={totals(providerGroups)} limit={limits[p.id]} detail={p.ready ? 'Configured' : 'Not configured / disabled'}/></summary>
+          <summary><UsageLine label={p.name} usage={trackedUsage} limit={limits[p.id]}
+            requestLimit={providerQuota?.limit || documentedRequestLimit || undefined}
+            requestRemaining={providerQuota?.remaining}
+            detail={providerQuota ? 'Live provider snapshot · ' + (providerQuota.source || 'OpenRouter account') :
+              documentedRequestLimit ? 'Documented shared pool; estimate counts MomentGrid calls only' :
+              p.ready ? 'Configured' : 'Not configured / disabled'}/></summary>
           <div className="mg-ai-connection-body">
             {p.quota && <p className="mg-ai-quota-guide">{p.quota}</p>}
             {p.id !== 'openai' && <label className="mg-ai-field">Optional daily provider threshold (reported tokens)
               <input type="number" min="1" max="100000000" value={limits[p.id] || ''} placeholder="No threshold" onChange={e => { const next = {...limits}; if (e.target.value) next[p.id] = Number(e.target.value); else delete next[p.id]; setLimits(next); setDirty(true); }}/>
             </label>}
             {p.freeQuota?.scope === 'provider' && <UsageLine label="Shared free-model daily allowance" usage={totals(providerGroups)} requestLimit={p.freeQuota.limit} detail="Estimate from MomentGrid attempts only; requests made elsewhere are not included."/>}
-            {p.id === 'openrouter' && <ProviderQuota event={
-              (data.liveQuotaSnapshots || []).find(e => e.provider === p.id) ||
-              (data.quotaSnapshots || data.recent).find(e => e.provider === p.id && e.quota)
-            }/>}
+            {p.id === 'openrouter' && <ProviderQuota event={providerQuotaEvent}/>
             {modelIds.length ? modelIds.map(id => {
               const modelPolicy = chain.find(c => c.provider === p.id && c.model === id);
               const modelUsage = totals(providerGroups.filter(g => g.model === id));
