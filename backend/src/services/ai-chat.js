@@ -270,6 +270,7 @@ export async function executeAssistantTool(name, args, { owner, db, queue, threa
         unreportedAttempts: group.attempts - group.reported
       })).slice(0, 30),
       configuredProviderTokenThresholds: usage.policy.providerLimits,
+      reportedQuotaSnapshots: (usage.liveQuotaSnapshots || []).concat(usage.quotaSnapshots || []).slice(0, 30),
       configuredFallback: usage.policy.chain.map(item => ({
         provider: item.provider, model: item.model,
         dailyTokenLimit: item.dailyTokenLimit, dailyRequestLimit: item.dailyRequestLimit
@@ -349,7 +350,7 @@ export async function runAssistantTurn({ thread, owner, message, db, ai }) {
       break;
     }
     if (step === 4) {
-      answer = 'I reached the read-only lookup limit for this reply. Please ask me to continue with the remaining details.';
+      answer = 'I reached the lookup limit for this reply. Please ask me to continue with the remaining details.';
       break;
     }
     const definition = TOOLS.find(tool => tool.name === parsed.name);
