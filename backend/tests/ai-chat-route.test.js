@@ -15,7 +15,11 @@ test('AI assistant conversations require authentication, CSRF and explicit data-
     aiChatThread: {
       async findMany({ where }) { return threads.filter(thread => thread.owner === where.owner); },
       async count({ where }) { return threads.filter(thread => thread.owner === where.owner).length; },
-      async create({ data }) { const thread = { ...data, createdAt: new Date(), updatedAt: new Date() }; threads.push(thread); return thread; },
+      async create({ data, select }) {
+        const thread = { ...data, createdAt: new Date(), updatedAt: new Date() };
+        threads.push(thread);
+        return select ? Object.fromEntries(Object.keys(select).filter(key => select[key] === true).map(key => [key, thread[key]])) : thread;
+      },
       async findFirst({ where }) { return threads.find(thread => thread.id === where.id && thread.owner === where.owner) || null; },
       async deleteMany({ where }) {
         const index = threads.findIndex(thread => thread.id === where.id && thread.owner === where.owner);
