@@ -38,14 +38,14 @@ export async function getRoutingPolicy(db = prisma) {
 
 const modelHealthWindowMs = 24 * 60 * 60 * 1000;
 
-export function summarizeModelHealth(events = [], now = Date.now()) {
+export function summarizeModelHealth(events = [], now = Date.now(), includeOlder = false) {
   const latest = new Map();
-  const ordered = [...events].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const ordered = [...events].sort((a, b) => new Date(b.finishedAt || b.createdAt).getTime() - new Date(a.finishedAt || a.createdAt).getTime());
 
   for (const event of ordered) {
-    if (!['diagnostic', 'assistant-chat'].includes(event.task) || !event.provider || !event.model) continue;
-    const checkedAt = new Date(event.createdAt).getTime();
-    if (!Number.isFinite(checkedAt) || checkedAt > now || now - checkedAt > modelHealthWindowMs) continue;
+    if (!['diagnostic', 'assistant-chat'].includes(event.task) || !event.provider || !event.model || !['success', 'failed', 'skipped'].includes(event.status)) continue;
+    const checkedAt = new Date(event.finishedAt || event.createdAt).getTime();
+    if (!Number.isFinite(checkedAt) || checkedAt > now || (!includeOlder && now - checkedAt > modelHealthWindowMs)) continue;
     const id = key({ provider: event.provider, model: event.model });
     if (latest.has(id)) continue;
 
@@ -53,6 +53,7 @@ export function summarizeModelHealth(events = [], now = Date.now()) {
     let status = 'untested';
     if (event.status === 'success') status = 'working';
     else if (/quota|rate.?limit|threshold reached/i.test(reason)) status = 'rate_limited';
+    else if (/payment|credits|free model|free.only|confirmation missing|free.plan|free.account|free.tier/i.test(reason)) status = 'blocked';
     else if (event.status === 'failed') status = 'unavailable';
 
     latest.set(id, {
@@ -60,7 +61,9 @@ export function summarizeModelHealth(events = [], now = Date.now()) {
       model: event.model,
       status,
       detail: reason || (status === 'working' ? 'A recent response was received.' : 'No recent successful diagnostic.'),
-      checkedAt: new Date(checkedAt).toISOString()
+      checkedAt: new Date(checkedAt).toISOString(),
+      latencyMs: event.latencyMs ?? null,
+      stale: now - checkedAt > modelHealthWindowMs
     });
   }
 
@@ -80,7 +83,7 @@ export async function saveRoutingPolicy(body, db = prisma) {
   return data;
 }
 
-export async function getAIUsage(db = prisma) {
+export async function getAIUsage(db = prisma, includeDiagnostics = false) {
   const since = nowDay();
   const [policy, groups, recent, quotaSnapshots, diagnosticEvents] = await Promise.all([
     getRoutingPolicy(db),
@@ -95,14 +98,19 @@ export async function getAIUsage(db = prisma) {
     db.aiUsageEvent.findMany({
       where: { task: { in: ['diagnostic', 'assistant-chat'] }, createdAt: { gte: new Date(Date.now() - modelHealthWindowMs) } },
       orderBy: { createdAt: 'desc' },
-      select: { provider: true, model: true, task: true, status: true, reason: true, createdAt: true },
+      select: { provider: true, model: true, task: true, status: true, reason: true, createdAt: true, finishedAt: true, latencyMs: true },
       take: 200
     })
   ]);
+  const diagnostics = includeDiagnostics ? await db.aiUsageEvent.findMany({
+    where: { task: 'diagnostic', status: { in: ['success', 'failed', 'skipped'] } },
+    distinct: ['provider', 'model'], orderBy: { createdAt: 'desc' }, take: 500,
+    select: { provider: true, model: true, task: true, status: true, reason: true, createdAt: true, finishedAt: true, latencyMs: true }
+  }) : [];
   return { day: since.toISOString().slice(0, 10), policy, groups: groups.map(row => ({
     provider: row.provider, model: row.model, status: row.status,
     ...row._sum, attempts: row._count._all, reported: row._count.totalTokens
-  })), recent, quotaSnapshots, modelHealth: summarizeModelHealth(diagnosticEvents) };
+  })), recent, quotaSnapshots, modelHealth: summarizeModelHealth(diagnosticEvents), ...(includeDiagnostics ? { modelDiagnostics: summarizeModelHealth(diagnostics, Date.now(), true) } : {}) };
 }
 
 async function exhausted(db, entry, policy) {
@@ -144,13 +152,14 @@ export async function runTextTask({ chain, task, prompt, maxTokens = 768, runId 
     const { provider, model } = entry;
     const reason = await exhausted(db, entry, policy);
     const event = await db.aiUsageEvent.create({ data: { runId, task, provider, model,
-      status: reason ? 'skipped' : 'running', reason: reason || null } });
-    const display = { provider, model, status: event.status, reason: event.reason };
+      status: reason ? 'skipped' : 'running', reason: reason || null, ...(reason ? { finishedAt: new Date() } : {}) } });
+    const display = { provider, model, status: event.status, reason: event.reason, checkedAt: event.finishedAt || event.createdAt };
     await record(display);
     if (reason) continue;
     let response;
     let value;
     let error;
+    const startedAt = Date.now();
     try {
       response = await ai.generateTextDetailed(provider, model, prompt, maxTokens);
       try { value = validate(response.output); }
@@ -165,8 +174,10 @@ export async function runTextTask({ chain, task, prompt, maxTokens = 768, runId 
       error.status === 402 ? 'Provider requires payment or credits.' :
       error.status === 409 ? 'Free model unavailable or confirmation missing.' :
       error.status === 400 ? 'Invalid AI request.' : 'Model unavailable or returned an unusable response.') : null;
-    await db.aiUsageEvent.update({ where: { id: event.id }, data: { status, reason: message, ...usage, ...(quota ? { quota } : {}) } });
-    Object.assign(display, { status, reason: message });
+    const finishedAt = new Date();
+    const latencyMs = Math.max(0, finishedAt.getTime() - startedAt);
+    await db.aiUsageEvent.update({ where: { id: event.id }, data: { status, reason: message, latencyMs, finishedAt, ...usage, ...(quota ? { quota } : {}) } });
+    Object.assign(display, { status, reason: message, latencyMs, checkedAt: finishedAt });
     await onAttempt(history.map(item => ({ ...item })));
     if (!error) return { provider, model, output: value, history, runId };
     lastStatus = error.status || 503; lastReason = message;

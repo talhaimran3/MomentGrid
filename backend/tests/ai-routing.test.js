@@ -201,3 +201,57 @@ test('recent diagnostic health uses the latest result and distinguishes quota fr
   ]);
   assert.match(health.find(item => item.provider === 'gemini').detail, /HTTP 502/);
 });
+
+test('diagnostic stores measured latency and result, including older history without advertising it as current', async () => {
+  const { db, events } = fixture();
+  const calls = [];
+  await runTextTask({ db, chain: [gemini], task: 'diagnostic', prompt: 'READY',
+    ai: { async generateTextDetailed(provider, model, prompt) { calls.push({ provider, model, prompt }); return { output: 'READY', usage }; } } });
+  assert.equal(calls.length, 1);
+  assert.equal(typeof events[0].latencyMs, 'number');
+  assert.ok(events[0].finishedAt instanceof Date);
+  const recent = summarizeModelHealth(events)[0];
+  assert.equal(recent.status, 'working');
+  assert.equal(recent.latencyMs, events[0].latencyMs);
+  const tomorrow = Date.now() + 25 * 60 * 60 * 1000;
+  assert.deepEqual(summarizeModelHealth(events, tomorrow), []);
+  assert.equal(summarizeModelHealth(events, tomorrow, true)[0].stale, true);
+  assert.equal((await getAIUsage(db, true)).modelDiagnostics[0].status, 'working');
+});
+
+test('assistant diagnostic does not call paid or unverified NVIDIA candidates and returns persisted result', async t => {
+  const { default: express } = await import('express');
+  const { default: jwt } = await import('jsonwebtoken');
+  const { createAIRouter } = await import('../src/routes/ai.routes.js');
+  const previous = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'fixture-auth-secret-long-enough-for-ai-test';
+  const { db, events } = fixture();
+  const calls = [];
+  const service = { async generateTextDetailed(provider, model, prompt, maxTokens) { calls.push({ provider, model, prompt, maxTokens }); return { output: 'READY', usage }; } };
+  const app = express();
+  app.use(express.json());
+  app.use('/api/ai', createAIRouter({}, service, db));
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    if (previous === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = previous;
+  });
+  await new Promise(resolve => server.once('listening', resolve));
+  const url = 'http://127.0.0.1:' + server.address().port + '/api/ai';
+  const headers = { Cookie: 'mg_session=' + jwt.sign({ sub: 'owner', email: 'talhatlh3@gmail.com' }, process.env.JWT_SECRET, { issuer: 'momentgrid', audience: 'momentgrid-app' }), 'Content-Type': 'application/json' };
+  const post = (provider, model) => fetch(url + '/test', { method: 'POST', headers, body: JSON.stringify({ provider, model, assistant: true }) });
+  assert.equal((await post('groq', groq.model)).status, 403);
+  headers['X-MomentGrid-AI'] = (await (await fetch(url + '/providers', { headers })).json()).csrfToken;
+  assert.equal((await post('openai', 'paid')).status, 409);
+  assert.equal((await post('nvidia', 'candidate')).status, 409);
+  assert.equal((await post('freellmapi', 'nvidia:candidate')).status, 409);
+  assert.equal(calls.length, 0);
+  const response = await post('groq', groq.model);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.diagnostic.status, 'working');
+  assert.equal(result.diagnostic.latencyMs, events[0].latencyMs);
+  assert.deepEqual(calls, [{ provider: 'groq', model: groq.model, prompt: 'Reply with exactly one word: READY', maxTokens: 256 }]);
+  assert.equal((await post('groq', groq.model)).status, 429);
+  assert.equal(calls.length, 1);
+});

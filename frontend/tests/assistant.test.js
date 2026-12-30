@@ -124,3 +124,9 @@ test('Assistant prefers a proven provider over an untested provider saved in an 
   ] };
   assert.equal(chooseAssistantProvider(providers, usage, 'freellmapi', 'gateway:model'), 'groq');
 });
+
+test('saved diagnostic status remains visible without using stale results for automatic selection', () => {
+  const diagnostic = { provider: 'groq', model: 'one', status: 'working', checkedAt: '2026-12-30T06:10:00.000Z', stale: false, latencyMs: 900 };
+  assert.equal(modelHealthFor({ modelDiagnostics: [diagnostic] }, 'groq', 'one').status, 'working');
+  assert.equal(modelHealthFor({ modelDiagnostics: [{ ...diagnostic, stale: true }] }, 'groq', 'one').status, 'untested');
+});

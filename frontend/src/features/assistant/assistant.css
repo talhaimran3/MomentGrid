@@ -160,3 +160,21 @@
 .mg-assistant-action-buttons button { border:1px solid var(--mg-border); border-radius:6px; padding:7px 11px; background:var(--mg-text); color:var(--mg-background); font-size:10px; font-weight:650; cursor:pointer; }
 .mg-assistant-action-buttons button.secondary { background:var(--mg-background); color:var(--mg-text); }
 .mg-assistant-action-buttons button:disabled { opacity:.55; cursor:wait; }
+
+.mg-assistant-heading-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+.mg-assistant-test-button,.mg-assistant-single-test { border:1px solid var(--mg-border); border-radius:7px; background:var(--mg-background); color:var(--mg-text); padding:8px 11px; font:inherit; font-size:11px; font-weight:650; cursor:pointer; }
+.mg-assistant-test-button:hover:not(:disabled),.mg-assistant-single-test:hover:not(:disabled) { border-color:var(--mg-text); background:var(--mg-active); }
+.mg-assistant-test-button:disabled,.mg-assistant-single-test:disabled { opacity:.55; cursor:not-allowed; }
+.mg-assistant-test-progress { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:12px; border:1px solid var(--mg-border); border-radius:8px; background:var(--mg-panel); }
+.mg-assistant-test-progress > div { flex:1 1 230px; min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; }
+.mg-assistant-test-progress strong { font-size:12px; }
+.mg-assistant-test-progress small { font-size:11px; color:var(--mg-muted); }
+.mg-assistant-test-progress progress { flex:1 1 100px; min-width:80px; max-width:180px; accent-color:var(--mg-text); }
+.mg-assistant-model-test-row { display:flex; min-width:0; gap:4px; align-items:stretch; }
+.mg-assistant-model-test-row .mg-assistant-model-card { flex:1; }
+.mg-assistant-single-test { flex:0 0 auto; padding:6px; font-size:10px; }
+.mg-assistant-model-card-copy .mg-assistant-diagnostic-detail { white-space:normal; overflow-wrap:anywhere; line-height:1.45; }
+.mg-assistant-model-card-copy .mg-assistant-model-health.is-working { color:#238252; }
+.mg-assistant-model-card-copy .mg-assistant-model-health.is-rate_limited,.mg-assistant-model-card-copy .mg-assistant-model-health.is-blocked { color:#a66a20; }
+.mg-assistant-model-card-copy .mg-assistant-model-health.is-unavailable { color:#b33b45; }
+@media(max-width:450px) { .mg-assistant-heading-actions { width:100%; } .mg-assistant-test-button { min-height:36px; } .mg-assistant-model-grid { grid-template-columns:minmax(0,1fr); } .mg-assistant-single-test { min-width:44px; } }

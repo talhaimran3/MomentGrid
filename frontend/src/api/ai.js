@@ -6,16 +6,16 @@ async function request(path, options = {}) {
     credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs), ...fetchOptions
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'AI request failed.');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'AI request failed.'), { status: response.status, diagnostic: data.diagnostic || null });
   return data;
 }
 
 export const getAIProviders = () => request('/providers');
 export const getAIModels = (provider, kind = 'text') => request('/models?provider=' + encodeURIComponent(provider) + '&kind=' + encodeURIComponent(kind));
-export const testAIModel = (provider, model, csrfToken) => request('/test', {
-  method: 'POST',
+export const testAIModel = (provider, model, csrfToken, assistant = false) => request('/test', {
+  method: 'POST', timeoutMs: 180000,
   headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
-  body: JSON.stringify({ provider, model })
+  body: JSON.stringify({ provider, model, assistant })
 });
 
 export const getAIConfiguration = () => request('/configuration');
@@ -29,7 +29,12 @@ const post = (path, body, csrfToken) => request(path, {
   method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
   body: JSON.stringify(body)
 });
-export const getAIUsage = (refreshProviders = false) => request('/usage' + (refreshProviders ? '?refreshProviders=1' : ''));
+export const getAIUsage = (refreshProviders = false, modelDiagnostics = false) => {
+  const query = new URLSearchParams();
+  if (refreshProviders) query.set('refreshProviders', '1');
+  if (modelDiagnostics) query.set('modelDiagnostics', '1');
+  return request('/usage' + (query.size ? '?' + query : ''));
+};
 export const listAIConversations = () => request('/conversations');
 export const getAIConversation = id => request('/conversations/' + encodeURIComponent(id));
 export const createAIConversation = (body, csrfToken) => post('/conversations', body, csrfToken);

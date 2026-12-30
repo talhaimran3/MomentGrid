@@ -2,16 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createAIConversation as createConversation,
   deleteAIConversation, getAIConversation, getAIProviders, getAIUsage,
-  getAIModels, listAIConversations, sendAIChatMessage,
+  getAIModels, listAIConversations, sendAIChatMessage, testAIModel,
   confirmAIAssistantAction, cancelAIAssistantAction
 } from '../../api/ai.js';
 import './assistant.css';
+import { diagnosticTargets, eligibleDiagnosticModel, runModelDiagnostics } from './model-diagnostics.js';
 
 const fmt = value => Number(value || 0).toLocaleString();
 const modelHealthLabels = {
-  working: 'Working · recently tested',
+  working: 'Working',
   rate_limited: 'Rate-limited',
   unavailable: 'Unavailable',
+  blocked: 'Blocked · free-only protection',
   untested: 'Not tested recently'
 };
 const toolLabels = {
@@ -28,8 +30,11 @@ const toolLabels = {
 };
 
 export function modelHealthFor(usage, providerId, modelId) {
-  return (usage?.modelHealth || []).find(item => item.provider === providerId && item.model === modelId)
-    || { provider: providerId, model: modelId, status: 'untested', detail: 'No diagnostic response recorded in the last 24 hours.', checkedAt: null };
+  const matches = item => item.provider === providerId && item.model === modelId;
+  const recent = (usage?.modelHealth || []).find(matches);
+  const diagnostic = (usage?.modelDiagnostics || []).find(matches);
+  if (diagnostic && !diagnostic.stale && (!recent || diagnostic.checkedAt > recent.checkedAt)) return diagnostic;
+  return recent || { provider: providerId, model: modelId, status: 'untested', detail: 'No diagnostic response recorded in the last 24 hours.', checkedAt: null };
 }
 
 export function chooseAssistantModel(models, usage, providerId, preferredModel = '', chainModel = '') {
@@ -69,7 +74,7 @@ export function chooseAssistantProvider(providers, usage, preferredProvider = ''
   );
   if (latestWorking) return latestWorking.provider;
   if (chainEntry && available.some(provider => provider.id === chainEntry.provider) &&
-    !['unavailable', 'rate_limited'].includes(modelHealthFor(usage, chainEntry.provider, chainEntry.model).status)) {
+    !['unavailable', 'rate_limited', 'blocked'].includes(modelHealthFor(usage, chainEntry.provider, chainEntry.model).status)) {
     return chainEntry.provider;
   }
   if (preferredIsUsable && preferredHealth === 'untested') return preferredProvider;
@@ -138,6 +143,10 @@ export default function AssistantPage() {
   const [models, setModels] = useState([]);
   const [modelGroups, setModelGroups] = useState([]);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [testProgress, setTestProgress] = useState(null);
+  const testRunning = useRef(false);
+  const stopTests = useRef(false);
+  const lastTestStarted = useRef(0);
   const [draft, setDraft] = useState('');
   const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -152,6 +161,11 @@ export default function AssistantPage() {
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
 
+  const eligibleTests = useMemo(() => diagnosticTargets(modelGroups), [modelGroups]);
+  useEffect(() => {
+    stopTests.current = false;
+    return () => { stopTests.current = true; };
+  }, []);
   const selectedProviderInfo = providers.find(provider => provider.id === selectedProvider);
   const providerInfo = selectedProviderInfo?.directory || null;
   const ring = useMemo(() => quotaFor(selectedProvider, selectedModel, usage, providerInfo), [selectedProvider, selectedModel, usage, providerInfo]);
@@ -163,7 +177,7 @@ export default function AssistantPage() {
     async function initialise() {
       try {
         const [providerData, usageData, conversationData] = await Promise.all([
-          getAIProviders(), getAIUsage(), listAIConversations()
+          getAIProviders(), getAIUsage(false, true), listAIConversations()
         ]);
         if (!active) return;
         const directory = providerData.directory || [];
@@ -197,7 +211,7 @@ export default function AssistantPage() {
       }
     }
     initialise();
-    const timer = setInterval(() => getAIUsage().then(data => { if (active) setUsage(previous => ({ ...data, liveQuotaSnapshots: previous?.liveQuotaSnapshots })); }).catch(() => {}), 15000);
+    const timer = setInterval(() => getAIUsage(false, true).then(data => { if (active) setUsage(previous => ({ ...data, liveQuotaSnapshots: previous?.liveQuotaSnapshots })); }).catch(() => {}), 15000);
     return () => { active = false; clearInterval(timer); };
   }, []);
 
@@ -259,7 +273,7 @@ export default function AssistantPage() {
   async function refreshQuota() {
     setRefreshingQuota(true);
     try {
-      const data = await getAIUsage(selectedProvider === 'openrouter');
+      const data = await getAIUsage(selectedProvider === 'openrouter', true);
       setUsage(data);
       setNotice(selectedProvider === 'openrouter'
         ? 'OpenRouter provider balance refreshed.'
@@ -267,6 +281,32 @@ export default function AssistantPage() {
       setError('');
     } catch (err) { setError(err.message); }
     finally { setRefreshingQuota(false); }
+  }
+
+  async function testModels(targets) {
+    if (testRunning.current || !csrfToken || !targets.length) return;
+    testRunning.current = true;
+    stopTests.current = false;
+    setModelPickerOpen(true);
+    try {
+      lastTestStarted.current = await runModelDiagnostics(targets, {
+        lastStarted: lastTestStarted.current,
+        shouldStop: () => stopTests.current,
+        test: target => testAIModel(target.provider, target.model, csrfToken, true),
+        onProgress: setTestProgress,
+        onResult: diagnostic => setUsage(previous => {
+          const otherModels = item => item.provider !== diagnostic.provider || item.model !== diagnostic.model;
+          return { ...previous,
+            modelHealth: [diagnostic, ...(previous?.modelHealth || []).filter(otherModels)],
+            modelDiagnostics: [diagnostic, ...(previous?.modelDiagnostics || []).filter(otherModels)]
+          };
+        })
+      });
+      const data = await getAIUsage(false, true);
+      setUsage(previous => ({ ...data, liveQuotaSnapshots: previous?.liveQuotaSnapshots }));
+    } catch (err) {
+      setTestProgress(previous => ({ ...previous, running: false, current: null, message: err.message || 'Could not refresh diagnostic results.' }));
+    } finally { testRunning.current = false; }
   }
 
   function newConversation() {
@@ -374,10 +414,10 @@ export default function AssistantPage() {
         const updated = detail.conversation;
         return [updated, ...previous.filter(item => item.id !== updated.id)];
       });
-      getAIUsage().then(setUsage).catch(() => {});
+      getAIUsage(false, true).then(setUsage).catch(() => {});
     } catch (err) {
       setError(err.message || 'The assistant could not complete this reply.');
-      getAIUsage().then(data => setUsage(previous => ({ ...data, liveQuotaSnapshots: previous?.liveQuotaSnapshots }))).catch(() => {});
+      getAIUsage(false, true).then(data => setUsage(previous => ({ ...data, liveQuotaSnapshots: previous?.liveQuotaSnapshots }))).catch(() => {});
       setDraft(message);
       if (conversationId) {
         getAIConversation(conversationId).then(data => {
@@ -397,8 +437,21 @@ export default function AssistantPage() {
   return <section className="mg-assistant">
     <header className="mg-assistant-page-heading">
       <div><p className="mg-assistant-eyebrow">MOMENTGRID WORKSPACE</p><h1>AI Assistant</h1><p>Chat with your selected free model. The assistant can inspect your projects, job diagnostics, worker health, provider health and AI usage.</p></div>
-      <span className="mg-assistant-readonly"><span/> Read-only until you confirm an action</span>
+      <div className="mg-assistant-heading-actions">
+        <span className="mg-assistant-readonly"><span/> Read-only until you confirm an action</span>
+        <button type="button" className="mg-assistant-test-button" disabled={!csrfToken || !eligibleTests.length || testProgress?.running || sending} onClick={() => testModels(eligibleTests)}>
+          {testProgress?.running ? 'Testing ' + testProgress.completed + '/' + testProgress.total : 'Test AI Models' + (eligibleTests.length ? ' (' + eligibleTests.length + ')' : '')}
+        </button>
+      </div>
     </header>
+    {testProgress && <div className="mg-assistant-test-progress" role="status" aria-live="polite">
+      <div><strong>{testProgress.running ? 'Testing AI models' : 'Model diagnostic results'} · {testProgress.completed}/{testProgress.total} checked</strong>
+        <small>{testProgress.current ? 'Checking ' + testProgress.current.name : testProgress.message || 'Completed diagnostic results are saved.'}</small>
+        <small>{testProgress.working} working · {testProgress.rate_limited} rate-limited · {testProgress.unavailable} unavailable · {testProgress.blocked} blocked{testProgress.untested ? ' · ' + testProgress.untested + ' skipped' : ''}</small>
+      </div>
+      <progress max={testProgress.total} value={testProgress.completed} aria-label="Model diagnostic progress"/>
+      {testProgress.running ? <button type="button" className="mg-assistant-test-button" onClick={() => { stopTests.current = true; }}>Stop after current test</button> : <button type="button" className="mg-assistant-test-button" onClick={() => setTestProgress(null)}>Dismiss</button>}
+    </div>}
     {error && <p className="mg-assistant-alert" role="alert">{error}</p>}
     {notice && <p className="mg-assistant-notice" role="status">{notice}</p>}
     <div className="mg-assistant-layout">
@@ -414,7 +467,7 @@ export default function AssistantPage() {
           </button>
           {modelPickerOpen && <div className="mg-assistant-model-popover" role="dialog" aria-label="Select AI model">
             <div className="mg-assistant-popover-heading">
-              <div><strong>Select AI model</strong><small>Choose a provider and model</small></div>
+              <div><strong>Select AI model</strong><small>One small text request per approved model; uses your configured free allowance.</small></div>
               <button type="button" className="mg-assistant-refresh" disabled={refreshingQuota || !selectedProvider} onClick={refreshQuota} title="Refresh usage and available provider quota">{refreshingQuota ? '…' : '↻'}</button>
               <button type="button" className="mg-assistant-popover-close" onClick={() => setModelPickerOpen(false)} aria-label="Close model selection">×</button>
             </div>
@@ -425,8 +478,11 @@ export default function AssistantPage() {
                   {group.models.map(model => {
                     const modelRing = quotaFor(group.provider.id, model.id, usage, group.provider.directory);
                     const health = modelHealthFor(usage, group.provider.id, model.id);
+                    const diagnostic = (usage?.modelDiagnostics || []).find(item => item.provider === group.provider.id && item.model === model.id);
+                    const canTest = eligibleDiagnosticModel(group.provider, model);
+                    const checking = testProgress?.current?.provider === group.provider.id && testProgress?.current?.model === model.id;
                     const chosen = selectedProvider === group.provider.id && selectedModel === model.id;
-                    return <button type="button" key={model.id} className={'mg-assistant-model-card' + (chosen ? ' selected' : '')}
+                    return <div key={model.id} className="mg-assistant-model-test-row"><button type="button" className={'mg-assistant-model-card' + (chosen ? ' selected' : '')}
                       disabled={sending || modelsLoading && selectedProvider === group.provider.id}
                       aria-pressed={chosen}
                       onClick={() => {
@@ -441,9 +497,13 @@ export default function AssistantPage() {
                         aria-label={modelRing.percent === null ? 'Quota unavailable' : modelRing.percent + '% usage'}>
                         <span>{modelRing.percent === null ? '—' : modelRing.percent + '%'}</span>
                       </span>
-                      <span className="mg-assistant-model-card-copy"><strong>{model.name || model.id}</strong><small>{modelRing.title}</small><small className={'mg-assistant-model-health is-' + health.status}>{modelHealthLabels[health.status] || modelHealthLabels.untested}</small></span>
+                      <span className="mg-assistant-model-card-copy"><strong>{model.name || model.id}</strong><small>{modelRing.title}</small><small className={'mg-assistant-model-health is-' + health.status} title={health.detail}>{checking ? 'Testing…' : modelHealthLabels[health.status] || modelHealthLabels.untested}</small>
+                        {diagnostic && <small className="mg-assistant-diagnostic-detail" title={diagnostic.detail}>Last check: {modelHealthLabels[diagnostic.status] || diagnostic.status} · {new Date(diagnostic.checkedAt).toLocaleString()}{diagnostic.stale ? ' · Older result' : ''}{diagnostic.latencyMs != null ? ' · ' + diagnostic.latencyMs.toLocaleString() + ' ms' : ''}</small>}
+                      </span>
                       {chosen && <span className="mg-assistant-model-selected">Selected</span>}
-                    </button>;
+                    </button>
+                    <button type="button" className="mg-assistant-single-test" aria-label={'Test ' + (model.name || model.id)} title={canTest ? 'Run a free text diagnostic' : 'Unverified candidate — testing disabled'} disabled={!canTest || !csrfToken || testProgress?.running || sending} onClick={() => testModels([{ provider: group.provider.id, model: model.id, name: model.name || model.id }])}>{checking ? '…' : canTest ? 'Test' : 'Blocked'}</button>
+                    </div>;
                   })}
                 </div> : <small className="mg-assistant-no-models">{group.error || 'No eligible models returned.'}</small>}
               </section>)}

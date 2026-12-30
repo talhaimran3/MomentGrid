@@ -190,8 +190,11 @@ model AiUsageEvent {
   outputTokens Int?
   totalTokens  Int?
   quota        Json?
+  latencyMs    Int?
+  finishedAt   DateTime?
   createdAt    DateTime @default(now())
   @@index([createdAt, provider, model])
+  @@index([task, provider, model, createdAt])
   @@index([runId, createdAt])
 }
 

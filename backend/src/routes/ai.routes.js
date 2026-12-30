@@ -6,7 +6,7 @@ import { getAIProviderDirectory, accessLabels, checkedOn } from '../services/ai-
 import { getAIConfiguration, updateAIConfiguration, resolveAIEnvironment } from '../services/ai-configuration.js';
 import { aiProviders, aiTasks, createAIService } from '../services/ai.js';
 import prisma from '../config/prisma.js';
-import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateChain } from '../services/ai-routing.js';
+import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateChain, summarizeModelHealth } from '../services/ai-routing.js';
 import { searchVideos } from '../services/research.js';
 import { runAssistantTurn } from '../services/ai-chat.js';
 import { getMediaQueue } from '../queues/media.queue.js';
@@ -64,7 +64,7 @@ export function createAIRouter(env = process.env, service, db) {
   });
   router.get('/usage', async (req, res) => {
     try {
-      const usage = await getAIUsage(store);
+      const usage = await getAIUsage(store, req.query.modelDiagnostics === '1');
       if (req.query.refreshProviders === '1' && typeof service.getQuotaSnapshot === 'function') {
         try {
           const snapshot = await service.getQuotaSnapshot('openrouter');
@@ -369,26 +369,41 @@ export function createAIRouter(env = process.env, service, db) {
     if (!validCsrf(req)) {
       return res.status(403).json({ error: 'Invalid AI test request.' });
     }
-    const { provider, model } = req.body || {};
+    const { provider, model, assistant = false } = req.body || {};
     if (provider === 'openai') {
       return res.status(409).json({ error: 'Direct OpenAI API is disabled in MomentGrid free-only mode.' });
     }
+    try { validateChain([{ provider, model }]); }
+    catch (error) { return safeError(res, error); }
+    if (assistant && (provider === 'nvidia' || (provider === 'freellmapi' && model.startsWith('nvidia:')))) {
+      return res.status(409).json({ error: 'Unverified NVIDIA developer candidates are excluded from Assistant tests.' });
+    }
+    const tracked = (db?.aiUsageEvent || env.DATABASE_URL) && service.generateTextDetailed;
+    if (assistant && !tracked) return res.status(503).json({ error: 'Persistent diagnostic tracking is unavailable.' });
     if (testing || Date.now() - lastTest < 10000) {
       return res.status(429).json({ error: 'Wait 10 seconds between model tests.' });
     }
     testing = true;
     lastTest = Date.now();
+    let diagnostic = null;
     try {
       // Diagnostics test only the selected model, not the fallback chain.
       const prompt = 'Reply with exactly one word: READY';
       let output;
-      if ((db?.aiUsageEvent || env.DATABASE_URL) && service.generateTextDetailed) {
-        const result = await runTextTask({ chain: [{ provider, model }], task: 'diagnostic', prompt, maxTokens: 256, ai: service, db: store });
+      if (tracked) {
+        const result = await runTextTask({ chain: [{ provider, model }], task: 'diagnostic', prompt, maxTokens: 256, ai: service, db: store,
+          onAttempt: async history => {
+            const attempt = history.at(-1);
+            if (attempt.status !== 'running') {
+              diagnostic = summarizeModelHealth([{ ...attempt, task: 'diagnostic', createdAt: attempt.checkedAt }])[0] || null;
+            }
+          }
+        });
         output = result.output;
       } else output = await service.generateText(provider, model, prompt);
-      res.json({ provider, model, output: output.slice(0, 500), checkedAt: new Date().toISOString() });
+      res.json({ provider, model, output: output.slice(0, 500), checkedAt: diagnostic?.checkedAt || new Date().toISOString(), diagnostic });
     } catch (error) {
-      res.status(error.status || 502).json({ error: error.status ? error.message : 'AI test failed.' });
+      res.status(error.status || 502).json({ error: error.status ? error.message : 'AI test failed.', diagnostic });
     } finally {
       testing = false;
     }
