@@ -37,9 +37,9 @@ test('Inspector renders three scopes with one default expanded property group pe
   assert.match(html, /aria-pressed="false">Project<\/button>/);
   assert.match(html, /aria-pressed="false">Export<\/button>/);
   assert.equal((html.match(/aria-expanded="true"/g) || []).length, 3);
-  assert.equal((html.match(/aria-expanded="false"/g) || []).length, 8);
+  assert.equal((html.match(/aria-expanded="false"/g) || []).length, 9);
   assert.equal((html.match(/studio-inspector-view" hidden=""/g) || []).length, 2);
-  for (const label of ['Timing', 'Transform &amp; crop', 'Clip audio', 'Name &amp; captions', 'Canvas', 'Titles &amp; captions', 'Text appearance', 'Project audio', 'Branding', 'Export video', 'Processing &amp; downloads']) {
+  for (const label of ['Timing', 'Transform &amp; crop', 'Clip audio', 'Name &amp; captions', 'Canvas', 'Titles &amp; captions', 'Text appearance', 'Transcript captions', 'Project audio', 'Branding', 'Export video', 'Processing &amp; downloads']) {
     assert.ok(html.includes(label), label);
   }
   for (const id of [...html.matchAll(/aria-controls="([^"]+)"/g)].map(match => match[1])) {
