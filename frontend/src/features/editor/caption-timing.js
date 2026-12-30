@@ -59,14 +59,15 @@ export const captionDefaults = {
 };
 
 export function groupWords(tracks, grouping) {
-  const words = tracks.filter(t => t.sourceClipId).sort((a, b) => a.start - b.start);
+  const words = tracks.filter(t => t.kind === 'Captions' && (t.sourceClipId || t.sourceJob))
+    .sort((a, b) => a.start - b.start);
   const groups = [];
   let group = [];
   for (const word of words) {
     const last = group.at(-1);
     if (!last || grouping === 'word' || last.sourceClipId !== word.sourceClipId ||
-        word.start - last.end > 0.5 || /[.!?]$/.test(last.text.trim()) ||
-        group.length >= (grouping === 'phrase' ? 4 : 10)) {
+        last.sourceJob !== word.sourceJob || word.start - last.end > 0.5 ||
+        /[.!?]$/.test(last.text.trim()) || group.length >= (grouping === 'phrase' ? 4 : 10)) {
       group = [];
       groups.push(group);
     }
