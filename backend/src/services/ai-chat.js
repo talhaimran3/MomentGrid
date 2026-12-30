@@ -20,6 +20,14 @@ const TOOLS = [
 const asObject = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const clipText = (value, max = 320) => typeof value === 'string' ? value.slice(0, max) : '';
 
+export function hasExplicitRetryIntent(message) {
+  const value = typeof message === 'string' ? message.trim() : '';
+  if (!value || /\\b(?:do not|don't|never|not)\\b.{0,24}\\b(?:retry|re-run|rerun)\\b/i.test(value)) return false;
+  return /^(?:please\\s+)?(?:retry|re-run|rerun)\\b/i.test(value) ||
+    /\\b(?:please|can you|could you|would you)\\s+(?:please\\s+)?(?:retry|re-run|rerun)\\b/i.test(value) ||
+    /\\bI\\s+(?:want|need)\\s+you\\s+to\\s+(?:retry|re-run|rerun)\\b/i.test(value);
+}
+
 function projectSummary(project) {
   const document = asObject(project.document);
   const design = asObject(document.design);
@@ -253,6 +261,8 @@ export async function executeAssistantTool(name, args, { owner, db, queue, threa
         jobId,
         projectName: clipText(asObject(project.document).name, 100) || 'Untitled project',
         jobKind: previousRecord.kind,
+        diagnosticStage: clipText(asObject(asObject(previousRecord.result).diagnostic).stage, 100),
+        diagnosticCode: clipText(asObject(asObject(previousRecord.result).diagnostic).code, 80),
         status: 'pending',
         expiresAt: approval.expiresAt.toISOString()
       },
