@@ -167,9 +167,10 @@ function parseAssistantOutput(output) {
 
 function buildPrompt(messages, toolResults, forceFinal = false) {
   const toolDescription = JSON.stringify(TOOLS);
-  const transcript = messages.slice(-8).map(message => ({
+  const recentMessages = messages.slice(-8);
+  const transcript = recentMessages.map((message, index) => ({
     role: message.role,
-    content: clipText(message.content, 500)
+    content: clipText(message.content, index === recentMessages.length - 1 ? 4000 : 450)
   }));
   const prompt = [
     'You are MomentGrid AI Assistant, a helpful assistant inside a private video-production workspace.',
