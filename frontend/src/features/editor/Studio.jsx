@@ -528,9 +528,15 @@ export default function Studio() {
       ? result.narrationText.slice(0, 5000)
       : [result?.hook, ...(result?.clips || []).map(item => 'At number ' + item.rank + '. ' + item.commentary)].filter(Boolean).join(' ').slice(0, 5000);
     setScript(narration);
-    if (!design.title?.trim() && result?.hook) {
-      setDesign(previous => ({ ...previous, title: result.hook.slice(0, 100) }));
-    }
+    setDesign(previous => {
+      const next = {
+        ...previous,
+        requireNarration: true,
+        title: previous.title?.trim() ? previous.title : (result?.hook || '').slice(0, 100)
+      };
+      if (previous.captions) next.captions = { ...previous.captions, enabled: true, grouping: 'word' };
+      return next;
+    });
     setNotice('Generated hook and per-clip commentary applied. Review the narration script before creating the voiceover.');
   }
 
