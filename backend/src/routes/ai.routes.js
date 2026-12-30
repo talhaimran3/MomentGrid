@@ -10,6 +10,8 @@ import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateC
 import { searchVideos } from '../services/research.js';
 import { runAssistantTurn } from '../services/ai-chat.js';
 import { getMediaQueue } from '../queues/media.queue.js';
+import { getMediaWorkerHealth } from '../services/assistant-monitor.js';
+import { retryStudioJob } from '../services/studio-jobs.js';
 
 export function createAIRouter(env = process.env, service, db) {
   const router = Router();
@@ -119,11 +121,22 @@ export function createAIRouter(env = process.env, service, db) {
           consentedProvider: true, createdAt: true, updatedAt: true,
           messages: {
             orderBy: { createdAt: 'asc' }, take: 100,
-            select: { id: true, role: true, content: true, tools: true, createdAt: true }
+            select: { id: true, role: true, content: true, tools: true, action: true, createdAt: true }
           }
         }
       });
       if (!conversation) return res.status(404).json({ error: 'Conversation not found.' });
+      const actionIds = conversation.messages.map(item => item.action?.id).filter(Boolean);
+      if (actionIds.length) {
+        const approvals = await store.aiActionApproval.findMany({
+          where: { id: { in: actionIds }, owner: req.user.email.toLowerCase() },
+          select: { id: true, status: true, expiresAt: true, resultJobId: true }
+        });
+        const byId = new Map(approvals.map(item => [item.id, item]));
+        conversation.messages = conversation.messages.map(item => item.action && byId.has(item.action.id)
+          ? { ...item, action: { ...item.action, ...byId.get(item.action.id) } }
+          : item);
+      }
       res.json({ conversation });
     } catch { res.status(503).json({ error: 'Conversation could not be loaded.' }); }
   });
@@ -165,6 +178,119 @@ export function createAIRouter(env = process.env, service, db) {
       if (!result.count) return res.status(404).json({ error: 'Conversation not found.' });
       res.json({ ok: true });
     } catch { res.status(503).json({ error: 'Conversation could not be deleted.' }); }
+  });
+
+  router.get('/notifications', async (req, res) => {
+    try {
+      const owner = req.user.email.toLowerCase();
+      const [notifications, unreadCount, projects, worker] = await Promise.all([
+        store.assistantNotification.findMany({
+          where: { owner },
+          orderBy: { createdAt: 'desc' },
+          take: 30,
+          select: { id: true, type: true, severity: true, title: true, message: true, resourceId: true, readAt: true, createdAt: true }
+        }),
+        store.assistantNotification.count({ where: { owner, readAt: null } }),
+        store.studioProject.findMany({ where: { owner }, select: { id: true } }),
+        getMediaWorkerHealth()
+      ]);
+      const projectIds = projects.map(project => project.id);
+      const jobs = projectIds.length ? await store.studioJob.findMany({
+        where: { projectId: { in: projectIds } },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+        select: { state: true, createdAt: true }
+      }) : [];
+      const finished = jobs.filter(job => ['completed', 'failed'].includes(job.state));
+      res.json({
+        notifications,
+        unreadCount,
+        worker,
+        metrics: {
+          projects: projects.length,
+          processing: jobs.filter(job => ['waiting', 'active', 'pausing', 'cancelling'].includes(job.state)).length,
+          failed: jobs.filter(job => job.state === 'failed').length,
+          completed: jobs.filter(job => job.state === 'completed').length,
+          completionRate: finished.length ? Math.round(finished.filter(job => job.state === 'completed').length / finished.length * 100) : null,
+          sampledJobs: jobs.length
+        }
+      });
+    } catch {
+      res.status(503).json({ error: 'Dashboard monitoring is unavailable. Check the database and Redis connection.' });
+    }
+  });
+
+  router.post('/notifications/read-all', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid notification request.' });
+    try {
+      await store.assistantNotification.updateMany({
+        where: { owner: req.user.email.toLowerCase(), readAt: null },
+        data: { readAt: new Date() }
+      });
+      res.json({ ok: true });
+    } catch { res.status(503).json({ error: 'Notifications could not be updated.' }); }
+  });
+
+  router.post('/notifications/:id/read', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid notification request.' });
+    try {
+      const result = await store.assistantNotification.updateMany({
+        where: { id: req.params.id, owner: req.user.email.toLowerCase() },
+        data: { readAt: new Date() }
+      });
+      if (!result.count) return res.status(404).json({ error: 'Notification not found.' });
+      res.json({ ok: true });
+    } catch { res.status(503).json({ error: 'Notification could not be updated.' }); }
+  });
+
+  router.post('/actions/:id/confirm', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid AI action request.' });
+    if (req.body?.confirm !== true) return res.status(400).json({ error: 'Explicit confirmation is required.' });
+    const owner = req.user.email.toLowerCase();
+    try {
+      const approval = await store.aiActionApproval.findFirst({
+        where: { id: req.params.id, owner, kind: 'retry-studio-job' }
+      });
+      if (!approval) return res.status(404).json({ error: 'Action approval not found.' });
+      const now = new Date();
+      if (approval.status !== 'pending' || approval.expiresAt <= now) {
+        return res.status(409).json({ error: 'This approval has expired or has already been used. Ask the assistant to prepare a new one.' });
+      }
+      const claimed = await store.aiActionApproval.updateMany({
+        where: { id: approval.id, owner, status: 'pending', expiresAt: { gt: now } },
+        data: { status: 'confirming', confirmedAt: now }
+      });
+      if (!claimed.count) return res.status(409).json({ error: 'This approval is no longer available.' });
+      try {
+        const result = await retryStudioJob({
+          owner, projectId: approval.projectId, jobId: approval.jobId,
+          db: store, queue: getMediaQueue()
+        });
+        await store.aiActionApproval.update({
+          where: { id: approval.id },
+          data: { status: 'completed', resultJobId: result.id }
+        });
+        res.json({ ok: true, jobId: result.id, projectId: result.projectId, kind: result.kind });
+      } catch (error) {
+        await store.aiActionApproval.update({
+          where: { id: approval.id },
+          data: { status: 'failed' }
+        });
+        safeError(res, error);
+      }
+    } catch (error) { safeError(res, error); }
+  });
+
+  router.post('/actions/:id/cancel', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid AI action request.' });
+    try {
+      const result = await store.aiActionApproval.updateMany({
+        where: { id: req.params.id, owner: req.user.email.toLowerCase(), status: 'pending' },
+        data: { status: 'cancelled' }
+      });
+      if (!result.count) return res.status(404).json({ error: 'Pending action approval not found.' });
+      res.json({ ok: true });
+    } catch { res.status(503).json({ error: 'Action approval could not be cancelled.' }); }
   });
 
   router.post('/routing', async (req, res) => {
