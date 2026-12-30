@@ -100,3 +100,26 @@
   .mg-assistant-thinking span { animation:none; }
   .mg-assistant-chat { scroll-behavior:auto; }
 }
+
+
+/* Compact grouped model picker with one quota ring per model. */
+.mg-assistant-modelbar-compact { display:grid; grid-template-columns:1fr; gap:9px; padding:10px 12px; }
+.mg-assistant-model-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.mg-assistant-model-heading > div { display:grid; gap:2px; }
+.mg-assistant-model-heading strong { font-size:12px; }
+.mg-assistant-model-heading small,.mg-assistant-provider-heading small,.mg-assistant-no-models { color:var(--mg-muted); font-size:10px; }
+.mg-assistant-model-groups { display:grid; gap:9px; max-height:190px; overflow-y:auto; padding-right:3px; }
+.mg-assistant-provider-group { display:grid; gap:5px; }
+.mg-assistant-provider-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.mg-assistant-provider-heading strong { color:var(--mg-muted); font-size:10px; font-weight:750; }
+.mg-assistant-model-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(205px,1fr)); gap:6px; }
+.mg-assistant-model-card { display:flex; align-items:center; gap:8px; min-width:0; padding:7px 8px; border:1px solid var(--mg-border); border-radius:7px; background:var(--mg-background); color:var(--mg-text); text-align:left; cursor:pointer; }
+.mg-assistant-model-card:hover { background:var(--mg-panel); }
+.mg-assistant-model-card.selected { border-color:var(--mg-text); background:var(--mg-panel); }
+.mg-assistant-ring-small { width:38px; height:38px; flex-basis:38px; }
+.mg-assistant-ring-small span { width:30px; height:30px; font-size:9px; }
+.mg-assistant-model-card-copy { display:grid; gap:2px; min-width:0; flex:1; }
+.mg-assistant-model-card-copy strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
+.mg-assistant-model-card-copy small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mg-muted); font-size:9px; }
+.mg-assistant-model-selected { color:var(--mg-text); font-size:9px; font-weight:750; }
+@media(max-width:760px) { .mg-assistant-model-groups { max-height:220px; } .mg-assistant-model-grid { grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); } }
