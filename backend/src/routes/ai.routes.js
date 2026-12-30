@@ -256,6 +256,11 @@ export function createAIRouter(env = process.env, service, db) {
         where: { id: req.params.id, owner, kind: 'retry-studio-job' }
       });
       if (!approval) return res.status(404).json({ error: 'Action approval not found.' });
+      const thread = await store.aiChatThread.findFirst({
+        where: { id: approval.threadId, owner },
+        select: { id: true }
+      });
+      if (!thread) return res.status(409).json({ error: 'The assistant conversation for this approval no longer exists.' });
       const now = new Date();
       if (approval.status !== 'pending' || approval.expiresAt <= now) {
         return res.status(409).json({ error: 'This approval has expired or has already been used. Ask the assistant to prepare a new one.' });
