@@ -155,7 +155,7 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
           {asset && mode !== 'Ranking Videos' && design.title && (design.typography ? <TitleText design={design}/> : <div className="studio-overlay-title" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.title}</div>)}
           {asset && design.caption && <div className="studio-overlay-caption" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.caption}</div>}
           {asset && activeTracks.filter(t => t.kind === 'Overlay').map(t => <div key={t.id} className="studio-overlay-title" style={{top: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
-          {asset && activeTracks.filter(t => t.kind === 'Captions' && !t.sourceClipId).map(t => <div key={t.id} className="studio-overlay-caption" style={{bottom: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
+          {asset && activeTracks.filter(t => t.kind === 'Captions' && !t.sourceClipId && !t.sourceJob).map(t => <div key={t.id} className="studio-overlay-caption" style={{bottom: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
           {asset && style.enabled && activeGroup && <div className="studio-overlay-caption" style={{
             top: captionY + '%', bottom: 'auto', transform: 'translate(-50%,-50%)', left: '50%',
             width: 'max-content', maxWidth: style.safe ? '80%' : '96%', fontFamily: style.font,
