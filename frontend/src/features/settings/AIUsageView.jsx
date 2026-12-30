@@ -166,7 +166,12 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
         </details>;
       })}</div>}
       <button className="mg-secondary-button" onClick={() => setShowAll(!showAll)}>{showAll ? 'Hide' : 'Show'} catalogue-only providers</button>
-      {showAll && <div className="mg-ai-provider-grid">{providers.filter(p => !p.hasAdapter).map(p => <div className="mg-ai-callout" key={p.id}><strong>{p.name}</strong><small>Catalogue only · usage not tracked by MomentGrid.</small></div>)}</div>}
+      {showAll && <div className="mg-ai-provider-grid">{providers.filter(p => !p.hasAdapter).map(p => <div className="mg-ai-callout" key={p.id}>
+        <strong>{p.name}</strong>
+        <small>Catalogue only · {p.models?.length || 0} listed model candidates · no MomentGrid API adapter, so usage is not tracked here.</small>
+        {p.quota && <p>{p.quota}</p>}
+        {p.source && <a href={p.source} target="_blank" rel="noreferrer">Provider documentation / limits ↗</a>}
+      </div>)}</div>}
     </section>
     <section className="mg-ai-panel">
       <div className="mg-ai-section-heading"><div><h2>Free-only fallback chain</h2><p>Models are tried in order, once per task. Quota exhaustion, unavailable models and timeouts move to the next approved model. Diagnostics remain single-model.</p></div><span className="mg-ai-badge">£0 paid API budget</span></div>
