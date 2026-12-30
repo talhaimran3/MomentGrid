@@ -1,5 +1,7 @@
 cd /workspaces/codespaces-blank/MomentGrid
 
+For one-terminal local/Codespaces development, see the [workspace startup instructions](../README.md) (`npm run dev` from the repository root).
+
 # Select the GitHub account with push access
 gh auth switch --hostname github.com --user talhatlh3
 

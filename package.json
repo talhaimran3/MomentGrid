@@ -1,0 +1,10 @@
+{
+  "name": "momentgrid-workspace",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.19.0" },
+  "scripts": {
+    "dev": "node backend/scripts/start-workspace.js",
+    "dev:ollama": "node backend/scripts/start-workspace.js --ollama"
+  }
+}
