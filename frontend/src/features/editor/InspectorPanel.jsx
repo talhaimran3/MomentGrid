@@ -23,8 +23,11 @@ function PropertySection({ title, value, expanded, onToggle, children }) {
 
 function Slider({ label, value, min = 0, max = 100, step = 1, unit = '%', onChange }) {
   return <label className="studio-range-label">
-    <span>{label}</span><strong>{value}{unit}</strong>
-    <input type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))}/>
+    <span>{label}</span><input className="studio-input studio-precise-value" type="number" aria-label={label + ' value' + (unit ? ' (' + unit + ')' : '')} min={min} max={max} step={step} value={value} onChange={e => {
+      const next = e.target.valueAsNumber;
+      if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)));
+    }}/>
+    <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))}/>
   </label>;
 }
 
@@ -61,7 +64,7 @@ function JobPanel({ job, jobs, busy, onJobSelect, onRefreshJob, onApply, onCance
   </>;
 }
 
-export default function InspectorPanel({ projectId, asset, clip, updateClip, patchClip, mode, design, setDesign, resolution, setResolution, onExport, onDownload, onTranscribe, busy, job, jobs = [], onJobSelect, onRefreshJob, onApply, onCancel }) {
+export default function InspectorPanel({ requestedProperty, projectId, asset, clip, updateClip, patchClip, mode, design, setDesign, resolution, setResolution, onExport, onDownload, onTranscribe, busy, job, jobs = [], onJobSelect, onRefreshJob, onApply, onCancel }) {
   const [view, setView] = useState('Clip');
   const [presets,setPresets] = useState([]);
   const [presetName,setPresetName] = useState('');
@@ -71,7 +74,13 @@ export default function InspectorPanel({ projectId, asset, clip, updateClip, pat
     try{await saveDesignPreset(projectId,presetName,design);setPresets(await listDesignPresets());setPresetName('');}
     catch(e){setPresetError(e.message);}
   }
-  const [expanded, setExpanded] = useState({ Clip: 'timing', Project: 'canvas', Export: 'download' });
+  const [expanded, setExpanded] = useState({ Clip: 'transform', Project: 'canvas', Export: 'download' });
+  useEffect(() => {
+    if (!requestedProperty) return;
+    const { scope, section } = requestedProperty;
+    setView(scope);
+    setExpanded(previous => ({ ...previous, [scope]:section }));
+  }, [requestedProperty]);
   const hasClip = Boolean(clip && asset);
   function change(key, value) {
     setDesign(previous => ({ ...previous, [key]: value }));
@@ -140,6 +149,15 @@ export default function InspectorPanel({ projectId, asset, clip, updateClip, pat
             <Slider label="Zoom" value={clip.zoom || 1} min={1} max={2} step={0.1} unit="×" onChange={value => patch('zoom', value)}/>
             <Slider label="Horizontal crop" value={clip.cropX ?? 50} onChange={value => patch('cropX', value)}/>
             <Slider label="Vertical crop" value={clip.cropY ?? 50} onChange={value => patch('cropY', value)}/>
+            <Slider label="Position X" value={clip.positionX ?? 0} min={-100} max={100} onChange={value => patch('positionX',value)}/>
+            <Slider label="Position Y" value={clip.positionY ?? 0} min={-100} max={100} onChange={value => patch('positionY',value)}/>
+            <Slider label="Rotation" value={clip.rotation ?? 0} min={-180} max={180} unit="°" onChange={value => patch('rotation',value)}/>
+            <Slider label="Opacity" value={clip.opacity ?? 100} onChange={value => patch('opacity',value)}/>
+            <div className="studio-field-row">
+              <button className="studio-button" aria-pressed={Boolean(clip.flipX)} onClick={() => patch('flipX',!clip.flipX)}>Flip horizontal</button>
+              <button className="studio-button" aria-pressed={Boolean(clip.flipY)} onClick={() => patch('flipY',!clip.flipY)}>Flip vertical</button>
+            </div>
+            <button className="studio-button" onClick={() => patchClip(clip.id,{zoom:1,cropX:50,cropY:50,cropEndX:undefined,cropEndY:undefined,positionX:0,positionY:0,rotation:0,opacity:100,flipX:false,flipY:false})}>Reset transform</button>
             <label className="studio-check"><input type="checkbox" checked={Boolean(clip.fade)} onChange={e => patch('fade', e.target.checked)}/> Fade in and out</label>
           </PropertySection>
 

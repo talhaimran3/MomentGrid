@@ -254,6 +254,25 @@ def render(doc, resolution, output_format="mp4"):
         saturation = 1 + clip.get("saturation", 0) / 100
         if brightness or contrast != 1 or saturation != 1:
             scale += f",eq=brightness={brightness}:contrast={contrast}:saturation={saturation}"
+        # Transform the already fitted video band, before ranking graphics and captions.
+        background = design["background"][1:]
+        if clip.get("flipX"):
+            scale += ",hflip"
+        if clip.get("flipY"):
+            scale += ",vflip"
+        rotation = clip.get("rotation", 0)
+        if rotation:
+            scale += f",rotate={rotation}*PI/180:ow=iw:oh=ih:fillcolor=0x{background}"
+        position_x = round(band_width * clip.get("positionX", 0) / 100 / 2) * 2
+        position_y = round(band_height * clip.get("positionY", 0) / 100 / 2) * 2
+        if position_x or position_y:
+            scale += (f",pad={band_width*3}:{band_height*3}:{band_width}:{band_height}:color=0x{background},"
+                      f"crop={band_width}:{band_height}:{band_width-position_x}:{band_height-position_y}")
+        opacity = clip.get("opacity", 100) / 100
+        if opacity < 1:
+            red, green, blue = (int(background[i:i+2], 16) for i in (0, 2, 4))
+            scale += (f",format=rgb24,lutrgb=r='val*{opacity}+{red}*(1-{opacity})':"
+                      f"g='val*{opacity}+{green}*(1-{opacity})':b='val*{opacity}+{blue}*(1-{opacity})',format=yuv420p")
         if clip.get("fade"):
             fade = min(0.25, length / 3)
             scale += f",fade=t=in:d={fade},fade=t=out:st={length-fade}:d={fade}"

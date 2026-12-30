@@ -54,6 +54,10 @@ export function validateDocument(doc) {
     check(clip.cropX === undefined || number(clip.cropX, 0, 100));
     check(clip.cropY === undefined || number(clip.cropY, 0, 100));
     check(clip.zoom === undefined || number(clip.zoom, 1, 2));
+    for (const key of ['positionX','positionY']) check(clip[key] === undefined || number(clip[key],-100,100));
+    check(clip.rotation === undefined || number(clip.rotation,-180,180));
+    check(clip.opacity === undefined || number(clip.opacity,0,100));
+    for (const key of ['flipX','flipY']) check(clip[key] === undefined || typeof clip[key] === 'boolean');
     check(clip.fade === undefined || typeof clip.fade === 'boolean');
     for (const key of ['brightness','contrast','saturation','bass','treble']) {
       check(clip[key] === undefined || number(clip[key],-100,100));

@@ -5,7 +5,7 @@ const descriptions = {
   'AI moments': 'AI moment selection is not connected to Studio yet.'
 };
 
-export default function MediaPanel({ assets, onImport, onAdd, onAssetMetadata, onProxy, proxyBusy, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking, onGenerateVoiceover, onAddVoiceover, voiceoverBusy, voiceoverJob }) {
+export default function MediaPanel({ requestedTool, assets, onImport, onAdd, onAssetMetadata, onProxy, proxyBusy, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking, onGenerateVoiceover, onAddVoiceover, voiceoverBusy, voiceoverJob }) {
   const [tab, setTab] = useState('Media');
   const [query,setQuery] = useState('');
   const [kind,setKind] = useState('all');
@@ -22,6 +22,10 @@ export default function MediaPanel({ assets, onImport, onAdd, onAssetMetadata, o
     if (value === 'Ranking' && !openRanking()) return;
     setTab(value);
   }
+
+  useEffect(() => {
+    if (requestedTool?.name) selectTab(requestedTool.name);
+  }, [requestedTool]);
 
   useEffect(() => {
     if (mode === 'AI Clipping' && assets.some(a => a.kind === 'video')) setTab('Clipping');

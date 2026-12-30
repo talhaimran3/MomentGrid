@@ -360,3 +360,17 @@ test('linked captions must match source timing and use validated styles', async 
   doc.design.captions.font = 'invalid';
   assert.throws(() => validateDocument(doc));
 });
+
+
+test('persistent clip transforms are bounded and preserve old documents', () => {
+  const doc = document();
+  const before = validateDocument(doc);
+  Object.assign(doc.clips[0], {positionX:35, positionY:-50, rotation:90, opacity:70, flipX:true, flipY:false});
+  assert.equal(validateDocument(doc),before);
+  for (const [key,value] of [['positionX',101],['positionY',-101],['rotation',181],['opacity',-1],['flipX','true']]) {
+    const prior = doc.clips[0][key];
+    doc.clips[0][key] = value;
+    assert.throws(() => validateDocument(doc));
+    doc.clips[0][key] = prior;
+  }
+});

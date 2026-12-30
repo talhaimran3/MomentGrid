@@ -168,3 +168,26 @@ test('re-encoded copies are flagged and background audio cannot satisfy required
     await rm(cwd,{recursive:true,force:true});
   }
 });
+
+
+test('position, rotation, flip and opacity render into the exported video', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-transform-'));
+  try {
+    ffmpeg(cwd, ['-f','lavfi','-i','color=c=red:s=160x120:r=30:d=1','-c:v','libx264','-threads','1','-f','mp4','media-0']);
+    const doc = document([1]);
+    doc.design.fit = 'cover';
+    doc.design.background = '#0000ff';
+    Object.assign(doc.clips[0], {positionX:50, positionY:0, rotation:90, opacity:50, flipX:true, flipY:true});
+    await writeFile(join(cwd,'document.json'),JSON.stringify(doc));
+    render(cwd);
+    const pixels = ffmpeg(cwd,['-i','output.mp4','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-']);
+    const probe = JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=width,height,nb_frames','-of','json','output.mp4'],{cwd}));
+    const {width,height,nb_frames} = probe.streams[0];
+    assert.equal(Number(nb_frames),30);
+    const pixel = (x,y) => [...pixels.subarray((y*width+x)*3,(y*width+x)*3+3)];
+    const left = pixel(Math.floor(width*.1),Math.floor(height*.5));
+    const right = pixel(Math.floor(width*.75),Math.floor(height*.5));
+    assert.ok(left[2]>180 && left[0]<30, 'translated area shows the blue canvas');
+    assert.ok(right[0]>65 && right[2]>65, 'opacity mixes red footage with blue background');
+  } finally { await rm(cwd,{recursive:true,force:true}); }
+});

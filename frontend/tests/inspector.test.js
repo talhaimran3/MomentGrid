@@ -37,7 +37,8 @@ test('Inspector renders three scopes with one default expanded property group pe
   assert.match(html, /aria-pressed="false">Project<\/button>/);
   assert.match(html, /aria-pressed="false">Export<\/button>/);
   assert.equal((html.match(/aria-expanded="true"/g) || []).length, 3);
-  assert.equal((html.match(/aria-expanded="false"/g) || []).length, 9);
+  assert.match(html, /aria-expanded="true"[^>]*><span class="studio-property-title">Transform &amp; crop/);
+  assert.equal((html.match(/aria-expanded="false"/g) || []).length, 12);
   assert.equal((html.match(/studio-inspector-view" hidden=""/g) || []).length, 2);
   for (const label of ['Timing', 'Transform &amp; crop', 'Clip audio', 'Name &amp; captions', 'Canvas', 'Titles &amp; captions', 'Text appearance', 'Transcript captions', 'Project audio', 'Branding', 'Export video', 'Processing &amp; downloads']) {
     assert.ok(html.includes(label), label);
@@ -79,4 +80,12 @@ test('Processing shortcut and original job actions are preserved', () => {
   assert.match(render({job: {id:'d', kind:'scenes', state:'completed', result:{scenes:[{}]}}}), /1 scenes detected/);
   assert.match(render({job: {id:'e', kind:'render', state:'completed', downloadUrl:'https://example.test/result.mp4'}}), /Download MP4/);
   assert.match(render({job: {id:'f', kind:'render', state:'failed'}}), /Processing failed/);
+});
+
+test('Inspector exposes saved transform controls and precise numeric inputs', () => {
+  const html = render({clip:{...props.clip, positionX:25, rotation:45, opacity:75, flipX:true}});
+  for (const label of ['Position X','Position Y','Rotation','Opacity','Flip horizontal','Flip vertical','Reset transform']) assert.ok(html.includes(label),label);
+  assert.match(html,/aria-label="Position X value \(%\)"[^>]*value="25"/);
+  assert.match(html,/aria-label="Rotation value \(°\)"[^>]*value="45"/);
+  assert.match(html,/aria-pressed="true">Flip horizontal/);
 });
