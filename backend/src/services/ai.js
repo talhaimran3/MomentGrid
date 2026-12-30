@@ -170,7 +170,7 @@ function createAIServiceForEnvironment(env, fetcher) {
       if (error instanceof TypeError) {
         throw new AIError(502, 'Could not connect to provider API. Check network access and provider availability.');
       }
-      throw new AIError(502, 'Provider request failed before a valid response was received.');
+      throw new AIError(502, 'Provider unavailable. The request failed before a valid response was received.');
     }
   }
 
