@@ -189,7 +189,7 @@ export default function AssistantPage() {
       setSelectedModel(conversation.model);
       setActiveId(id);
       setMessages(conversation.messages || []);
-      setConsent(true);
+      setConsent(conversation.consentedProvider === conversation.provider);
     } catch (err) { setError(err.message); }
   }
 
@@ -207,14 +207,16 @@ export default function AssistantPage() {
     preferredModel.current = '';
     setSelectedProvider(id);
     setSelectedModel('');
+    setConsent(false);
     setError('');
   }
 
   async function sendMessage(value = draft) {
     const message = value.trim();
     if (!message || sending || !csrfToken || !selectedProvider || !selectedModel) return;
-    if (!activeId && !consent) {
-      setError('Confirm AI data sharing before starting a conversation.');
+    const needsConsent = !activeId || selectedProvider !== activeConversation?.consentedProvider;
+    if (needsConsent && !consent) {
+      setError('Confirm AI data sharing with the selected provider before sending this message.');
       return;
     }
     setSending(true);
@@ -231,7 +233,7 @@ export default function AssistantPage() {
         setConversations(previous => [created.conversation, ...previous]);
       }
       await sendAIChatMessage(conversationId, {
-        message, provider: selectedProvider, model: selectedModel
+        message, provider: selectedProvider, model: selectedModel, consent
       }, csrfToken);
       const detail = await getAIConversation(conversationId);
       setMessages(detail.conversation.messages || []);
@@ -323,11 +325,11 @@ export default function AssistantPage() {
         </div>
 
         <form className="mg-assistant-composer" onSubmit={event => { event.preventDefault(); sendMessage(); }}>
-          {!activeId && <label className="mg-assistant-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/> I agree that my messages and relevant read-only MomentGrid project information may be sent to the selected AI provider to answer my questions.</label>}
+          {(!activeId || selectedProvider !== activeConversation?.consentedProvider) && <label className="mg-assistant-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/> I agree that my messages and relevant read-only MomentGrid project information may be sent to {selectedProviderInfo?.name || 'the selected AI provider'} to answer my questions.</label>}
           <textarea ref={textareaRef} rows="3" maxLength={5000} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={selectedModel ? 'Ask about your MomentGrid workspace…' : 'Connect a free provider and load a model in AI Models first.'} disabled={!selectedModel || sending}/>
           <div className="mg-assistant-composer-bottom">
             <small>Enter to send · Shift + Enter for a new line · Read-only tools</small>
-            <button type="submit" className="mg-assistant-send" disabled={!draft.trim() || !selectedModel || sending || (!activeId && !consent)}>{sending ? 'Thinking…' : 'Send ↑'}</button>
+            <button type="submit" className="mg-assistant-send" disabled={!draft.trim() || !selectedModel || sending || ((!activeId || selectedProvider !== activeConversation?.consentedProvider) && !consent)}>{sending ? 'Thinking…' : 'Send ↑'}</button>
           </div>
         </form>
       </main>
