@@ -215,7 +215,8 @@ export default function AssistantPage() {
         if (!active) return;
         const alternate = chooseAssistantProvider(providers, usage, '', '', null, [...attemptedCatalogProviders.current]);
         if (alternate) {
-          setError(`${selectedProviderInfo?.name || selectedProvider} could not load its model catalogue: ${err.message} Switched to ${providers.find(provider => provider.id === alternate)?.name || alternate}.`);
+          setError('');
+          setNotice(`${selectedProviderInfo?.name || selectedProvider} could not load its model catalogue: ${err.message} Switched to ${providers.find(provider => provider.id === alternate)?.name || alternate}.`);
           preferredModel.current = '';
           setSelectedProvider(alternate);
         } else {
@@ -261,8 +262,13 @@ export default function AssistantPage() {
       const data = await getAIConversation(id);
       const conversation = data.conversation;
       preferredModel.current = conversation.model;
+      const chainModel = usage?.policy?.chain?.find(item => item.provider === conversation.provider)?.model || '';
+      const sameProvider = conversation.provider === selectedProvider;
+      const modelForThread = sameProvider && models.length
+        ? chooseAssistantModel(models, usage, conversation.provider, conversation.model, chainModel)
+        : conversation.model;
       setSelectedProvider(conversation.provider);
-      setSelectedModel(conversation.model);
+      setSelectedModel(modelForThread);
       setActiveId(id);
       setMessages(conversation.messages || []);
       setConsent(conversation.consentedProvider === conversation.provider);
