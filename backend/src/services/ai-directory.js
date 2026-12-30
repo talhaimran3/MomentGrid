@@ -49,10 +49,10 @@ function add(id, name, access, source, quota, entries, options = {}) {
     capabilities: [...new Set(models.flatMap(model => model.kinds))], models });
 }
 
-add('freellmapi', 'FreeLLMAPI', 'local', 'https://github.com/tashfeenahmed/freellmapi', 'Upstream quotas are provider/model pools. FreeLLMAPI exposes pool-level budget and usage data in its private dashboard; MomentGrid currently imports inference token usage, not those upstream remaining balances.', [
+add('freellmapi', 'FreeLLMAPI', 'local', 'https://github.com/tashfeenahmed/freellmapi/blob/main/docs/en/api/01-rest-api.md', 'Upstream quotas are provider/model pools. FreeLLMAPI exposes pool-level budget and usage data in its private dashboard; MomentGrid currently imports inference token usage, not those upstream remaining balances.', [
   ['reasoning', 'groq:openai/gpt-oss-120b|groq:openai/gpt-oss-20b'], ['multimodal', 'groq:qwen/qwen3.8-27b'], ['text', 'google:gemini-3.1-flash-lite']
 ], { commercialUse: 'Personal experimentation only; not production.' });
-add('gemini', 'Google Gemini', 'free_api', 'https://ai.google.dev/gemini-api/docs/pricing', 'Free-tier RPM, input TPM and RPD are project/model-specific. Active limits and usage are shown in AI Studio; the normal Gemini API key does not expose remaining account quota to third-party apps.', [['multimodal', 'gemini-3.1-flash-lite|gemma-4-26b-a4b-it|gemma-4-31b-it']]);
+add('gemini', 'Google Gemini', 'free_api', 'https://ai.google.dev/gemini-api/docs/rate-limits', 'Free-tier RPM, input TPM and RPD are project/model-specific. Active limits and usage are shown in AI Studio; the normal Gemini API key does not expose remaining account quota to third-party apps.', [['multimodal', 'gemini-3.1-flash-lite|gemma-4-26b-a4b-it|gemma-4-31b-it']]);
 add('groq', 'Groq', 'free_api', 'https://console.groq.com/docs/rate-limits', 'Free limits are model-specific (RPM, RPD, TPM and TPD). MomentGrid captures provider-reported RPD and TPM from response headers after a model call; exact account limits are in the Groq Console.', [
   ['reasoning', 'openai/gpt-oss-120b|openai/gpt-oss-20b'], ['multimodal', 'qwen/qwen3.8-27b'],
   ['transcription', 'whisper-large-v3|whisper-large-v3-turbo'], ['speech', 'canopylabs/orpheus-arabic-saudi|canopylabs/orpheus-v1-english'],
@@ -64,7 +64,7 @@ add('openrouter', 'OpenRouter', 'free_api', 'https://openrouter.ai/models?varian
   ['decision', 'perplexity/pplx-decider-v1.3:free|perplexity/pplx-decider-flash-v1.3:free|langchain/raven-1:free|antdigital/lingdt-decision-fast-1.0:free|respan/span-01-lite:free|~perplexity/pplx-decider-flash-latest:free|~perplexity/pplx-decider-latest:free|scaledown/toolcall:free'],
   ['transcription', 'fish-audio/transcribe-2-pro:free'], ['speech', 'fish-audio/s3-pro:free|heygen/heygen-voice-1-turbo:free|fish-audio/s2.1-pro-free:free'], ['embedding', 'nvidia/nemotron-3.5-embed-8b:free']
 ]);
-add('agnes', 'Agnes AI', 'trial', 'https://wiki.agnes-ai.com/en/docs/pricing', 'Core models are free; free API keys have RPM limits. Agnes shows current usage and limits in its Usage/Billing dashboard; no fixed public daily allowance.', [
+add('agnes', 'Agnes AI', 'trial', 'https://wiki.agnes-ai.com/en/docs/faqs', 'Core models are free; free API keys have RPM limits. Agnes shows current usage and limits in its Usage/Billing dashboard; no fixed public daily allowance.', [
   ['multimodal', 'agnes-3.0-flash'], ['imageEdit', 'agnes-image-2.0-flash|agnes-image-2.1-flash|agnes-image-2.5-flash'], ['video', 'agnes-video-2.5-flash']
 ], { commercialUse: 'Free access is intended for demos and personal exploration; production plan is paid.' });
 add('requesty', 'Requesty', 'free_api', 'https://www.requesty.ai/free-models', 'Free plan: 200 requests/day shared across all free models, no payment method. The ring is a MomentGrid-only estimate; usage elsewhere in the same Requesty account is not visible here.', [
