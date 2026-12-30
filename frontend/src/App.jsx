@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import ResearchPage from "./features/research/ResearchPage.jsx";
 import AIModelsPage from "./features/settings/AIModelsPage.jsx";
+import AssistantPage from "./features/assistant/AssistantPage.jsx";
 import ConnectionsPage from "./features/settings/ConnectionsPage.jsx";
 import AppLayout from "./layouts/AppLayout.jsx";
 import Projects from "./features/dashboard/Projects.jsx";
@@ -198,6 +199,7 @@ export default function App() {
         <Route path="/research" element={<AppLayout email={session.email}><ResearchPage /></AppLayout>} />
         <Route path="/publishing" element={<AppLayout email={session.email}><PublishingPage /></AppLayout>} />
         <Route path="/projects" element={<AppLayout email={session.email}><Projects /></AppLayout>} />
+        <Route path="/assistant" element={<AppLayout email={session.email}><AssistantPage /></AppLayout>} />
         <Route path="/ai-models" element={<AppLayout email={session.email}><AIModelsPage /></AppLayout>} />
         <Route path="/studio" element={<Suspense fallback={<p role="status">Loading Studio…</p>}><Studio /></Suspense>} />
         <Route
