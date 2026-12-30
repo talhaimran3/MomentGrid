@@ -478,6 +478,8 @@ export default function AssistantPage() {
             {message.role === 'assistant' && message.action?.kind === 'retry-studio-job' && <section className="mg-assistant-action" aria-label="Retry approval">
               <div className="mg-assistant-action-heading"><strong>Retry failed Studio job?</strong><span className={'mg-assistant-action-status is-' + (message.action.status || 'pending')}>{message.action.status || 'pending'}</span></div>
               <p><strong>{message.action.projectName || 'Project'}</strong> · {message.action.jobKind || 'Studio job'}</p>
+              <small>Job ID: {message.action.jobId}</small>
+              {(message.action.diagnosticStage || message.action.diagnosticCode) && <small>Last failure: {[message.action.diagnosticStage, message.action.diagnosticCode].filter(Boolean).join(' · ')}</small>}
               <small>This will submit the original job again using its saved parameters. The project must still be unchanged. This approval expires at {new Date(message.action.expiresAt).toLocaleString()}.</small>
               {message.action.status === 'pending' && <div className="mg-assistant-action-buttons">
                 <button type="button" disabled={!!confirmingAction} onClick={() => handleAssistantAction(message.action, 'confirm')}>{confirmingAction === message.action.id ? 'Submitting…' : 'Confirm retry'}</button>
