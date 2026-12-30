@@ -105,5 +105,6 @@ test('payment-required errors are explicit and do not retry or fall back', async
     return Response.json({ error: 'private message' }, { status: 402 });
   });
   await assert.rejects(service.generateText('openrouter', modelId, 'test'), error => error.status === 402 && !error.message.includes('private message'));
-  assert.deepEqual(calls, ['GET', 'GET', 'POST']);
+  assert.deepEqual(calls, ['GET', 'GET', 'POST', 'GET']);
+  assert.equal(calls.filter(method => method === 'POST').length, 1, 'the failed inference is not retried; only a quota GET follows it');
 });
