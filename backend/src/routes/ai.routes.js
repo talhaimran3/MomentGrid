@@ -133,9 +133,12 @@ export function createAIRouter(env = process.env, service, db) {
           select: { id: true, status: true, expiresAt: true, resultJobId: true }
         });
         const byId = new Map(approvals.map(item => [item.id, item]));
-        conversation.messages = conversation.messages.map(item => item.action && byId.has(item.action.id)
-          ? { ...item, action: { ...item.action, ...byId.get(item.action.id) } }
-          : item);
+        conversation.messages = conversation.messages.map(item => {
+          if (!item.action || !byId.has(item.action.id)) return item;
+          const approval = byId.get(item.action.id);
+          const status = approval.status === 'pending' && approval.expiresAt <= new Date() ? 'expired' : approval.status;
+          return { ...item, action: { ...item.action, ...approval, status } };
+        });
       }
       res.json({ conversation });
     } catch { res.status(503).json({ error: 'Conversation could not be loaded.' }); }
