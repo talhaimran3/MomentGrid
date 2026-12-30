@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createAIConversation as createConversation,
   deleteAIConversation, getAIConversation, getAIProviders, getAIUsage,
-  getAIModels, listAIConversations, sendAIChatMessage
+  getAIModels, listAIConversations, sendAIChatMessage,
+  confirmAIAssistantAction, cancelAIAssistantAction
 } from '../../api/ai.js';
 import './assistant.css';
 
@@ -18,6 +19,11 @@ const toolLabels = {
   list_projects: 'Project list',
   get_project_details: 'Project details',
   get_recent_jobs: 'Recent processing jobs',
+  get_job_diagnostics: 'Job diagnostics',
+  get_processing_analytics: 'Processing analytics',
+  get_worker_status: 'Media worker status',
+  get_provider_health: 'Provider health',
+  propose_retry_job: 'Retry approval prepared',
   get_ai_usage: 'AI usage'
 };
 
@@ -138,6 +144,7 @@ export default function AssistantPage() {
   const [modelsLoading, setModelsLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [refreshingQuota, setRefreshingQuota] = useState(false);
+  const [confirmingAction, setConfirmingAction] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const preferredModel = useRef('');
@@ -311,6 +318,32 @@ export default function AssistantPage() {
     setError('');
   }
 
+  async function handleAssistantAction(action, mode) {
+    if (!action?.id || !csrfToken || confirmingAction) return;
+    setConfirmingAction(action.id);
+    setError('');
+    setNotice('');
+    try {
+      if (mode === 'confirm') {
+        const result = await confirmAIAssistantAction(action.id, csrfToken);
+        setNotice('Retry submitted to the processing queue. Job ID: ' + result.jobId);
+      } else {
+        await cancelAIAssistantAction(action.id, csrfToken);
+        setNotice('Retry approval cancelled. No job was started.');
+      }
+      const detail = await getAIConversation(activeId);
+      setMessages(detail.conversation.messages || []);
+    } catch (err) {
+      setError(err.message || 'The assistant action could not be completed.');
+      try {
+        const detail = await getAIConversation(activeId);
+        setMessages(detail.conversation.messages || []);
+      } catch {}
+    } finally {
+      setConfirmingAction('');
+    }
+  }
+
   async function sendMessage(value = draft) {
     const message = value.trim();
     if (!message || sending || !csrfToken || !selectedProvider || !selectedModel) return;
@@ -363,8 +396,8 @@ export default function AssistantPage() {
 
   return <section className="mg-assistant">
     <header className="mg-assistant-page-heading">
-      <div><p className="mg-assistant-eyebrow">MOMENTGRID WORKSPACE</p><h1>AI Assistant</h1><p>Chat with your selected free model. The assistant can inspect your projects, processing jobs and AI usage.</p></div>
-      <span className="mg-assistant-readonly"><span/> Read-only app access</span>
+      <div><p className="mg-assistant-eyebrow">MOMENTGRID WORKSPACE</p><h1>AI Assistant</h1><p>Chat with your selected free model. The assistant can inspect your projects, job diagnostics, worker health, provider health and AI usage.</p></div>
+      <span className="mg-assistant-readonly"><span/> Read-only until you confirm an action</span>
     </header>
     {error && <p className="mg-assistant-alert" role="alert">{error}</p>}
     {notice && <p className="mg-assistant-notice" role="status">{notice}</p>}
@@ -434,14 +467,25 @@ export default function AssistantPage() {
           {!messages.length ? <div className="mg-assistant-welcome">
             <div className="mg-assistant-welcome-icon">✳</div>
             <h2>What would you like to know?</h2>
-            <p>Your assistant can read your own MomentGrid project list, project details, recent processing jobs and AI usage. It cannot change anything in this first version.</p>
+            <p>Your assistant can inspect your projects, clips, assets, failed-job diagnostics, provider health and media worker. It can prepare a retry, but a job only starts after you confirm it.</p>
             <div className="mg-assistant-prompts">
-              {['Show my recent projects', 'Did any rendering jobs fail?', 'How much AI usage have I used today?'].map(prompt => <button type="button" key={prompt} disabled={!selectedModel || modelsLoading || sending} onClick={() => sendMessage(prompt)}>{prompt} <span>↗</span></button>)}
+              {['Show my recent projects', 'Diagnose my latest failed job', 'Check the media worker status', 'How much AI usage have I used today?'].map(prompt => <button type="button" key={prompt} disabled={!selectedModel || modelsLoading || sending} onClick={() => sendMessage(prompt)}>{prompt} <span>↗</span></button>)}
             </div>
           </div> : messages.map(message => <article className={'mg-assistant-message ' + (message.role === 'user' ? 'user' : 'assistant')} key={message.id}>
             <div className="mg-assistant-message-label">{message.role === 'user' ? 'You' : 'MomentGrid AI'}</div>
             <div className="mg-assistant-message-body">{message.content}</div>
             {message.role === 'assistant' && <ToolBadges tools={message.tools || []}/>}
+            {message.role === 'assistant' && message.action?.kind === 'retry-studio-job' && <section className="mg-assistant-action" aria-label="Retry approval">
+              <div className="mg-assistant-action-heading"><strong>Retry failed Studio job?</strong><span className={'mg-assistant-action-status is-' + (message.action.status || 'pending')}>{message.action.status || 'pending'}</span></div>
+              <p><strong>{message.action.projectName || 'Project'}</strong> · {message.action.jobKind || 'Studio job'}</p>
+              <small>This will submit the original job again using its saved parameters. The project must still be unchanged. This approval expires at {new Date(message.action.expiresAt).toLocaleString()}.</small>
+              {message.action.status === 'pending' && <div className="mg-assistant-action-buttons">
+                <button type="button" disabled={!!confirmingAction} onClick={() => handleAssistantAction(message.action, 'confirm')}>{confirmingAction === message.action.id ? 'Submitting…' : 'Confirm retry'}</button>
+                <button type="button" className="secondary" disabled={!!confirmingAction} onClick={() => handleAssistantAction(message.action, 'cancel')}>Cancel</button>
+              </div>}
+              {message.action.status === 'completed' && <small>Retry submitted. New job ID: {message.action.resultJobId || 'See Processing'}.</small>}
+              {['failed','cancelled','expired','confirming'].includes(message.action.status) && <small>{message.action.status === 'failed' ? 'The retry could not be submitted. Review the Processing page.' : message.action.status === 'confirming' ? 'The retry request is being processed. Refresh the conversation shortly.' : 'This approval is no longer active.'}</small>}
+            </section>}
             <time>{new Date(message.createdAt).toLocaleString()}</time>
           </article>)}
           {sending && <article className="mg-assistant-message assistant"><div className="mg-assistant-message-label">MomentGrid AI</div><div className="mg-assistant-thinking"><span/><span/><span/> Thinking and checking MomentGrid…</div></article>}
@@ -451,7 +495,7 @@ export default function AssistantPage() {
           {(!activeId || selectedProvider !== activeConversation?.consentedProvider) && <label className="mg-assistant-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/> I agree that my messages and relevant read-only MomentGrid project information may be sent to {selectedProviderInfo?.name || 'the selected AI provider'} to answer my questions.</label>}
           <textarea ref={textareaRef} rows="3" maxLength={5000} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={selectedModel ? 'Ask about your MomentGrid workspace…' : 'Connect a free provider and load a model in AI Models first.'} disabled={!selectedModel || modelsLoading || sending}/>
           <div className="mg-assistant-composer-bottom">
-            <small>Enter to send · Shift + Enter for a new line · Read-only tools</small>
+            <small>Enter to send · Shift + Enter for a new line · Read-only lookups; retries require confirmation</small>
             <button type="submit" className="mg-assistant-send" disabled={!draft.trim() || !selectedModel || modelsLoading || sending || ((!activeId || selectedProvider !== activeConversation?.consentedProvider) && !consent)}>{sending ? 'Thinking…' : 'Send ↑'}</button>
           </div>
         </form>
