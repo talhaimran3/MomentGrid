@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getAIUsage } from '../../api/ai.js';
 import { clipDuration, rankingDefaults } from './studio-tools.js';
 
@@ -10,6 +10,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
   const [chainError, setChainError] = useState('');
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [transcriptConsent, setTranscriptConsent] = useState(false);
+  const [lastCommentary, setLastCommentary] = useState(null);
   const ranking = { ...rankingDefaults, ...design.ranking };
   const ranked = clips.filter(c => c.rank);
   const listBottom = Number.isFinite(ranking.listBottom)
@@ -35,7 +36,10 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     }
   }
   const commentaryJob = job?.kind === 'ranking-commentary' ? job : null;
-  const commentaryResult = commentaryJob?.state === 'completed' ? commentaryJob.result : null;
+  useEffect(() => {
+    if (commentaryJob?.state === 'completed' && commentaryJob.result) setLastCommentary(commentaryJob.result);
+  }, [commentaryJob?.id, commentaryJob?.state]);
+  const commentaryResult = commentaryJob?.state === 'completed' ? commentaryJob.result : lastCommentary;
   const canGenerateCommentary = ranked.length > 0 && ranked.length <= 20 && chain.length > 0 &&
     rightsConfirmed && transcriptConsent && !busy && !chainLoading;
   return <div className="studio-tool-stack">
