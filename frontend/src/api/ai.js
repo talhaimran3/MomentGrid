@@ -29,6 +29,13 @@ const post = (path, body, csrfToken) => request(path, {
   body: JSON.stringify(body)
 });
 export const getAIUsage = (refreshProviders = false) => request('/usage' + (refreshProviders ? '?refreshProviders=1' : ''));
+export const listAIConversations = () => request('/conversations');
+export const getAIConversation = id => request('/conversations/' + encodeURIComponent(id));
+export const createAIConversation = (body, csrfToken) => post('/conversations', body, csrfToken);
+export const sendAIChatMessage = (id, body, csrfToken) => post('/conversations/' + encodeURIComponent(id) + '/messages', body, csrfToken);
+export const deleteAIConversation = (id, csrfToken) => request('/conversations/' + encodeURIComponent(id), {
+  method: 'DELETE', headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken }
+});
 export const saveAIRouting = (body, csrfToken) => post('/routing', body, csrfToken);
 export const searchResearchVideos = (body, csrfToken) => post('/research/search', body, csrfToken);
 export const startResearchRun = (body, csrfToken) => post('/research/runs', body, csrfToken);
