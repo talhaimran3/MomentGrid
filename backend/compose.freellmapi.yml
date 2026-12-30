@@ -1,0 +1,25 @@
+services:
+  freellmapi:
+    # Explicit release: no automatic image upgrades or Docker socket access.
+    image: ghcr.io/tashfeenahmed/freellmapi:v0.16.91
+    environment:
+      NODE_ENV: production
+      PORT: '3001'
+      ENCRYPTION_KEY: ${FREELLMAPI_STORAGE_KEY:?Run npm run freellmapi:setup first}
+      FALLBACK_MAX_ATTEMPTS: '1'
+      RESPONSE_CACHE: 'false'
+      FREELLMAPI_COMPRESSION: 'off'
+      # Do not set FREELLMAPI_HOST_BIND: require the upstream first-run code,
+      # including when accessing the dashboard through a private Codespaces tunnel.
+    ports:
+      - '127.0.0.1:3001:3001'
+    volumes:
+      - freellmapi-data:/app/server/data
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3001/api/ping').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+volumes:
+  freellmapi-data:

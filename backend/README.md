@@ -89,6 +89,37 @@ Disable removes UI-stored ciphertext and prevents fallback to an environment cre
 
 Do not downgrade to environment-only mode on one service while others use managed mode; that would bypass managed credential and confirmation state on that service. The UI stores operator confirmations, not independent provider billing verification.
 
+### Run the optional FreeLLMAPI gateway (local development)
+
+FreeLLMAPI is a separate self-hosted service, not an API key alone. It is for private personal testing; check each upstream provider's free tier and usage terms before enabling it. No premium subscription, new cloud service or paid fallback is required by this integration.
+
+On the same host as the MomentGrid backend and worker, install Docker and Docker Compose (with `up --wait` support). In the backend directory:
+
+```bash
+npm run freellmapi:setup  # once: creates an ignored, private .env.freellmapi
+npm run freellmapi:start  # starts the pinned official release on 127.0.0.1:3001
+npm run freellmapi:status
+npm run freellmapi:logs   # local only; contains the first-run setup code if needed
+```
+
+The Compose project has its own persistent SQLite volume and private encryption key. It is not given MomentGrid's DB, Redis, R2 or provider secrets. Back up the volume and `.env.freellmapi` together; never commit the key or rerun setup to replace a lost key for an existing volume. Stop with `npm run freellmapi:stop` (data is preserved). There is no automatic image update or Docker socket mount; upstream may still refresh its free model catalogue. Normal dev/start and worker commands remain unchanged.
+
+1. Open `http://127.0.0.1:3001` on the backend host, or use a **private** Codespaces port forward. Never make port 3001 public. Create the first dashboard account using the setup code in the local gateway logs if requested.
+2. In FreeLLMAPI **Keys**, add only verified free upstream accounts (e.g. Google Gemini or Groq), with no billing, paid credits or auto-top-ups. Do not add paid, custom or unapproved providers. In **Settings → General**, enable **List models per provider** and **Only list models that can run now**. Check the guardrail **maximum fallback attempts** is 1; the Compose default is 1 but dashboard settings can override it. Disable any paid routing and keep response caching and compression off. Never select `auto` or `fusion` in MomentGrid.
+3. Copy the gateway's unified `freellmapi-…` key privately from its Keys page. This is distinct from the upstream Google or Groq keys. Configure the following in `backend/.env`:
+
+```dotenv
+FREELLMAPI_BASE_URL=http://127.0.0.1:3001
+# Example exact model handles; retain only ones actually on a verified free account
+FREELLMAPI_ALLOWED_MODELS=google:gemma-4-26b-a4b-it,groq:openai/gpt-oss-20b
+```
+
+With encrypted AI configuration enabled, save the unified key in **Connections → FreeLLMAPI** and explicitly confirm free-only routing for today (UTC). Otherwise put the key in `FREELLMAPI_API_KEY` in the private backend `.env`, set `FREELLMAPI_FREE_ONLY_CONFIRMED=true` and set `FREELLMAPI_FREE_ONLY_CONFIRMED_ON` to today's UTC date after checking the accounts. Do not change or bypass any stored configuration on a managed installation.
+
+Restart MomentGrid's backend and worker after editing `.env`. Run `npm run freellmapi:check` to list only ready, allowed provider-qualified text IDs using the effective credentials, without submitting any inference. If no models are returned, check the real gateway catalogue, upstream keys and free quotas; do not add unknown routes just to pass the check. Refresh Connections, load eligible models, and explicitly test one permitted model. The adapter sends provider-qualified IDs, which upstream documents as not failing over to another provider. FreeLLMAPI's free catalogue may lag current releases; readiness and operator confirmations are not independent billing verification.
+
+A separate remote backend or worker cannot reach a Codespace/desktop gateway through localhost; each host needs a private local gateway and matching configuration. If Docker is unavailable, follow the upstream local installation instructions instead: https://github.com/tashfeenahmed/freellmapi/blob/v0.16.91/docs/en/install/01-install.md. The qualified API behavior is documented at https://github.com/tashfeenahmed/freellmapi/blob/v0.16.91/docs/en/api/01-rest-api.md.
+
 ### Run Ollama alongside the Node.js web service
 
 Ollama inference is local: Node.js supervises the native runtime; installing an npm client alone does not install model weights or provide CPU/GPU capacity. The host must have the Ollama executable and enough free RAM/disk for an installed model.

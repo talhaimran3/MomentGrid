@@ -108,6 +108,12 @@ export default function AIProviderConnections() {
         {provider ? <>
           <div className="mg-conn-heading"><div><h2>{provider.name}</h2><p>{provider.plan}</p></div><span className={'mg-conn-badge' + (provider.ready ? ' good' : '')}>{provider.ready ? 'Configured' : 'Not ready'}</span></div>
           {instructions && <p>{instructions.text} <a href={instructions.url} target="_blank" rel="noreferrer">Provider setup</a></p>}
+          {providerId === 'freellmapi' && <div className="mg-conn-step">
+            <h3>Local gateway</h3>
+            <p>{provider.detail}</p>
+            <p>In the backend terminal, run <code>npm run freellmapi:status</code> to inspect the container and <code>npm run freellmapi:check</code> to check the eligible catalogue without inference. Set up upstream keys in the private gateway dashboard on port 3001, then save its unified key here.</p>
+            <small>Configured does not mean online or independently verified free. Keep the gateway port private.</small>
+          </div>}
           {state ? <>
             <div className="mg-conn-step">
               <h3>1. API credential</h3>

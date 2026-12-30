@@ -44,6 +44,15 @@ function gatewayModels(env) {
   });
 }
 
+function gatewaySetupDetail(env) {
+  const missing = [];
+  if (!localUrl(env.FREELLMAPI_BASE_URL, true)) missing.push('Set FREELLMAPI_BASE_URL to a private loopback URL (http://127.0.0.1:3001).');
+  if (!has(env.FREELLMAPI_API_KEY)) missing.push('Add the gateway unified API key, not an upstream provider key.');
+  if (!confirmed(env, 'FREELLMAPI_FREE_ONLY_CONFIRMED')) missing.push('Confirm free-only routing for the current UTC day.');
+  if (!gatewayModels(env).length) missing.push('Set FREELLMAPI_ALLOWED_MODELS to at least one supported provider-qualified text model ID.');
+  return missing.join(' ');
+}
+
 export const aiTasks = [
   { id: 'highlight', name: 'AI highlight detection', kind: 'text' },
   { id: 'ranking', name: 'Clip ranking and scoring', kind: 'text' },
@@ -85,6 +94,7 @@ export function aiProviders(env = process.env) {
     id, name, plan, settings, ready, capabilities: id === 'agnes' ? ['text', 'image', 'video'] : ['text'],
     detail: ready ? 'Configured; inference not automatically tested.' :
       id === 'openai' ? 'Direct OpenAI API is not enabled. Open-weight GPT-OSS may be available through Groq or OpenRouter.' :
+      id === 'freellmapi' ? gatewaySetupDetail(env) :
       'Missing configuration or current UTC-day free-plan confirmation. See setup instructions.'
   }));
 }
