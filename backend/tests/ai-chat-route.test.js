@@ -9,7 +9,8 @@ test('AI assistant conversations require authentication, CSRF and explicit data-
   const secret = 'assistant-route-test-secret-long-enough';
   const previous = process.env.JWT_SECRET;
   process.env.JWT_SECRET = secret;
-  const owner = 'owner@example.com';
+  // requireAuth only accepts addresses in the private workspace allowlist.
+  const owner = 'talhatlh3@gmail.com';
   const threads = [];
   const db = {
     aiChatThread: {
