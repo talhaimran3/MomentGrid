@@ -28,7 +28,7 @@ const post = (path, body, csrfToken) => request(path, {
   method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
   body: JSON.stringify(body)
 });
-export const getAIUsage = () => request('/usage');
+export const getAIUsage = (refreshProviders = false) => request('/usage' + (refreshProviders ? '?refreshProviders=1' : ''));
 export const saveAIRouting = (body, csrfToken) => post('/routing', body, csrfToken);
 export const searchResearchVideos = (body, csrfToken) => post('/research/search', body, csrfToken);
 export const startResearchRun = (body, csrfToken) => post('/research/runs', body, csrfToken);
