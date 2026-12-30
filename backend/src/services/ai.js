@@ -84,7 +84,7 @@ export function aiProviders(env = process.env) {
     ['gemini', 'Google Gemini', 'Free project only', ['GEMINI_API_KEY', 'GEMINI_FREE_TIER_CONFIRMED', 'GEMINI_FREE_TIER_CONFIRMED_ON'], has(env.GEMINI_API_KEY) && confirmed(env, 'GEMINI_FREE_TIER_CONFIRMED')],
     ['groq', 'Groq', 'Free account only', ['GROQ_API_KEY', 'GROQ_FREE_TIER_CONFIRMED', 'GROQ_FREE_TIER_CONFIRMED_ON'], has(env.GROQ_API_KEY) && confirmed(env, 'GROQ_FREE_TIER_CONFIRMED')],
     ['openrouter', 'OpenRouter', 'Free model variants only', ['OPENROUTER_API_KEY', 'OPENROUTER_FREE_TIER_CONFIRMED', 'OPENROUTER_FREE_TIER_CONFIRMED_ON'], has(env.OPENROUTER_API_KEY) && confirmed(env, 'OPENROUTER_FREE_TIER_CONFIRMED')],
-    ['agnes', 'Agnes AI', 'Default-user promotional models only', ['AGNES_API_KEY', 'AGNES_FREE_TIER_CONFIRMED', 'AGNES_FREE_TIER_CONFIRMED_ON'], has(env.AGNES_API_KEY) && confirmed(env, 'AGNES_FREE_TIER_CONFIRMED')],
+    ['agnes', 'Agnes AI', 'Free core models; provider RPM limits apply', ['AGNES_API_KEY', 'AGNES_FREE_TIER_CONFIRMED', 'AGNES_FREE_TIER_CONFIRMED_ON'], has(env.AGNES_API_KEY) && confirmed(env, 'AGNES_FREE_TIER_CONFIRMED')],
     ['requesty', 'Requesty', 'Free account and zero-priced models only', ['REQUESTY_API_KEY', 'REQUESTY_FREE_TIER_CONFIRMED', 'REQUESTY_FREE_TIER_CONFIRMED_ON'], has(env.REQUESTY_API_KEY) && confirmed(env, 'REQUESTY_FREE_TIER_CONFIRMED')],
     ['nvidia', 'NVIDIA NIM', 'Developer prototype access only', ['NVIDIA_API_KEY', 'NVIDIA_FREE_TIER_CONFIRMED', 'NVIDIA_FREE_TIER_CONFIRMED_ON'], has(env.NVIDIA_API_KEY) && confirmed(env, 'NVIDIA_FREE_TIER_CONFIRMED')],
     ['ollama', 'Ollama (optional)', 'Local only', ['OLLAMA_BASE_URL', 'OLLAMA_LOCAL_ONLY'], !!localUrl(env.OLLAMA_BASE_URL) && env.OLLAMA_LOCAL_ONLY === 'true'],
