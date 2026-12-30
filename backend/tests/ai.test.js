@@ -223,3 +223,38 @@ test('NVIDIA uses explicit prototype candidates and rejects other capabilities',
   await assert.rejects(service.generateText('nvidia', 'unknown', 'test'));
   assert.equal(await service.generateText('nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'test'), 'READY');
 });
+
+
+test('provider HTTP diagnostics expose status but never upstream response bodies', async () => {
+  const service = createAIService({
+    OPENROUTER_API_KEY: 'test-key',
+    OPENROUTER_FREE_TIER_CONFIRMED: 'true',
+    OPENROUTER_FREE_TIER_CONFIRMED_ON: today
+  }, async () => Response.json({ error: 'private-secret-provider-detail' }, { status: 503 }));
+
+  await assert.rejects(service.listModels('openrouter'), error =>
+    error.status === 502 &&
+    error.safeMessage === true &&
+    /HTTP 503/.test(error.message) &&
+    !error.message.includes('private-secret-provider-detail') &&
+    !error.message.includes('test-key')
+  );
+});
+
+test('provider timeout diagnostics are specific and sanitized', async () => {
+  const service = createAIService({
+    GEMINI_API_KEY: 'test-key',
+    GEMINI_FREE_TIER_CONFIRMED: 'true',
+    GEMINI_FREE_TIER_CONFIRMED_ON: today
+  }, async () => {
+    throw Object.assign(new Error('private connection detail'), { name: 'TimeoutError' });
+  });
+
+  await assert.rejects(service.listModels('gemini'), error =>
+    error.status === 504 &&
+    error.safeMessage === true &&
+    /timed out/.test(error.message) &&
+    !error.message.includes('private connection detail') &&
+    !error.message.includes('test-key')
+  );
+});
