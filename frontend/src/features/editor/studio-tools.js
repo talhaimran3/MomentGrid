@@ -8,8 +8,38 @@ export const rankingDefaults = {
   activeColor: '#ffcf55', hiddenColor: '#888888', listColor: '#ffffff',
   highlight: '', font: 'sans-serif', fontSize: 42, videoTop: 43,
   videoHeight: 54, videoLeft: 0, videoRight: 0, videoFit: '',
-  listTop: 13, listBottom: null, listLeft: 5, listRight: 5, listSpacing: 0, reveal: true
+  listPosition: 'above-video', listTop: 13, listBottom: null,
+  listLeft: 5, listRight: 5, listSpacing: 0, reveal: true
 };
+
+// Resolve the rank list against the video frame so preview and export share the
+// same placement rules. Older documents with an explicit listBottom retain their
+// previous custom top/bottom placement.
+export function rankingListBounds(settings = {}) {
+  const config = { ...rankingDefaults, ...settings };
+  const videoTop = Math.max(0, Math.min(100, config.videoTop));
+  const videoBottom = Math.max(videoTop, Math.min(100, videoTop + config.videoHeight));
+  const position = settings.listPosition ||
+    (settings.listBottom !== undefined && settings.listBottom !== null ? 'custom' : 'above-video');
+
+  if (position === 'below-video') {
+    return { position, top: videoBottom, bottom: 100 };
+  }
+  if (position === 'over-video') {
+    return { position, top: videoTop, bottom: videoBottom };
+  }
+  if (position === 'custom') {
+    const top = Math.max(0, Math.min(99, config.listTop));
+    const fallbackBottom = videoTop > top ? videoTop : 100;
+    const bottom = Math.max(top + 1, Math.min(100,
+      Number.isFinite(config.listBottom) ? config.listBottom : fallbackBottom));
+    return { position, top, bottom };
+  }
+
+  // Keep the list in the gap above the video, even when the video is moved up.
+  const top = Math.min(config.listTop, Math.max(0, videoTop - 1));
+  return { position: 'above-video', top, bottom: videoTop };
+}
 
 export function normalizeRanks(clips) {
   const ranked = clips.filter(c => !c.role || c.role === 'rank');
