@@ -139,6 +139,9 @@ export function createAIRouter(env = process.env, service, db) {
       return res.status(403).json({ error: 'Invalid AI test request.' });
     }
     const { provider, model } = req.body || {};
+    if (provider === 'openai') {
+      return res.status(409).json({ error: 'Direct OpenAI API is disabled in MomentGrid free-only mode.' });
+    }
     if (testing || Date.now() - lastTest < 10000) {
       return res.status(429).json({ error: 'Wait 10 seconds between model tests.' });
     }
