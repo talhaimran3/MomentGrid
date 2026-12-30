@@ -84,7 +84,10 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
   async function refresh(restore = false, refreshProviders = false) {
     try {
       const next = await getAIUsage(refreshProviders);
-      setData(next); setError('');
+      setData(previous => !refreshProviders && previous?.day === next.day
+        ? { ...next, liveQuotaSnapshots: previous.liveQuotaSnapshots, quotaRefreshWarnings: previous.quotaRefreshWarnings }
+        : next);
+      setError('');
       if (restore) { setChain(next.policy.chain); setLimits(next.policy.providerLimits); setDirty(false); }
     } catch (err) { setError(err.message); }
   }
