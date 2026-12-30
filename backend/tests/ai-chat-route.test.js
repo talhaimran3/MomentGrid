@@ -56,6 +56,12 @@ test('AI assistant conversations require authentication, CSRF and explicit data-
   assert.ok(conversation.consentedAt);
   assert.equal('owner' in conversation, false);
 
+  const switchedWithoutConsent = await fetch(url + '/conversations/' + conversation.id + '/messages', {
+    method: 'POST', headers,
+    body: JSON.stringify({ message: 'Check my projects', provider: 'groq', model: 'openai/gpt-oss-20b' })
+  });
+  assert.equal(switchedWithoutConsent.status, 400, 'changing providers requires fresh consent');
+
   assert.equal((await fetch(url + '/conversations', { headers })).status, 200);
   assert.equal((await fetch(url + '/conversations/not-this-users-thread', { headers })).status, 404);
   assert.equal((await fetch(url + '/conversations/' + conversation.id, {
