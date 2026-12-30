@@ -113,8 +113,9 @@ export default function AssistantPage() {
         setSelectedProvider(defaultProvider);
         if (conversationData.conversations?.length) {
           const first = conversationData.conversations[0];
-          preferredModel.current = first.model;
-          setSelectedProvider(first.provider);
+          const providerAvailable = available.some(provider => provider.id === first.provider);
+          preferredModel.current = providerAvailable ? first.model : '';
+          if (providerAvailable) setSelectedProvider(first.provider);
           setActiveId(first.id);
           const detail = await getAIConversation(first.id);
           if (active) setMessages(detail.conversation.messages || []);
