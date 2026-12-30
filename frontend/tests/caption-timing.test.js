@@ -30,3 +30,13 @@ test('manual retiming detaches, spelling corrections stay linked', () => {
   assert.equal(edited.sourceClipId,'a');
   assert.equal(moved.sourceClipId,undefined);
 });
+
+test('generated project-timed captions group by source job without clip links', () => {
+  const generated = [
+    { id: 'g1', kind: 'Captions', sourceJob: 'voice-job', start: 0, end: 0.3, text: 'Hello' },
+    { id: 'g2', kind: 'Captions', sourceJob: 'voice-job', start: 0.31, end: 0.6, text: 'there' },
+    { id: 'g3', kind: 'Captions', sourceJob: 'other-job', start: 0.62, end: 0.9, text: 'Again' }
+  ];
+  assert.equal(groupWords(generated, 'phrase').length, 2);
+  assert.equal(groupWords(generated, 'word').length, 3);
+});
