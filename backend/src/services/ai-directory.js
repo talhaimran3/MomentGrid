@@ -44,6 +44,7 @@ function add(id, name, access, source, quota, entries, options = {}) {
     }
   }
   directory.push({ id, name, accessStatus: access, plan: accessLabels[access], source, quota,
+    freeQuota: options.freeQuota || null,
     detail: options.detail || 'Directory only. No API calls or account creation are implemented for this provider.',
     capabilities: [...new Set(models.flatMap(model => model.kinds))], models });
 }
