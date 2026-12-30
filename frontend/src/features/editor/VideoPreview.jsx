@@ -1,7 +1,7 @@
 import { captionDefaults, groupWords } from './caption-timing.js';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { TitleText } from './Typography.jsx';
-import { rankingDefaults } from './studio-tools.js';
+import { rankingDefaults, rankingListBounds } from './studio-tools.js';
 
 function clock(seconds) {
   const time = Math.max(0, Math.floor(seconds || 0));
@@ -110,8 +110,8 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
   const opacity = clip?.fade && fadeTime > 0 ? Math.min(1, elapsed / fadeTime, Math.max(0, length - elapsed) / fadeTime) : 1;
   const mediaStyle = { objectFit: isRank && settings.videoFit ? settings.videoFit : clip?.fit || design.fit, objectPosition: crop,
     transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: crop, opacity };
-  const listBottom = Number.isFinite(settings.listBottom) ? settings.listBottom : settings.videoTop > settings.listTop ? settings.videoTop : 100;
-  const listSpace = Math.max(0, listBottom - settings.listTop);
+  const listBounds = rankingListBounds(design.ranking || {});
+  const listSpace = Math.max(0, listBounds.bottom - listBounds.top);
   const aspectHeight = design.ratio === '9:16' ? 16/9 : design.ratio === '16:9' ? 9/16 : 1;
   const rowGap = settings.listSpacing * aspectHeight;
   const rowSpace = Math.max(0, (listSpace - settings.listSpacing * Math.max(0, ranked.length - 1)) / Math.max(1, ranked.length));
@@ -139,7 +139,7 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
           {asset && isRank && <>
             {design.typography ? <TitleText design={design} top={2.5}/> : <div className="studio-ranked-title" style={{ color: design.textColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{design.title}</div>}
             <div className="studio-ranked-highlight" style={{ color: settings.activeColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{settings.highlight}</div>
-            <div className="studio-ranking-list" style={{ top: settings.listTop + '%', bottom: (100 - listBottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: settings.font, fontSize: fontSize + 'cqw' }}>
+            <div className="studio-ranking-list" style={{ top: listBounds.top + '%', bottom: (100 - listBounds.bottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: settings.font, fontSize: fontSize + 'cqw' }}>
               {ranked.map(item => {
                 const visible = !settings.reveal || revealed.has(item.id);
                 return <div key={item.id} style={{ color: item.id === clip.id ? settings.activeColor : visible ? settings.listColor : settings.hiddenColor, marginBottom: rowGap + 'cqw' }}>
