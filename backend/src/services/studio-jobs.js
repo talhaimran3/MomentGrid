@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-const fail = (status, message) => Object.assign(new Error(message), { status });
+const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
 export async function inspectRetryableStudioJob({ owner, projectId, jobId, db, queue }) {
   const project = await db.studioProject.findFirst({
