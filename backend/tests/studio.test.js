@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import express from 'express';
 import { validateDocument, assetKey } from '../src/services/studio-document.js';
 import { createStudioRouter } from '../src/routes/studio.routes.js';
+import { rankingDefaults } from '../../frontend/src/features/editor/studio-tools.js';
 
 function document() {
   const video = randomUUID();
@@ -31,6 +32,36 @@ test('Studio validates trims, audio bounds, and rejects render injection', () =>
   }
   assert.equal(assetKey('a','b'), 'studio/a/media/b');
 });
+test('Ranking layout settings validate and legacy layouts keep their defaults', () => {
+  const current = document();
+  current.mode = 'Ranking Videos';
+  current.design.ranking = { ...rankingDefaults };
+  assert.equal(validateDocument(current), 3);
+
+  const legacy = document();
+  legacy.mode = 'Ranking Videos';
+  legacy.design.ranking = {
+    activeColor: '#ffcf55', hiddenColor: '#888888', listColor: '#ffffff',
+    highlight: '', font: 'sans-serif', fontSize: 42,
+    videoTop: 43, videoHeight: 54, listTop: 13, reveal: true
+  };
+  assert.equal(validateDocument(legacy), 3);
+
+  for (const mutate of [
+    value => { value.videoLeft = 50; value.videoRight = 45; },
+    value => { value.listLeft = 50; value.listRight = 45; },
+    value => { value.listBottom = value.listTop; },
+    value => { value.listSpacing = 2.1; },
+    value => { value.videoFit = 'stretch'; }
+  ]) {
+    const invalid = document();
+    invalid.mode = 'Ranking Videos';
+    invalid.design.ranking = { ...rankingDefaults };
+    mutate(invalid.design.ranking);
+    assert.throws(() => validateDocument(invalid));
+  }
+});
+
 test('Studio enforces authentication, session-bound CSRF and project ownership', async () => {
   const previous = process.env.JWT_SECRET;
   process.env.JWT_SECRET = 'test-secret-very-long-for-studio-route-tests';
