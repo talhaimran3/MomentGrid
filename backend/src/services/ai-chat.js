@@ -22,10 +22,10 @@ const clipText = (value, max = 320) => typeof value === 'string' ? value.slice(0
 
 export function hasExplicitRetryIntent(message) {
   const value = typeof message === 'string' ? message.trim() : '';
-  if (!value || /\\b(?:do not|don't|never|not)\\b.{0,24}\\b(?:retry|re-run|rerun)\\b/i.test(value)) return false;
-  return /^(?:please\\s+)?(?:retry|re-run|rerun)\\b/i.test(value) ||
-    /\\b(?:please|can you|could you|would you)\\s+(?:please\\s+)?(?:retry|re-run|rerun)\\b/i.test(value) ||
-    /\\bI\\s+(?:want|need)\\s+you\\s+to\\s+(?:retry|re-run|rerun)\\b/i.test(value);
+  if (!value || /\b(?:do not|don't|never|not)\b.{0,24}\b(?:retry|re-run|rerun)\b/i.test(value)) return false;
+  return /^(?:please\s+)?(?:retry|re-run|rerun)\b/i.test(value) ||
+    /\b(?:please|can you|could you|would you)\s+(?:please\s+)?(?:retry|re-run|rerun)\b/i.test(value) ||
+    /\bI\s+(?:want|need)\s+you\s+to\s+(?:retry|re-run|rerun)\b/i.test(value);
 }
 
 function projectSummary(project) {
