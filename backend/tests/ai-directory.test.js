@@ -30,6 +30,16 @@ test('directory is sizeable, source-linked, unique, compatible and never grants 
   }
 });
 
+test('Requesty free-plan shared request limit is documented once at provider scope', () => {
+  const requesty = getAIProviderDirectory(aiProviders({})).find(provider => provider.id === 'requesty');
+  assert.deepEqual(requesty.freeQuota, {
+    scope: 'provider',
+    metric: 'requests/day',
+    limit: 200,
+    label: 'Shared free-model request pool'
+  });
+});
+
 test('every catalog-only provider and text model is rejected before network access', async () => {
   const service = createAIService({ CLOUDFLARE_API_KEY: 'fake', CEREBRAS_API_KEY: 'fake', ELEVENLABS_API_KEY: 'fake' }, () => assert.fail('Unexpected provider call'));
   const directory = getAIProviderDirectory(aiProviders({}));
