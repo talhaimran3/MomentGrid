@@ -61,7 +61,7 @@ export async function executeAssistantTool(name, args, { owner, db, queue, threa
       projects: projects.length,
       activeJobs: jobs.filter(job => ['waiting', 'active', 'pausing', 'cancelling'].includes(job.state)).length,
       recentJobs: jobs.slice(0, 5).map(job => ({
-        id: job.id, project: projects.find(project => project.id === job.projectId)?.document?.name || 'Untitled',
+        id: job.id, projectId: job.projectId, project: projects.find(project => project.id === job.projectId)?.document?.name || 'Untitled',
         kind: job.kind, state: job.state, progress: job.progress, createdAt: job.createdAt
       }))
     };
@@ -128,6 +128,7 @@ export async function executeAssistantTool(name, args, { owner, db, queue, threa
     });
     return { jobs: jobs.map(job => ({
       id: job.id,
+      projectId: job.projectId,
       project: projects.find(project => project.id === job.projectId)?.document?.name || 'Untitled project',
       kind: job.kind,
       state: job.state,
@@ -209,6 +210,7 @@ export async function executeAssistantTool(name, args, { owner, db, queue, threa
     return {
       checkedAt: new Date().toISOString(),
       models: usage.modelHealth.slice(0, 30),
+      recentlyWorkingModels: usage.modelHealth.filter(item => item.status === 'working').slice(0, 10).map(item => ({ provider: item.provider, model: item.model, checkedAt: item.checkedAt })),
       today: usage.groups.map(group => ({
         provider: group.provider,
         model: group.model,
