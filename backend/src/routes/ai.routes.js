@@ -57,8 +57,19 @@ export function createAIRouter(env = process.env, service, db) {
     }
   });
   router.get('/usage', async (req, res) => {
-    try { res.json(await getAIUsage(store)); }
-    catch { res.status(503).json({ error: 'Usage tracking unavailable. Apply the AI routing database migration and check PostgreSQL.' }); }
+    try {
+      const usage = await getAIUsage(store);
+      if (req.query.refreshProviders === '1' && typeof service.getQuotaSnapshot === 'function') {
+        try {
+          const snapshot = await service.getQuotaSnapshot('openrouter');
+          usage.liveQuotaSnapshots = snapshot ? [snapshot] : [];
+        } catch (error) {
+          // Usage history must remain available when an optional provider is offline.
+          usage.quotaRefreshWarnings = ['OpenRouter live quota could not be refreshed. Check its free-only connection.'];
+        }
+      }
+      res.json(usage);
+    } catch { res.status(503).json({ error: 'Usage tracking unavailable. Apply the AI routing database migration and check PostgreSQL.' }); }
   });
   router.post('/routing', async (req, res) => {
     if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid AI routing request.' });
