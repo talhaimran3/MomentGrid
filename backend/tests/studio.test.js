@@ -305,3 +305,18 @@ test('timeline seek and split keep source boundaries, speed, volume, and duratio
   assert.equal(splitVideoClip(first, 6, 'bad'), null);
   assert.ok(splitVideoClip({ start:0, end:0.1 }, 0.05, 'short'));
 });
+
+test('linked captions must match source timing and use validated styles', async () => {
+  const { captionDefaults } = await import('../../frontend/src/features/editor/caption-timing.js');
+  const doc = document();
+  doc.design.captions = {...captionDefaults};
+  const caption = { id:randomUUID(), kind:'Captions', text:'word', start:1, end:2,
+    sourceClipId:doc.clips[0].id, sourceStart:1, sourceEnd:2 };
+  doc.tracks.push(caption);
+  assert.equal(validateDocument(doc),3);
+  caption.start = 0.5;
+  assert.throws(() => validateDocument(doc));
+  caption.start = 1;
+  doc.design.captions.font = 'invalid';
+  assert.throws(() => validateDocument(doc));
+});

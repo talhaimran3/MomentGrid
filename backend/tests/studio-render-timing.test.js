@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,5 +78,67 @@ test('audio extending beyond visible video is rejected instead of freezing the c
     });
   } finally {
     await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('automatic voiceover mix and grouped captions render in MP4 and WebM', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-mix-'));
+  try {
+    ffmpeg(cwd, ['-f','lavfi','-i','testsrc2=size=160x120:rate=30:duration=4',
+      '-f','lavfi','-i','sine=frequency=440:duration=4','-threads','1','-c:v','libx264','-c:a','aac','-f','mp4','media-0']);
+    ffmpeg(cwd, ['-f','lavfi','-i','sine=frequency=880:duration=2','-f','wav','media-voice']);
+    const doc = document([4]);
+    doc.design.autoMix = true;
+    doc.design.captions = {grouping:'phrase'};
+    doc.tracks = [
+      {kind:'Voiceover',assetId:'voice',start:1,end:3,offset:0,volume:100},
+      {kind:'Captions',sourceClipId:'0',text:'Hello',start:1,end:1.5},
+      {kind:'Captions',sourceClipId:'0',text:'world',start:1.5,end:2}
+    ];
+    await writeFile(join(cwd,'document.json'), JSON.stringify(doc));
+    for (const format of ['mp4','webm']) {
+      execFileSync('python',[renderer,'180',format],{cwd});
+      const report = JSON.parse(await readFile(join(cwd,'quality.json'),'utf8'));
+      assert.ok(Number.isFinite(report.lufs) && Number.isFinite(report.truePeak));
+      const samples = ffmpeg(cwd,['-i','output.' + format,'-vn','-ac','1','-ar','8000','-f','s16le','-']);
+      function amplitude(start, frequency) {
+        let x = 0, y = 0;
+        for (let i = 0; i < 4000; i++) {
+          const sample = samples.readInt16LE(2 * (start * 8000 + i));
+          const phase = 2 * Math.PI * frequency * i / 8000;
+          x += sample * Math.sin(phase);
+          y += sample * Math.cos(phase);
+        }
+        return Math.hypot(x,y) / 2000;
+      }
+      assert.ok(amplitude(1.5,880) > 500);
+      assert.ok(amplitude(1.5,440) < amplitude(0.25,440) * 0.8);
+    }
+  } finally {
+    await rm(cwd,{recursive:true,force:true});
+  }
+});
+
+test('black frozen footage is flagged but a deliberate still stays unflagged', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-review-'));
+  try {
+    ffmpeg(cwd, ['-f','lavfi','-i','color=black:size=160x120:rate=30:duration=2',
+      '-threads','1','-c:v','libx264','-f','mp4','media-0']);
+    const doc = document([2]);
+    await writeFile(join(cwd,'document.json'),JSON.stringify(doc));
+    render(cwd);
+    const report = JSON.parse(await readFile(join(cwd,'quality.json'),'utf8'));
+    assert.equal(report.truePeak,null);
+    assert.match(report.warnings.join(' '), /black footage/);
+    assert.match(report.warnings.join(' '), /still footage/);
+    doc.assets[0].kind = 'image';
+    ffmpeg(cwd, ['-f','lavfi','-i','color=black:size=160x120','-frames:v','1',
+      '-threads','1','-c:v','png','-f','image2','media-0']);
+    await writeFile(join(cwd,'document.json'),JSON.stringify(doc));
+    render(cwd);
+    const still = JSON.parse(await readFile(join(cwd,'quality.json'),'utf8'));
+    assert.deepEqual(still.warnings,[]);
+  } finally {
+    await rm(cwd,{recursive:true,force:true});
   }
 });

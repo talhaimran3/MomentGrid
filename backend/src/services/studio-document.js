@@ -36,6 +36,7 @@ export function validateDocument(doc) {
   let duration = 0;
   const ids = new Set();
   const ranks = new Set();
+  const offsets = new Map();
   const rankCount = clips.filter(c => c && (!c.role || c.role === 'rank')).length;
   for (const clip of clips) {
     const asset = byId.get(clip?.assetId);
@@ -55,6 +56,7 @@ export function validateDocument(doc) {
       check(Number.isInteger(clip.rank) && number(clip.rank, 1, rankCount) && !ranks.has(clip.rank));
       ranks.add(clip.rank);
     }
+    offsets.set(clip.id, duration);
     ids.add(clip.id);
     duration += clipDuration(clip);
   }
@@ -62,6 +64,16 @@ export function validateDocument(doc) {
   for (const track of tracks) {
     check(track && validId(track.id) && !ids.has(track.id) && ['Audio', 'Voiceover', 'Captions', 'Overlay'].includes(track.kind) &&
       number(track.start, 0, MAX_DURATION) && number(track.end, track.start + 0.01, MAX_DURATION));
+    if (track.sourceClipId !== undefined) {
+      const clip = clips.find(item => item.id === track.sourceClipId);
+      check(track.kind === 'Captions' && clip && number(track.sourceStart, 0, byId.get(clip.assetId).duration) &&
+        number(track.sourceEnd, track.sourceStart, byId.get(clip.assetId).duration));
+      const start = Math.max(clip.start, track.sourceStart);
+      const end = Math.min(clip.end, track.sourceEnd);
+      const projectTime = time => offsets.get(clip.id) + (time - clip.start) / (clip.speed || 1);
+      check(end > start && Math.abs(track.start - projectTime(start)) < 0.001 &&
+        Math.abs(track.end - projectTime(end)) < 0.001);
+    }
     ids.add(track.id);
     if (['Audio', 'Voiceover'].includes(track.kind)) {
       const asset = byId.get(track.assetId);
@@ -73,6 +85,15 @@ export function validateDocument(doc) {
     color(design.background) && color(design.textColor) && text(design.title, 100) &&
     text(design.caption, 180) && text(design.watermark, 50) && number(design.fontSize, 24, 96) &&
     number(design.volume, 0, 100) && typeof design.muted === 'boolean');
+  check(design.autoMix === undefined || typeof design.autoMix === 'boolean');
+  if (design.captions !== undefined) {
+    const s = design.captions;
+    check(s && ['sans-serif','serif','monospace'].includes(s.font) &&
+      ['word','phrase','sentence'].includes(s.grouping) && color(s.color) && color(s.highlight) &&
+      [s.enabled, s.bold, s.safe, s.active].every(value => typeof value === 'boolean') &&
+      number(s.size,24,96) && number(s.outline,0,10) && number(s.shadow,0,10) &&
+      number(s.opacity,0,100) && number(s.y,5,95));
+  }
   if (design.typography !== undefined) {
     const s = design.typography;
     check(s && ['sans-serif','serif','monospace'].includes(s.font) &&

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, rm, writeFile, stat, rename } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, readFile, writeFile, stat, rename } from 'node:fs/promises';
 import { createWriteStream, createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { tmpdir } from 'node:os';
@@ -158,10 +158,11 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
       const deadline = Date.now() + 900000;
       for (let i = 0; i < inputs.length; i++) {
         if (Date.now() >= deadline) throw new Error('Processing time limit reached.');
-        stage = 'Render clip ' + (i + 1) + ' of ' + inputs.length;
+        stage = 'Render and verify clip ' + (i + 1) + ' of ' + inputs.length;
         await writeFile(join(directory, 'document.json'), JSON.stringify(inputs[i]));
         await runMediaPython([join(worker, 'rendering/studio.py'), String(resolution), format], { ...options, timeout: Math.max(1, deadline - Date.now()) });
         stage = 'Verify rendered output';
+        const quality = JSON.parse(await readFile(join(directory, 'quality.json'), 'utf8'));
         const source = join(directory, 'output.' + format);
         const { size } = await stat(source);
         total += size;
@@ -169,7 +170,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
         const fileId = selection[i]?.id || id;
         const path = join(directory, 'export-' + fileId + '.' + format);
         await rename(source, path);
-        files.push({ id: fileId, label: selection[i]?.label || 'Clip ' + (i + 1), size, path, format });
+        files.push({ id: fileId, label: selection[i]?.label || 'Clip ' + (i + 1), size, path, format, quality });
         await update('active', 25 + Math.round(55 * (i + 1) / inputs.length));
       }
       stage = 'Upload rendered output';
@@ -178,7 +179,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
         uploaded.push(key);
         uploadedBytes += files[0].size;
         await storage.put(key, createReadStream(files[0].path), 'video/mp4', files[0].size);
-        await update('completed', 100, { size: files[0].size });
+        await update('completed', 100, { size: files[0].size, quality: files[0].quality });
       } else {
         let zipSize = 0;
         const zipPath = join(directory, 'clips.zip');

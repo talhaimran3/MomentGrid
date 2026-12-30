@@ -1,3 +1,4 @@
+import { syncCaptions, detachRetimed } from './caption-timing.js';
 import { useEffect, useRef, useState } from 'react';
 import StudioLayout from '../../layouts/StudioLayout.jsx';
 import { useSearchParams, useLocation } from 'react-router-dom';
@@ -53,7 +54,6 @@ export default function Studio() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState('');
-  const [tracks, setTracks] = useState([]);
   const [job, setJob] = useState(null);
   const [resolution, setResolution] = useState(1080);
   const [jobs, setJobs] = useState([]);
@@ -66,7 +66,7 @@ export default function Studio() {
   const [initialMode] = useState(() => MODES.includes(params.get('mode')) ? params.get('mode') : MODES[0]);
   const [mode, setMode] = useState(initialMode);
   const [assets, setAssets] = useState([]);
-  const [history, setHistory] = useState({ past: [], present: [], future: [] });
+  const [history, setHistory] = useState({ past: [], present: { clips: [], tracks: [] }, future: [] });
   const [selectedId, setSelectedId] = useState(null);
   const [position, setPosition] = useState(0);
   const [seekRequest, setSeekRequest] = useState(null);
@@ -75,7 +75,16 @@ export default function Studio() {
   const [error, setError] = useState('');
   const [importing, setImporting] = useState(false);
   const urls = useRef(new Set());
-  const clips = history.present;
+  const { clips, tracks } = history.present;
+  function setTracks(update) {
+    setHistory(previous => {
+      const current = previous.present;
+      const next = update(current.tracks);
+      const tracks = detachRetimed(current.tracks, next);
+      return { past: [...previous.past, current].slice(-50),
+        present: { ...current, tracks }, future: [] };
+    });
+  }
   const selected = clips.find(clip => clip.id === selectedId) || clips[0];
   const asset = assets.find(item => item.id === selected?.assetId);
   const selectedIndex = clips.findIndex(clip => clip.id === selected?.id);
@@ -94,8 +103,8 @@ export default function Studio() {
       const { assets: loaded, jobs, ...data } = doc;
       setName(data.name); setMode(data.mode); setScript(data.script); setDesign(data.design);
       const loadedClips = normalizeRanks(data.clips);
-      setHistory({ past: [], present: loadedClips, future: [] });
-      setTracks(data.tracks); setAssets(loaded);
+      setHistory({ past: [], present: { clips: loadedClips, tracks: data.tracks }, future: [] });
+      setAssets(loaded);
       setSavedSnapshot(JSON.stringify({ name: data.name, mode: data.mode, script: data.script,
         design: data.design, clips: loadedClips, tracks: data.tracks,
         assets: loaded.map(({ id, name, kind, duration }) => ({ id, name, kind, duration })) }));
@@ -208,13 +217,15 @@ export default function Studio() {
     const original = job?.result?.clip;
     const index = clips.findIndex(c => c.id === original?.id && c.start === original.start && c.end === original.end);
     if (index === -1) { setError('The transcribed clip has changed. Transcribe it again.'); return; }
-    const offset = timelineDuration(clips.slice(0, index));
-    const speed = clips[index].speed || 1;
     const words = job.result.segments.flatMap(segment => segment.words);
-    const mapped = words.filter(w => w.text && w.end - w.start >= 0.01 && w.end <= original.end - original.start + 0.01)
-      .map(w => ({ id: crypto.randomUUID(), kind: 'Captions', start: offset + w.start / speed, end: offset + w.end / speed, text: w.text, sourceJob: job.id }));
+    const linked = words.filter(w => w.text && Number.isFinite(w.start) && Number.isFinite(w.end))
+      .map(w => ({ id: crypto.randomUUID(), kind: 'Captions', text: w.text, sourceJob: job.id,
+        sourceClipId: original.id, sourceStart: original.start + Math.max(0, w.start),
+        sourceEnd: Math.min(original.end, original.start + w.end) }));
+    const mapped = syncCaptions(linked, clips);
     if (!mapped.length) { setError('No timed speech was found.'); return; }
-    setTracks(previous => [...previous.filter(t => t.sourceJob !== job.id), ...mapped].slice(0, 1000));
+    const kept = tracks.filter(t => t.sourceClipId !== original.id && (t.sourceClipId || t.sourceJob !== job.id));
+    commitEdit({ clips, tracks: [...kept, ...mapped] });
   }
 
   useEffect(() => () => {
@@ -234,17 +245,24 @@ export default function Studio() {
     else setPosition(value => Math.min(value, selected.end - selected.start));
   }, [selected?.id, selected?.start, selected?.end]);
 
-  function editClips(transform) {
+  function commitEdit(present) {
+    if (present.tracks.length > 1000) {
+      setError('This edit exceeds the 1,000 track limit.');
+      return;
+    }
     setHistory(previous => ({
-      past: [...previous.past, previous.present].slice(-50),
-      present: normalizeRanks(transform(normalizeRanks(previous.present))),
-      future: []
+      past: [...previous.past, previous.present].slice(-50), present, future: []
     }));
+  }
+
+  function editClips(transform, split) {
+    const next = normalizeRanks(transform(normalizeRanks(clips)));
+    commitEdit({ clips: next, tracks: syncCaptions(tracks, next, split) });
   }
 
   function undo() {
     setHistory(previous => {
-      if (!previous.past.length || (mode === 'Ranking Videos' && previous.past.at(-1).length > MAX_RANKS)) return previous;
+      if (!previous.past.length || (mode === 'Ranking Videos' && previous.past.at(-1).clips.length > MAX_RANKS)) return previous;
       return { past: previous.past.slice(0, -1), present: previous.past.at(-1),
         future: [previous.present, ...previous.future] };
     });
@@ -252,7 +270,7 @@ export default function Studio() {
 
   function redo() {
     setHistory(previous => {
-      if (!previous.future.length || (mode === 'Ranking Videos' && previous.future[0].length > MAX_RANKS)) return previous;
+      if (!previous.future.length || (mode === 'Ranking Videos' && previous.future[0].clips.length > MAX_RANKS)) return previous;
       return { past: [...previous.past, previous.present], present: previous.future[0],
         future: previous.future.slice(1) };
     });
@@ -292,7 +310,13 @@ export default function Studio() {
         if (clips.length + imported.length >= 100 || a.duration > remaining || (mode === 'Ranking Videos' && clips.length + imported.length >= MAX_RANKS)) continue;
         imported.push(newClip(a)); remaining -= a.duration;
       }
-      if (imported.length) editClips(previous => [...previous, ...imported]);
+      if (imported.length) {
+        setHistory(previous => ({
+          past: [...previous.past, previous.present].slice(-50),
+          present: { ...previous.present, clips: normalizeRanks([...previous.present.clips, ...imported]) },
+          future: []
+        }));
+      }
       if (imported.length) selectClip(imported[0].id);
       if (imported.length < added.filter(a => a.kind !== 'audio').length) {
         setNotice('Media imported. For sources that exceed available timeline space, use Clipping to select a shorter range.');
@@ -378,7 +402,7 @@ export default function Studio() {
       setDialog({ kind: 'split', clipId: selected.id, position: (selected.end - selected.start) / 2 });
       return;
     }
-    editClips(previous => previous.flatMap(clip => clip.id === selected.id ? pair : [clip]));
+    editClips(previous => previous.flatMap(clip => clip.id === selected.id ? pair : [clip]), pair);
     selectClip(pair[1].id);
     setDialog(null);
   }
@@ -455,7 +479,7 @@ export default function Studio() {
 
   function rankSelected(ids) {
     if (ids.length !== clips.length && !window.confirm('Use only the selected clips in this ranking? Other clips remain in the media library. Undo can restore the previous timeline.')) return;
-    if (tracks.length && !window.confirm('Existing timed tracks are project-relative. Review their positions after changing playback order. Continue?')) return;
+    if (tracks.some(t => !t.sourceClipId) && !window.confirm('Independent timed tracks are project-relative. Review their positions after changing playback order. Continue?')) return;
     editClips(previous => previous.filter(c => ids.includes(c.id)).map(c => ({ ...c, role: 'rank' })));
     setMode('Ranking Videos');
     selectClip(ids[0]);

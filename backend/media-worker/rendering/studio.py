@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import wave
+from quality_control import measure
 
 FFMPEG = os.environ.get("FFMPEG_PATH", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE_PATH", "ffprobe")
@@ -18,15 +19,125 @@ def run(args):
                    check=True, timeout=600, capture_output=True)
 
 
-def has_audio(path):
+def probe(path):
     result = subprocess.run([FFPROBE, "-v", "error", "-protocol_whitelist", "file,pipe",
-                             "-format_whitelist", FORMATS, "-select_streams", "a", "-show_entries", "stream=index",
-                             "-of", "csv=p=0", path], check=True, timeout=15, capture_output=True)
-    return bool(result.stdout.strip())
+                             "-format_whitelist", FORMATS, "-show_streams", "-show_format",
+                             "-of", "json", path], check=True, timeout=30, capture_output=True)
+    return json.loads(result.stdout)
+
+
+def inspect_sources(doc):
+    sources = {}
+    for item in doc["clips"] + doc["tracks"]:
+        if "assetId" not in item or item.get("kind") in ("Captions", "Overlay"):
+            continue
+        path = "media-" + item["assetId"]
+        if path not in sources:
+            info = probe(path)
+            streams = {s["codec_type"]: s for s in reversed(info["streams"])}
+            sources[path] = streams
+        expected = "audio" if item.get("kind") in ("Voiceover", "Audio") else "video"
+        stream = sources[path].get(expected)
+        if not stream or stream.get("disposition", {}).get("attached_pic"):
+            raise ValueError("Missing required " + expected + " stream")
+        if float(stream.get("duration", 1)) <= 0:
+            raise ValueError("Invalid source duration")
+    return sources
+
+
+def verify_export(path, width, height, frames):
+    info = probe(path)
+    streams = {s["codec_type"]: s for s in info["streams"]}
+    v = streams.get("video", {})
+    a = streams.get("audio", {})
+    mp4 = path.endswith(".mp4")
+    if (v.get("width"), v.get("height"), v.get("pix_fmt"), v.get("codec_name")) != (
+            width, height, "yuv420p", "h264" if mp4 else "vp9"):
+        raise ValueError("Invalid export video stream")
+    if (a.get("sample_rate"), a.get("channels"), a.get("codec_name")) != (
+            "48000", 2, "aac" if mp4 else "opus"):
+        raise ValueError("Invalid export audio stream")
+    if abs(float(info["format"]["duration"]) - frames / 30) > 0.08:
+        raise ValueError("Export duration mismatch")
+    if mp4 and (int(v.get("nb_frames", 0)) != frames or abs(float(a["duration"]) - frames / 30) > 0.05):
+        raise ValueError("Export frame count or audio duration mismatch")
+    # Verify presentation timestamps in decode order, including WebM with no nb_frames.
+    result = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0",
+                             "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", path],
+                            timeout=300, capture_output=True, check=True)
+    decoded = json.loads(result.stdout)["frames"]
+    if len(decoded) != frames or result.stderr:
+        raise ValueError("Export video failed decode verification")
+    for i, frame in enumerate(decoded):
+        if abs(float(frame["best_effort_timestamp_time"]) - i / 30) > 0.015:
+            raise ValueError("Discontinuous export timestamps")
+
+
+def transcript_filter(doc, width, height, resolution):
+    words = sorted((t for t in doc["tracks"] if t.get("sourceClipId")), key=lambda t: t["start"])
+    s = doc["design"].get("captions", {})
+    if not words or not s.get("enabled", True):
+        return None
+    font = {"sans-serif": "DejaVu Sans", "serif": "DejaVu Serif",
+            "monospace": "DejaVu Sans Mono"}[s.get("font", "sans-serif")]
+    def tint(value):
+        return "&H" + value[5:7] + value[3:5] + value[1:3] + "&"
+    def stamp(t):
+        cs = round(t * 100)
+        return f"{cs//360000}:{cs//6000%60:02}:{cs//100%60:02}.{cs%100:02}"
+    scale = resolution / 1080
+    y = s.get("y", 72)
+    safe = s.get("safe", True)
+    if safe:
+        y = min(78, max(10, y))
+    margin = round(width * (0.10 if safe else 0.02))
+    opacity = s.get("opacity", 45)
+    alpha = round(255 * (1 - opacity / 100))
+    size = s.get("size", 48) * scale
+    bold = -1 if s.get("bold", True) else 0
+    outline = s.get("outline", 2) * scale
+    shadow = s.get("shadow", 1) * scale
+    normal = tint(s.get("color", "#ffffff"))
+    highlight = tint(s.get("highlight", "#ffe06b"))
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {width}
+PlayResY: {height}
+ScaledBorderAndShadow: yes
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Words,{font},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H{alpha:02X}000000,{bold},0,0,0,100,100,0,0,{4 if opacity else 1},{outline},{shadow},5,{margin},{margin},0,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    limit = {"word": 1, "phrase": 4, "sentence": 10}[s.get("grouping", "word")]
+    groups = []
+    for word in words:
+        if (not groups or len(groups[-1]) >= limit or previous["sourceClipId"] != word["sourceClipId"]
+                or word["start"] - previous["end"] > 0.5 or previous["text"].strip().endswith((".", "!", "?"))):
+            groups.append([])
+        groups[-1].append(word)
+        previous = word
+    with open("captions.ass", "w", encoding="utf-8") as out:
+        out.write(header)
+        for group in groups:
+            times = sorted({w[key] for w in group for key in ("start", "end")})
+            for start, end in zip(times, times[1:]):
+                parts = []
+                for w in group:
+                    active = s.get("active", True) and w["start"] <= start < w["end"]
+                    text = " ".join(w["text"].split()).replace("\\", "＼").replace("{", "｛").replace("}", "｝")
+                    parts.append("{\\c" + (highlight if active else normal) + "}" + text)
+                position = "{\\pos(" + str(width // 2) + "," + str(round(height * y / 100)) + ")}"
+                out.write(f"Dialogue: 0,{stamp(start)},{stamp(end)},Words,,0,0,0,," + position + " ".join(parts) + "\n")
+    return "ass=captions.ass"
 
 
 def render(doc, resolution, output_format="mp4"):
     design = doc["design"]
+    sources = inspect_sources(doc)
+    automatic = design.get("autoMix", False)
+    voices = []
     width, height = {"9:16": (resolution, resolution * 16 // 9),
                      "16:9": (resolution * 16 // 9, resolution),
                      "1:1": (resolution, resolution)}[design["ratio"]]
@@ -95,7 +206,7 @@ def render(doc, resolution, output_format="mp4"):
         else:
             args += ["-ss", str(clip["start"])]
         args += ["-i", source]
-        audio = not image and has_audio(source) and not design["muted"]
+        audio = not image and "audio" in sources[source] and not design["muted"]
         if not audio:
             args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
         is_rank = ranking and clip.get("role", "rank") == "rank"
@@ -156,7 +267,9 @@ def render(doc, resolution, output_format="mp4"):
         scale += label(clip.get("caption", ""), "h*0.85", design["textColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2")
         output = f"segment-{index}.mp4"
         volume = design["volume"] * clip.get("volume", 100) / 10000 if audio else 0
-        audio_filter = f"atrim=duration={source_length},asetpts=PTS-STARTPTS,atempo={speed},volume={volume},apad"
+        if automatic:
+            volume *= 0.65
+        audio_filter = f"atrim=duration={source_length},asetpts=PTS-STARTPTS,atempo={speed},volume={volume}"
         if clip.get("fade"):
             fade = min(0.25, length / 3)
             audio_filter += f",afade=t=in:d={fade},afade=t=out:st={length-fade}:d={fade}"
@@ -217,7 +330,7 @@ def render(doc, resolution, output_format="mp4"):
     overlay(design["caption"], "h*0.80")
     overlay(design["watermark"], "h*0.92", size=30)
     for track in doc["tracks"]:
-        if track["start"] >= total:
+        if track.get("sourceClipId") or track["start"] >= total:
             continue
         end = min(track["end"], total)
         if track["kind"] in ("Captions", "Overlay"):
@@ -226,28 +339,47 @@ def render(doc, resolution, output_format="mp4"):
         else:
             args += ["-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS, "-ss", str(track["offset"]),
                      "-t", str(end-track["start"]), "-i", "media-" + track["assetId"]]
-            i = len(labels) + 1
+            i = len(labels) + len(voices) + 1
             delay = round(track["start"] * 1000)
             filters.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,"
                            f"volume={track['volume']/100},adelay={delay}:all=1[a{i}]")
-            labels.append(f"a{i}")
+            if automatic and track["kind"] == "Voiceover" and track["volume"] > 0:
+                voices.append(f"a{i}")
+            else:
+                labels.append(f"a{i}")
+    captions = transcript_filter(doc, width, height, resolution)
+    if captions:
+        video_filters.append(captions)
     if video_filters:
         filters.append("[0:v]" + ",".join(video_filters) + "[v]")
-    if len(labels) > 1:
-        filters.append("".join(f"[{label}]" for label in labels) +
-                       f"amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.95[a]")
+    if automatic and voices:
+        filters.append("".join(f"[{v}]" for v in voices) +
+                       f"amix=inputs={len(voices)}:normalize=0,apad,atrim=duration={total},asplit=2[key][speech]")
+        filters.append("[1:a][key]sidechaincompress=threshold=0.025:ratio=8:attack=15:release=300[bed]")
+        labels[0] = "bed"
+        labels.append("speech")
+    if automatic or len(labels) > 1:
+        mix = "".join(f"[{label}]" for label in labels) + f"amix=inputs={len(labels)}:duration=first:normalize=0"
+        if automatic:
+            mix += ",loudnorm=I=-14:TP=-2:LRA=11,aresample=48000"
+        mix += ",alimiter=limit=0.95:level=false:latency=true"
+        filters.append(mix + "[a]")
     if filters:
         args += ["-filter_complex", ";".join(filters)]
-    args += ["-map", "[v]" if video_filters else "0:v", "-map", "[a]" if len(labels) > 1 else "1:a",
-             "-r", "30", "-fps_mode", "cfr", "-t", str(total), "-threads", "2", "-pix_fmt", "yuv420p"]
+    args += ["-map", "[v]" if video_filters else "0:v", "-map", "[a]" if automatic or len(labels) > 1 else "1:a",
+             "-ar", "48000", "-ac", "2", "-r", "30", "-fps_mode", "cfr", "-t", str(total), "-threads", "2", "-pix_fmt", "yuv420p"]
     if output_format == "webm":
         args += ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "4", "-crf", "32",
                  "-b:v", "0", "-c:a", "libopus", "output.webm"]
     elif output_format == "mp4":
-        args += ["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-movflags", "+faststart", "output.mp4"]
+        args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "output.mp4"]
     else:
         raise ValueError("Unsupported output format")
     run(args)
+    path = "output." + output_format
+    verify_export(path, width, height, rendered_frames)
+    report = measure(FFMPEG, path, doc)
+    Path("quality.json").write_text(json.dumps(report), encoding="utf-8")
 
 
 if __name__ == "__main__":

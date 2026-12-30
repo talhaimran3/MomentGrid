@@ -1,3 +1,4 @@
+import { captionDefaults } from './caption-timing.js';
 import { useId, useState } from 'react';
 import Typography from './Typography.jsx';
 import { clipDuration } from './studio-tools.js';
@@ -45,6 +46,11 @@ function JobPanel({ job, jobs, busy, onJobSelect, onRefreshJob, onApply, onCance
       {job.kind === 'extract' && job.state === 'completed' && !job.zipUrl && job.downloads?.length > 1 && <small>ZIP skipped to stay within project storage allowance. Individual downloads are available.</small>}
       {job.kind === 'moments' && job.state === 'completed' && <p className="studio-muted studio-small">{job.result?.candidates?.length || 0} speech candidates. Open Clipping to review.</p>}
       {job.kind === 'scenes' && job.state === 'completed' && <p className="studio-muted studio-small">{job.result?.scenes?.length || 0} scenes detected. Open Clipping to review.</p>}
+      {[job.result?.quality, ...(job.result?.files || []).map(file => file.quality)].filter(Boolean).map((report,i) =>
+        <details key={i}><summary>Export {i+1} · {report.warnings.length ? 'Review' : 'Technical checks passed'}</summary>
+          <p>Audio {report.lufs ?? '—'} LUFS · {report.truePeak ?? '—'} dBTP</p>
+          {report.warnings.map((warning,index) => <p key={index}>{warning}</p>)}
+        </details>)}
       {job.downloadUrl && <a className="studio-button" href={job.downloadUrl} target="_blank" rel="noreferrer">Download MP4</a>}
       {job.state === 'completed' && ['extract', 'render'].includes(job.kind) && <button className="studio-button" onClick={onRefreshJob}>Refresh download links</button>}
       {job.kind === 'transcription' && job.state === 'completed' && <button className="studio-button studio-primary" onClick={onApply}>Add word captions</button>}
@@ -58,6 +64,10 @@ export default function InspectorPanel({ asset, clip, updateClip, patchClip, mod
   const hasClip = Boolean(clip && asset);
   function change(key, value) {
     setDesign(previous => ({ ...previous, [key]: value }));
+  }
+  const captions = design.captions || captionDefaults;
+  function styleCaption(key, value) {
+    change('captions', { ...captions, [key]: value });
   }
   function patch(key, value) {
     if (hasClip) patchClip(clip.id, { [key]: value });
@@ -158,8 +168,20 @@ export default function InspectorPanel({ asset, clip, updateClip, patchClip, mod
           </div>
         </PropertySection>
 
+        <PropertySection title="Transcript captions" {...section('Project', 'transcript')}>
+          {Object.entries({enabled:'Show captions', bold:'Bold', active:'Highlight active word', safe:'Safe margins'}).map(([key,label]) =>
+            <label key={key}><input type="checkbox" checked={captions[key]} onChange={e => styleCaption(key,e.target.checked)}/> {label}</label>)}
+          {Object.entries({font:['sans-serif','serif','monospace'], grouping:['word','phrase','sentence']}).map(([key,values]) =>
+            <label key={key}>{key}<select className="studio-input" value={captions[key]} onChange={e => styleCaption(key,e.target.value)}>
+              {values.map(value => <option key={value}>{value}</option>)}</select></label>)}
+          {['color','highlight'].map(key => <label key={key}>{key} <input type="color" value={captions[key]} onChange={e => styleCaption(key,e.target.value)}/></label>)}
+          {[['size','Size',24,96],['outline','Outline',0,10],['shadow','Shadow',0,10],['opacity','Background opacity',0,100],['y','Vertical position',5,95]].map(([key,label,min,max]) =>
+            <Slider key={key} label={label} min={min} max={max} unit={max > 96 || key === 'y' ? '%' : 'px'} value={captions[key]} onChange={value => styleCaption(key,value)}/>)}
+        </PropertySection>
         <PropertySection title="Project audio" value={design.muted ? 'Muted' : design.volume + '%'} {...section('Project', 'audio')}>
           <label className="studio-check"><input type="checkbox" checked={design.muted} onChange={e => change('muted', e.target.checked)}/> Mute video</label>
+          <label><input type="checkbox" checked={!!design.autoMix} onChange={e => change('autoMix',e.target.checked)}/> Automatic export mix</label>
+          <p className="studio-muted studio-small">Lowers video audio under voiceover and targets −14 LUFS on export. Preview uses manual levels.</p>
           <Slider label="Video volume" value={design.volume} onChange={value => change('volume', value)}/>
           <p className="studio-muted studio-small">Synced with preview volume. Separate audio and voiceover volume are edited in Tracks.</p>
         </PropertySection>

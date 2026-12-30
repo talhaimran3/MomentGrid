@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { captionDefaults, groupWords } from './caption-timing.js';
+import { useMemo, useEffect, useRef, useState } from 'react';
 import { TitleText } from './Typography.jsx';
 import { rankingDefaults } from './studio-tools.js';
 
@@ -14,6 +15,10 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
   const [playSequence, setPlaySequence] = useState(false);
   const advance = useRef(false);
   const audioElements = useRef(new Map());
+  const style = design.captions || captionDefaults;
+  const groups = useMemo(() => groupWords(tracks, style.grouping), [tracks, style.grouping]);
+  const activeGroup = groups.find(words => words[0].start <= absolutePosition && absolutePosition < words.at(-1).end);
+  const captionY = style.safe ? Math.max(10, Math.min(78, style.y)) : style.y;
   const activeTracks = tracks.filter(t => absolutePosition >= t.start && absolutePosition < t.end);
   const duration = clip ? clip.end - clip.start : 0;
 
@@ -146,7 +151,14 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
           {asset && mode !== 'Ranking Videos' && design.title && (design.typography ? <TitleText design={design}/> : <div className="studio-overlay-title" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.title}</div>)}
           {asset && design.caption && <div className="studio-overlay-caption" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.caption}</div>}
           {asset && activeTracks.filter(t => t.kind === 'Overlay').map(t => <div key={t.id} className="studio-overlay-title" style={{top: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
-          {asset && activeTracks.filter(t => t.kind === 'Captions').map(t => <div key={t.id} className="studio-overlay-caption" style={{bottom: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
+          {asset && activeTracks.filter(t => t.kind === 'Captions' && !t.sourceClipId).map(t => <div key={t.id} className="studio-overlay-caption" style={{bottom: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
+          {asset && style.enabled && activeGroup && <div className="studio-overlay-caption" style={{
+            top: captionY + '%', bottom: 'auto', transform: 'translate(-50%,-50%)', left: '50%',
+            width: 'max-content', maxWidth: style.safe ? '80%' : '96%', fontFamily: style.font,
+            fontSize: style.size / 3, fontWeight: style.bold ? 700 : 400, color: style.color,
+            background: 'rgba(0,0,0,' + style.opacity / 100 + ')', WebkitTextStroke: style.outline / 3 + 'px black',
+            textShadow: style.shadow / 3 + 'px ' + style.shadow / 3 + 'px black', paintOrder: 'stroke fill'
+          }}>{activeGroup.map(word => <span key={word.id} style={{color: style.active && word.start <= absolutePosition && absolutePosition < word.end ? style.highlight : style.color}}>{word.text.trim()} </span>)}</div>}
           {asset && clip?.caption && <div className="studio-overlay-caption" style={{bottom:'10%', color: design.textColor, fontSize: design.fontSize / 3}}>{clip.caption}</div>}
           {asset && design.watermark && <div className="studio-watermark">{design.watermark}</div>}
         </div>
