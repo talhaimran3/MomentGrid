@@ -25,7 +25,8 @@ test('Ranking Tools exposes list and video layout controls', () => {
     assets: [{ id: 'asset-1', name: 'Sample.mp4' }],
     selectedId: 'clip-1',
     onSelect: () => {}, onPatch: () => {}, onRank: () => {}, onReorder: () => {}, onOrder: () => {},
-    design, setDesign: () => {}, duration: 3
+    design, setDesign: () => {}, duration: 3,
+    job: { kind: 'ranking-commentary', state: 'completed', result: { hook: 'Test hook', clips: [], evidence: 'Test evidence' } }
   }));
   for (const label of [
     'Rank list position', 'Above video', 'Below video', 'Over video',
