@@ -51,8 +51,8 @@ export function chooseAssistantProvider(providers, usage, preferredProvider = ''
     item.provider === providerId && item.status === 'working'
   );
   const preferredIsUsable = preferredProvider && available.some(provider => provider.id === preferredProvider);
-  if (preferredIsUsable && (hasWorkingModel(preferredProvider) ||
-    !['unavailable', 'rate_limited'].includes(modelHealthFor(usage, preferredProvider, preferredModel).status))) {
+  const preferredHealth = modelHealthFor(usage, preferredProvider, preferredModel).status;
+  if (preferredIsUsable && (hasWorkingModel(preferredProvider) || preferredHealth === 'working')) {
     return preferredProvider;
   }
   if (chainEntry && available.some(provider => provider.id === chainEntry.provider) && hasWorkingModel(chainEntry.provider)) {
@@ -66,6 +66,7 @@ export function chooseAssistantProvider(providers, usage, preferredProvider = ''
     !['unavailable', 'rate_limited'].includes(modelHealthFor(usage, chainEntry.provider, chainEntry.model).status)) {
     return chainEntry.provider;
   }
+  if (preferredIsUsable && preferredHealth === 'untested') return preferredProvider;
   if (preferredIsUsable) return preferredProvider;
   return available.find(provider => provider.id !== 'freellmapi')?.id || available[0]?.id || '';
 }
