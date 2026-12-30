@@ -36,6 +36,37 @@ export async function getRoutingPolicy(db = prisma) {
   return row ? { chain: validateChain(row.chain), providerLimits: row.providerLimits } : emptyPolicy;
 }
 
+const modelHealthWindowMs = 24 * 60 * 60 * 1000;
+
+export function summarizeModelHealth(events = [], now = Date.now()) {
+  const latest = new Map();
+  const ordered = [...events].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  for (const event of ordered) {
+    if (!['diagnostic', 'assistant-chat'].includes(event.task) || !event.provider || !event.model) continue;
+    const checkedAt = new Date(event.createdAt).getTime();
+    if (!Number.isFinite(checkedAt) || checkedAt > now || now - checkedAt > modelHealthWindowMs) continue;
+    const id = key({ provider: event.provider, model: event.model });
+    if (latest.has(id)) continue;
+
+    const reason = typeof event.reason === 'string' ? event.reason : '';
+    let status = 'untested';
+    if (event.status === 'success') status = 'working';
+    else if (/quota|rate.?limit|threshold reached/i.test(reason)) status = 'rate_limited';
+    else if (event.status === 'failed') status = 'unavailable';
+
+    latest.set(id, {
+      provider: event.provider,
+      model: event.model,
+      status,
+      detail: reason || (status === 'working' ? 'A recent response was received.' : 'No recent successful diagnostic.'),
+      checkedAt: new Date(checkedAt).toISOString()
+    });
+  }
+
+  return [...latest.values()].sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
+}
+
 export async function saveRoutingPolicy(body, db = prisma) {
   const chain = validateChain(body?.chain);
   const providerLimits = {};
@@ -51,7 +82,7 @@ export async function saveRoutingPolicy(body, db = prisma) {
 
 export async function getAIUsage(db = prisma) {
   const since = nowDay();
-  const [policy, groups, recent, quotaSnapshots] = await Promise.all([
+  const [policy, groups, recent, quotaSnapshots, diagnosticEvents] = await Promise.all([
     getRoutingPolicy(db),
     db.aiUsageEvent.groupBy({ by: ['provider', 'model', 'status'], where: { createdAt: { gte: since } },
       _sum: { inputTokens: true, outputTokens: true, totalTokens: true }, _count: { _all: true, totalTokens: true } }),
@@ -60,12 +91,18 @@ export async function getAIUsage(db = prisma) {
       where: { createdAt: { gte: since }, quota: { not: Prisma.DbNull } },
       distinct: ['provider', 'model'], orderBy: { createdAt: 'desc' },
       select: { provider: true, model: true, quota: true }, take: 50
+    }),
+    db.aiUsageEvent.findMany({
+      where: { task: { in: ['diagnostic', 'assistant-chat'] }, createdAt: { gte: new Date(Date.now() - modelHealthWindowMs) } },
+      orderBy: { createdAt: 'desc' },
+      select: { provider: true, model: true, task: true, status: true, reason: true, createdAt: true },
+      take: 200
     })
   ]);
   return { day: since.toISOString().slice(0, 10), policy, groups: groups.map(row => ({
     provider: row.provider, model: row.model, status: row.status,
     ...row._sum, attempts: row._count._all, reported: row._count.totalTokens
-  })), recent, quotaSnapshots };
+  })), recent, quotaSnapshots, modelHealth: summarizeModelHealth(diagnosticEvents) };
 }
 
 async function exhausted(db, entry, policy) {
@@ -123,10 +160,11 @@ export async function runTextTask({ chain, task, prompt, maxTokens = 768, runId 
     const quota = response?.quota || error?.quota;
     const status = error ? 'failed' : 'success';
     // Adapter errors are already sanitized; never persist arbitrary errors.
-    const message = error ? (error.status === 429 ? 'Provider quota or rate limit reached.' :
+    const message = error ? (error.safeMessage === true ? error.message.slice(0, 240) :
+      error.status === 429 ? 'Provider quota or rate limit reached.' :
       error.status === 402 ? 'Provider requires payment or credits.' :
       error.status === 409 ? 'Free model unavailable or confirmation missing.' :
-      error.status === 400 ? 'Invalid AI request.' : 'Model unavailable, timed out or returned an unusable response.') : null;
+      error.status === 400 ? 'Invalid AI request.' : 'Model unavailable or returned an unusable response.') : null;
     await db.aiUsageEvent.update({ where: { id: event.id }, data: { status, reason: message, ...usage, ...(quota ? { quota } : {}) } });
     Object.assign(display, { status, reason: message });
     await onAttempt(history.map(item => ({ ...item })));
