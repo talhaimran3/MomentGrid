@@ -188,7 +188,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
       let attempts = [];
       const prompt = buildRankingCommentaryPrompt(evidence);
       const generated = await runTextTask({
-        chain, task: 'ranking-commentary', prompt, maxTokens: 768, runId: id, db,
+        chain, task: 'ranking-commentary', prompt, maxTokens: 1536, runId: id, db,
         validate: output => parseRankingCommentary(output, evidence),
         onAttempt: async history => { attempts = history; }
       });
