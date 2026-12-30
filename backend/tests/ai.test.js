@@ -35,12 +35,14 @@ test('OpenRouter accepts only zero-priced text free variants and blocks fallback
   await assert.rejects(service.generateText('openrouter', 'company/paid', 'test'), /not in the permitted/);
   assert.equal(calls.filter(c => c.options.method === 'POST').length, 0);
   assert.equal(await service.generateText('openrouter', 'company/model:free', 'test'), 'READY');
-  const body = JSON.parse(calls.at(-1).options.body);
+  const inference = calls.find(call => call.url.endsWith('/chat/completions'));
+  const body = JSON.parse(inference.options.body);
   assert.deepEqual(body.provider, { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0, image: 0 } });
   assert.equal(body.model, 'company/model:free');
   assert.equal(body.max_tokens, 256);
   assert.deepEqual(body.plugins, []);
-  assert.equal(calls.at(-1).options.redirect, 'error');
+  assert.equal(inference.options.redirect, 'error');
+  assert.ok(calls.at(-1).url.endsWith('/key'), 'refreshes the shared free-model quota after inference');
 });
 
 test('Gemini and Groq require confirmed free accounts and restrict model catalogs', async () => {
