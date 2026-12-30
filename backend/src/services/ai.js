@@ -118,6 +118,9 @@ export function createAIService(env = process.env, fetcher = fetch, db) {
     },
     async generateTextDetailed(id, model, prompt, maxTokens) {
       return createAIServiceForEnvironment(await resolveAIEnvironment(env, db, id), fetcher).generateText(id, model, prompt, maxTokens);
+    },
+    async getQuotaSnapshot(id) {
+      return createAIServiceForEnvironment(await resolveAIEnvironment(env, db, id), fetcher).getQuotaSnapshot(id);
     }
   };
 }
@@ -282,15 +285,23 @@ function createAIServiceForEnvironment(env, fetcher) {
       try {
         result = await request(base + '/chat/completions', bearer(key), body, headers => {
           if (id === 'groq') {
-            const tokenLimit = headers.get('x-ratelimit-limit-tokens');
-            const remaining = headers.get('x-ratelimit-remaining-tokens');
-            if (tokenLimit !== null && remaining !== null) quota = quotaSnapshot('tokens/minute', Number(tokenLimit), Number(remaining), 'Response headers');
+            const metrics = [
+              quotaSnapshot('requests/day', Number(headers.get('x-ratelimit-limit-requests')),
+                Number(headers.get('x-ratelimit-remaining-requests')), 'Groq response headers',
+                headers.get('x-ratelimit-reset-requests')),
+              quotaSnapshot('tokens/minute', Number(headers.get('x-ratelimit-limit-tokens')),
+                Number(headers.get('x-ratelimit-remaining-tokens')), 'Groq response headers',
+                headers.get('x-ratelimit-reset-tokens'))
+            ].filter(Boolean);
+            if (metrics.length) quota = { metrics, source: 'Groq response headers', observedAt: new Date().toISOString() };
           }
         });
       } catch (error) {
+        if (id === 'openrouter') quota = await readOpenRouterQuota().catch(() => quota);
         error.quota = quota;
         throw error;
       }
+      if (id === 'openrouter') quota = await readOpenRouterQuota().catch(() => quota);
       output = result.choices?.[0]?.message?.content;
     }
     const usage = reportedTokenUsage(id, result);
@@ -303,7 +314,22 @@ function createAIServiceForEnvironment(env, fetcher) {
     return { output: output.trim().slice(0, 8000), usage, ...(quota ? { quota } : {}) };
   }
 
-  return { listModels, generateText };
+  async function readOpenRouterQuota() {
+    const account = await request(openRouterBase + '/key', bearer(env.OPENROUTER_API_KEY));
+    if (account.data?.is_free_tier !== true) return undefined;
+    const daily = account.data.free_model_daily_requests;
+    const quota = quotaSnapshot('requests/day', daily?.limit, daily?.remaining, 'OpenRouter GET /key');
+    return quota ? { ...quota, scope: 'shared across all free model variants' } : undefined;
+  }
+
+  async function getQuotaSnapshot(id) {
+    if (id !== 'openrouter') return null;
+    requireProvider(id);
+    const quota = await readOpenRouterQuota();
+    return quota ? { provider: id, model: null, quota } : null;
+  }
+
+  return { listModels, generateText, getQuotaSnapshot };
 }
 
 // Only report counts that actually came back from the provider. Missing is not zero.
@@ -327,7 +353,7 @@ export function reportedTokenUsage(provider, result) {
 }
 
 // Provider snapshots have different units and windows; never treat them as daily token balances.
-function quotaSnapshot(unit, limit, remaining, source) {
+function quotaSnapshot(unit, limit, remaining, source, resetIn = null) {
   if (!Number.isSafeInteger(limit) || limit <= 0 || !Number.isSafeInteger(remaining) || remaining < 0 || remaining > limit) return undefined;
-  return { unit, limit, remaining, source, observedAt: new Date().toISOString() };
+  return { unit, limit, remaining, source, ...(resetIn ? { resetIn } : {}), observedAt: new Date().toISOString() };
 }
