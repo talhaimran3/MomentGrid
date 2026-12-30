@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import wave
 
 FFMPEG = os.environ.get("FFMPEG_PATH", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE_PATH", "ffprobe")
@@ -65,7 +66,8 @@ def render(doc, resolution, output_format="mp4"):
         return "ass=" + name
 
     assets = {a["id"]: a for a in doc["assets"]}
-    total = 0
+    requested_total = 0
+    rendered_frames = 0
     segments = []
     ranking = doc["mode"] == "Ranking Videos"
     config = {"activeColor": "#ffcf55", "hiddenColor": "#888888", "listColor": "#ffffff",
@@ -80,8 +82,11 @@ def render(doc, resolution, output_format="mp4"):
     for index, clip in enumerate(doc["clips"]):
         source_length = clip["end"] - clip["start"]
         speed = clip.get("speed", 1)
-        length = source_length / speed
-        total += length
+        requested_total += source_length / speed
+        target = max(rendered_frames + 1, round(requested_total * 30))
+        frames = target - rendered_frames
+        rendered_frames = target
+        length = frames / 30
         source = "media-" + clip["assetId"]
         image = assets[clip["assetId"]]["kind"] == "image"
         args = ["-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS]
@@ -109,7 +114,9 @@ def render(doc, resolution, output_format="mp4"):
             zoom_width = round(width * zoom / 2) * 2
             zoom_height = round(band_height * zoom / 2) * 2
             scale += f",scale={zoom_width}:{zoom_height},crop={width}:{band_height}:(iw-ow)*{x}:(ih-oh)*{y}"
-        scale += ",setsar=1,fps=30,format=yuv420p"
+        # Allow only two frames of rounding at the tail, not a long frozen picture.
+        scale += (f",setsar=1,fps=30:start_time=0,format=yuv420p,"
+                  f"tpad=stop_mode=clone:stop_duration=0.067,trim=end_frame={frames},setpts=N/(30*TB)")
         if clip.get("fade"):
             fade = min(0.25, length / 3)
             scale += f",fade=t=in:d={fade},fade=t=out:st={length-fade}:d={fade}"
@@ -153,17 +160,42 @@ def render(doc, resolution, output_format="mp4"):
         if clip.get("fade"):
             fade = min(0.25, length / 3)
             audio_filter += f",afade=t=in:d={fade},afade=t=out:st={length-fade}:d={fade}"
-        run(args + ["-map", "0:v:0", "-map", "0:a:0" if audio else "1:a:0",
-                    "-vf", scale, "-af", audio_filter,
-                    "-t", str(length), "-c:v", "libx264", "-preset", "veryfast", "-threads", "2",
-                    "-c:a", "aac", "-ar", "48000", "-ac", "2", output])
-        segments.append(output)
-    Path("concat.txt").write_text("".join(f"file '{name}'\n" for name in segments))
+        samples = frames * 1600
+        audio_filter += f",aresample=48000:async=1:first_pts=0,apad,atrim=end_sample={samples},asetpts=N/SR/TB"
+        audio_output = f"segment-{index}.wav"
+        # Keep AAC encoder padding and audio stream durations out of video concatenation.
+        run(args + ["-map", "0:v:0", "-an", "-vf", scale,
+                    "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast",
+                    "-threads", "2", "-video_track_timescale", "90000", output,
+                    "-map", "0:a:0" if audio else "1:a:0", "-vn",
+                    "-af", audio_filter, "-t", str(length), "-c:a", "pcm_s16le",
+                    "-ar", "48000", "-ac", "2", audio_output])
+        probe = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0",
+                                "-show_entries", "stream=nb_frames", "-of", "json", output],
+                               check=True, timeout=15, capture_output=True)
+        streams = json.loads(probe.stdout)["streams"]
+        if not streams or int(streams[0].get("nb_frames", "0")) != frames:
+            raise ValueError(f"Clip {index + 1} has fewer video frames than its selected duration. Trim to the visible footage and retry.")
+        segments.append((output, audio_output, frames))
+    total = rendered_frames / 30
+    Path("concat.txt").write_text("".join(
+        f"file '{name}'\nduration {frames / 30:.9f}\n" for name, _, frames in segments))
     run(["-f", "concat", "-safe", "1", "-i", "concat.txt", "-c", "copy", "joined.mp4"])
-    args = ["-i", "joined.mp4"]
+    with wave.open("joined.wav", "wb") as joined:
+        joined.setparams((2, 2, 48000, 0, "NONE", "not compressed"))
+        for _, audio_output, frames in segments:
+            remaining = frames * 1600
+            with wave.open(audio_output, "rb") as source:
+                while remaining:
+                    count = min(remaining, 48000)
+                    data = source.readframes(count)
+                    joined.writeframesraw(data.ljust(count * 4, b"\0"))
+                    remaining -= count
+            Path(audio_output).unlink()
+    args = ["-i", "joined.mp4", "-i", "joined.wav"]
     filters = []
-    video_filters = []
-    labels = ["0:a"]
+    video_filters = ["setpts=N/(30*TB)"]
+    labels = ["1:a"]
     text_index = 0
 
     def overlay(text, y, start=0, end=total, size=design["fontSize"]):
@@ -194,7 +226,7 @@ def render(doc, resolution, output_format="mp4"):
         else:
             args += ["-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS, "-ss", str(track["offset"]),
                      "-t", str(end-track["start"]), "-i", "media-" + track["assetId"]]
-            i = len(labels)
+            i = len(labels) + 1
             delay = round(track["start"] * 1000)
             filters.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,"
                            f"volume={track['volume']/100},adelay={delay}:all=1[a{i}]")
@@ -206,8 +238,8 @@ def render(doc, resolution, output_format="mp4"):
                        f"amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.95[a]")
     if filters:
         args += ["-filter_complex", ";".join(filters)]
-    args += ["-map", "[v]" if video_filters else "0:v", "-map", "[a]" if len(labels) > 1 else "0:a",
-             "-t", str(total), "-threads", "2", "-pix_fmt", "yuv420p"]
+    args += ["-map", "[v]" if video_filters else "0:v", "-map", "[a]" if len(labels) > 1 else "1:a",
+             "-r", "30", "-fps_mode", "cfr", "-t", str(total), "-threads", "2", "-pix_fmt", "yuv420p"]
     if output_format == "webm":
         args += ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "4", "-crf", "32",
                  "-b:v", "0", "-c:a", "libopus", "output.webm"]
