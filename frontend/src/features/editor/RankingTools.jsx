@@ -88,6 +88,10 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
       ? <p className="studio-muted studio-small" role="status">Generating ranking commentary… {commentaryJob.progress || 0}%</p>
       : null}
     {commentaryJob?.state === 'failed' && <p className="studio-error" role="alert">{commentaryJob.result?.diagnostic?.detail || 'Ranking commentary failed. Check the free AI chain and media worker.'}</p>}
+    {job?.kind === 'voiceover' && ['waiting', 'active'].includes(job.state) &&
+      <p className="studio-muted studio-small" role="status">Generating local Piper narration and word timings… {job.progress || 0}%</p>}
+    {job?.kind === 'voiceover' && job.state === 'failed' &&
+      <p className="studio-error" role="alert">{job.result?.diagnostic?.detail || 'Piper voiceover generation failed. Check PIPER_MODEL_PATH and the local media worker.'}</p>}
     {commentaryResult && <>
       <label>Generated hook<textarea className="studio-input" rows="2" readOnly value={commentaryResult.hook || ''}/></label>
       {commentaryResult.clips?.map(item => <div className="studio-ranking-card" key={item.clipId}>
