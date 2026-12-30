@@ -27,7 +27,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
 
 // Internal workflow stages share the Studio media path but checkpoint in their parent run.
 export async function runStudioStage(kind, job, db, makeStorage, workflow = false) {
-  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain = [] } = job.data;
+  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain = [], transcribeCaptions = false } = job.data;
   const record = { kind };
   let output;
   let stage = 'Validate project';
@@ -115,12 +115,27 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
       const output = join(directory, 'voiceover.wav');
       const { size } = await stat(output);
       if (!size || size > 50 * 1024 * 1024) throw new Error('Generated voiceover exceeds the 50 MB limit.');
+      let segments = [];
+      let captionWarning = null;
+      if (transcribeCaptions === true) {
+        stage = 'Transcribe generated voiceover for word captions';
+        try {
+          const response = await runMediaPython([join(worker, 'analysis_cli.py'), 'transcription', output],
+            { ...options, timeout: 300000 });
+          segments = JSON.parse(response.stdout).segments || [];
+          if (!segments.some(segment => Array.isArray(segment.words) && segment.words.length)) {
+            captionWarning = 'Voiceover generated, but no word timings were returned. Captions were not added.';
+          }
+        } catch {
+          captionWarning = 'Voiceover generated, but local word-level transcription failed. Check the Whisper model and retry transcription.';
+        }
+      }
       const key = voiceoverKey(projectId, id);
       uploaded.push(key);
       uploadedBytes += size;
       stage = 'Upload generated voiceover';
       await storage.put(key, createReadStream(output), 'audio/wav', size);
-      await update('completed', 100, { size });
+      await update('completed', 100, { size, ...(transcribeCaptions === true ? { segments, captionWarning } : {}) });
     } else if (record.kind === 'transcription') {
       stage = 'Extract audio';
       await run(ffmpeg, ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
