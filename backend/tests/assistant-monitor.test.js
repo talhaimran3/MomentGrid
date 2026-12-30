@@ -81,3 +81,36 @@ test('monitoring creates dashboard-only alerts and upserts duplicate hourly even
   assert.equal(notifications.size, 10, 'the same monitoring pass should update rather than duplicate alerts');
   assert.ok([...notifications.values()].every(item => item.owner && item.type));
 });
+
+test('monitoring warns when configured daily request thresholds reach 80 percent', async () => {
+  const notifications = [];
+  const db = {
+    studioProject: { findMany: async () => [] },
+    studioJob: { findMany: async () => [] },
+    aiUsageEvent: {
+      findMany: async () => [],
+      count: async () => 4
+    },
+    aiRoutingPolicy: {
+      findUnique: async () => ({
+        providerLimits: {},
+        chain: [{ provider: 'groq', model: 'openai/gpt-oss-120b', dailyRequestLimit: 5 }]
+      })
+    },
+    assistantNotification: {
+      upsert: async ({ create }) => notifications.push(create)
+    }
+  };
+  const workerHealth = async () => ({
+    redis: 'connected', worker: 'online', lastHeartbeatAt: new Date().toISOString(),
+    ageSeconds: 5, message: 'Media worker heartbeat is current.'
+  });
+  const result = await runAssistantMonitoring({
+    db,
+    now: new Date('2026-12-30T12:00:00.000Z'),
+    workerHealth
+  });
+  assert.equal(result.ownersChecked, 5);
+  assert.equal(notifications.filter(item => item.type === 'quota_threshold').length, 5);
+  assert.ok(notifications.filter(item => item.type === 'quota_threshold').every(item => item.severity === 'warning'));
+});
