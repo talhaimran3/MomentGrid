@@ -1,10 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import { getAIUsage, runTextTask } from './ai-routing.js';
+import { getMediaWorkerHealth } from './assistant-monitor.js';
+import { inspectRetryableStudioJob } from './studio-jobs.js';
+import { getMediaQueue } from '../queues/media.queue.js';
 
 const TOOLS = [
   { name: 'get_workspace_overview', description: 'Get counts of the signed-in user’s Studio projects and recent processing jobs.', arguments: {} },
   { name: 'list_projects', description: 'List the signed-in user’s MomentGrid Studio projects, their modes, aspect ratios, clip counts and update dates.', arguments: {} },
   { name: 'get_project_details', description: 'Inspect one of the signed-in user’s projects. Requires the exact projectId from list_projects.', arguments: { projectId: 'string' } },
   { name: 'get_recent_jobs', description: 'List recent rendering, transcription, extraction, voiceover and other Studio processing jobs for the signed-in user.', arguments: {} },
+  { name: 'get_job_diagnostics', description: 'Inspect the failure diagnostic for a specific job owned by the signed-in user. Requires jobId.', arguments: { jobId: 'string' } },
+  { name: 'get_processing_analytics', description: 'Summarize recent completed, failed, active and waiting Studio jobs, based on up to 500 latest recorded jobs.', arguments: {} },
+  { name: 'get_worker_status', description: 'Check Redis connectivity and the media worker heartbeat without running a processing job.', arguments: {} },
+  { name: 'get_provider_health', description: 'Summarize recent free-provider model health and recorded usage. Do not imply that untested models are available.', arguments: {} },
+  { name: 'propose_retry_job', description: 'Prepare an approval request to retry one eligible failed Studio job. This does not retry the job; the signed-in user must explicitly confirm it in the interface. Requires exact projectId and jobId.', arguments: { projectId: 'string', jobId: 'string' } },
   { name: 'get_ai_usage', description: 'Read today’s MomentGrid-recorded AI token usage, attempts and configured free-only fallback thresholds.', arguments: {} }
 ];
 
@@ -37,7 +46,7 @@ async function listOwnedProjects(owner, db) {
   return projects;
 }
 
-export async function executeAssistantTool(name, args, { owner, db }) {
+export async function executeAssistantTool(name, args, { owner, db, queue, threadId }) {
   const input = asObject(args);
   if (name === 'get_workspace_overview') {
     const projects = await listOwnedProjects(owner, db);
@@ -132,6 +141,123 @@ export async function executeAssistantTool(name, args, { owner, db }) {
     })) };
   }
 
+  if (name === 'get_job_diagnostics') {
+    const jobId = typeof input.jobId === 'string' ? input.jobId.trim() : '';
+    if (!jobId || jobId.length > 100) return { error: 'Provide a valid jobId from get_recent_jobs.' };
+    const projects = await listOwnedProjects(owner, db);
+    const projectIds = projects.map(project => project.id);
+    if (!projectIds.length) return { error: 'Job not found in this account.' };
+    const job = await db.studioJob.findFirst({
+      where: { id: jobId, projectId: { in: projectIds } },
+      select: { id: true, projectId: true, kind: true, state: true, progress: true, result: true, createdAt: true }
+    });
+    if (!job) return { error: 'Job not found in this account.' };
+    const diagnostic = asObject(asObject(job.result).diagnostic);
+    return {
+      id: job.id,
+      project: clipText(projects.find(project => project.id === job.projectId)?.document?.name, 100) || 'Untitled project',
+      kind: job.kind,
+      state: job.state,
+      progress: job.progress,
+      diagnostic: Object.keys(diagnostic).length ? {
+        stage: clipText(diagnostic.stage, 100),
+        code: clipText(diagnostic.code, 80),
+        detail: clipText(diagnostic.detail, 500)
+      } : null,
+      createdAt: job.createdAt
+    };
+  }
+
+  if (name === 'get_processing_analytics') {
+    const projects = await listOwnedProjects(owner, db);
+    const projectIds = projects.map(project => project.id);
+    if (!projectIds.length) return { sampledJobs: 0, projects: projects.length, counts: { completed: 0, failed: 0, active: 0, waiting: 0, other: 0 }, completionRate: null };
+    const jobs = await db.studioJob.findMany({
+      where: { projectId: { in: projectIds } },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      select: { id: true, kind: true, state: true, createdAt: true }
+    });
+    const counts = { completed: 0, failed: 0, active: 0, waiting: 0, other: 0 };
+    const kinds = {};
+    for (const job of jobs) {
+      if (job.state === 'completed') counts.completed++;
+      else if (job.state === 'failed') counts.failed++;
+      else if (['active', 'pausing', 'cancelling'].includes(job.state)) counts.active++;
+      else if (job.state === 'waiting') counts.waiting++;
+      else counts.other++;
+      kinds[job.kind] = (kinds[job.kind] || 0) + 1;
+    }
+    const finished = counts.completed + counts.failed;
+    return {
+      projects: projects.length,
+      sampledJobs: jobs.length,
+      counts,
+      completionRate: finished ? Math.round(counts.completed / finished * 100) : null,
+      jobsByKind: kinds,
+      note: 'Based on the 500 most recently recorded jobs across your projects; this is processing reliability, not social-video performance.'
+    };
+  }
+
+  if (name === 'get_worker_status') {
+    const health = await getMediaWorkerHealth();
+    return health;
+  }
+
+  if (name === 'get_provider_health') {
+    const usage = await getAIUsage(db);
+    return {
+      checkedAt: new Date().toISOString(),
+      models: usage.modelHealth.slice(0, 30),
+      today: usage.groups.map(group => ({
+        provider: group.provider,
+        model: group.model,
+        attempts: group.attempts,
+        successfulAttempts: group.status === 'success' ? group.attempts : 0,
+        failedAttempts: group.status === 'failed' ? group.attempts : 0
+      })).slice(0, 40),
+      approvedFreeFallback: usage.policy.chain.map(item => ({ provider: item.provider, model: item.model })),
+      note: 'Health reflects MomentGrid-recorded tests and chats in the last 24 hours, not a live test of every model.'
+    };
+  }
+
+  if (name === 'propose_retry_job') {
+    const projectId = typeof input.projectId === 'string' ? input.projectId.trim() : '';
+    const jobId = typeof input.jobId === 'string' ? input.jobId.trim() : '';
+    if (!projectId || !jobId || projectId.length > 100 || jobId.length > 100) {
+      return { error: 'Provide the exact projectId and jobId from your workspace.' };
+    }
+    const jobQueue = queue || getMediaQueue();
+    const { project, previousRecord } = await inspectRetryableStudioJob({
+      owner, projectId, jobId, db, queue: jobQueue
+    });
+    const approval = await db.aiActionApproval.create({
+      data: {
+        id: randomUUID(),
+        owner,
+        threadId,
+        kind: 'retry-studio-job',
+        projectId,
+        jobId,
+        status: 'pending',
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000)
+      }
+    });
+    return {
+      action: {
+        id: approval.id,
+        kind: approval.kind,
+        projectId,
+        jobId,
+        projectName: clipText(asObject(project.document).name, 100) || 'Untitled project',
+        jobKind: previousRecord.kind,
+        status: 'pending',
+        expiresAt: approval.expiresAt
+      },
+      message: 'Retry is eligible. Waiting for the signed-in user to confirm.'
+    };
+  }
+
   if (name === 'get_ai_usage') {
     const usage = await getAIUsage(db);
     return {
@@ -205,6 +331,7 @@ export async function runAssistantTurn({ thread, owner, message, db, ai }) {
   const toolResults = [];
   const usedTools = [];
   let answer = '';
+  let pendingAction = null;
   for (let step = 0; step < 5; step++) {
     const response = await runTextTask({
       chain: [{ provider: thread.provider, model: thread.model }],
@@ -228,14 +355,15 @@ export async function runAssistantTurn({ thread, owner, message, db, ai }) {
       toolResults.push({ tool: parsed.name, result: { error: 'Unknown tool. Choose only from the listed read-only tools.' } });
       continue;
     }
-    const result = await executeAssistantTool(parsed.name, parsed.arguments, { owner, db });
+    const result = await executeAssistantTool(parsed.name, parsed.arguments, { owner, db, queue: getMediaQueue(), threadId: thread.id });
+    if (result?.action) pendingAction = result.action;
     toolResults.push({ tool: parsed.name, result });
     usedTools.push(parsed.name);
   }
 
   if (!answer) answer = 'I could not prepare a response. Please try again.';
   const assistantMessage = await db.aiChatMessage.create({
-    data: { threadId: thread.id, role: 'assistant', content: answer, tools: usedTools }
+    data: { threadId: thread.id, role: 'assistant', content: answer, tools: usedTools, ...(pendingAction ? { action: pendingAction } : {}) }
   });
   const title = thread.title === 'New conversation'
     ? message.replace(/\s+/g, ' ').trim().slice(0, 64) || 'New conversation'
