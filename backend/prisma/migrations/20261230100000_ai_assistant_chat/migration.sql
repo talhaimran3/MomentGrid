@@ -5,6 +5,7 @@ CREATE TABLE "AiChatThread" (
   "provider" TEXT NOT NULL,
   "model" TEXT NOT NULL,
   "consentedAt" TIMESTAMP(3),
+  "consentedProvider" TEXT,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "AiChatThread_pkey" PRIMARY KEY ("id")
