@@ -61,20 +61,21 @@ test('Studio accepts authenticated local voiceover jobs without requiring video 
 
   try {
     const list = await (await fetch(base, { headers: { cookie } })).json();
-    const request = (text) => fetch(base + '/' + projectId + '/jobs', {
+    const request = (text, transcribeCaptions = false) => fetch(base + '/' + projectId + '/jobs', {
       method: 'POST',
       headers: {
         cookie,
         'Content-Type': 'application/json',
         'X-MomentGrid-Studio': list.csrfToken
       },
-      body: JSON.stringify({ kind: 'voiceover', text })
+      body: JSON.stringify({ kind: 'voiceover', text, transcribeCaptions })
     });
 
-    const response = await request('Hello from MomentGrid.');
+    const response = await request('Hello from MomentGrid.', true);
     assert.equal(response.status, 200);
     assert.equal(queued.name, 'studio-voiceover');
     assert.equal(queued.data.text, 'Hello from MomentGrid.');
+    assert.equal(queued.data.transcribeCaptions, true);
 
     assert.equal((await request('')).status, 400);
     assert.equal((await request('x'.repeat(5001))).status, 400);
