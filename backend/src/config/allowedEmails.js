@@ -8,7 +8,7 @@ const allowedEmails = new Set([
   'baigtlh3@gmail.com'
 ]);
 
-export function isAllowedEmail(email) {
+export function listAllowedEmails() {\n  return [...allowedEmails];\n}\n\nexport function isAllowedEmail(email) {
   if (typeof email !== 'string') return false;
   return allowedEmails.has(email.trim().toLowerCase());
 }
