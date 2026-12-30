@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
-import { rankingDefaults } from '../src/features/editor/studio-tools.js';
+import { rankingDefaults, rankingListBounds } from '../src/features/editor/studio-tools.js';
 
 let server;
 let RankingTools;
@@ -28,10 +28,36 @@ test('Ranking Tools exposes list and video layout controls', () => {
     design, setDesign: () => {}, duration: 3
   }));
   for (const label of [
-    'Rank list top', 'Rank list bottom', 'Rank list left', 'Rank list right',
+    'Rank list position', 'Above video', 'Below video', 'Over video',
+    'Custom (set top and bottom)', 'Rank list left', 'Rank list right',
     'Rank list spacing', 'Video top', 'Video bottom', 'Video left', 'Video right',
     'Video height', 'Ranking video fit', 'AI hook and clip commentary',
     'Generate hook and commentary', 'Generate local Piper voiceover'
   ]) assert.ok(html.includes(label), label);
   assert.ok(html.includes('Clip / project default'));
+});
+
+test('rank list placement follows the video and preserves legacy custom bounds', () => {
+  assert.deepEqual(rankingListBounds({ ...rankingDefaults }), {
+    position: 'above-video', top: 13, bottom: 43
+  });
+  assert.deepEqual(rankingListBounds({ ...rankingDefaults, listPosition: 'below-video' }), {
+    position: 'below-video', top: 97, bottom: 100
+  });
+  assert.deepEqual(rankingListBounds({ ...rankingDefaults, listPosition: 'over-video' }), {
+    position: 'over-video', top: 43, bottom: 97
+  });
+  assert.deepEqual(rankingListBounds({ ...rankingDefaults, listPosition: 'custom', listTop: 20, listBottom: 55 }), {
+    position: 'custom', top: 20, bottom: 55
+  });
+  assert.deepEqual(rankingListBounds({
+    videoTop: 43, videoHeight: 54, listTop: 13, listBottom: 60
+  }), {
+    position: 'custom', top: 13, bottom: 60
+  });
+  assert.deepEqual(rankingListBounds({
+    ...rankingDefaults, videoTop: 10, listPosition: 'above-video'
+  }), {
+    position: 'above-video', top: 9, bottom: 10
+  });
 });
