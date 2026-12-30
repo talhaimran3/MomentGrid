@@ -7,7 +7,8 @@ export const timelineDuration = clips => clips.reduce((total, clip) => total + c
 export const rankingDefaults = {
   activeColor: '#ffcf55', hiddenColor: '#888888', listColor: '#ffffff',
   highlight: '', font: 'sans-serif', fontSize: 42, videoTop: 43,
-  videoHeight: 54, listTop: 13, reveal: true
+  videoHeight: 54, videoLeft: 0, videoRight: 0, videoFit: '',
+  listTop: 13, listBottom: null, listLeft: 5, listRight: 5, listSpacing: 0, reveal: true
 };
 
 export function normalizeRanks(clips) {
