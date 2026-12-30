@@ -117,6 +117,7 @@ export function validateDocument(doc) {
       number(r.videoHeight, 10, 100 - r.videoTop) &&
       number(videoLeft, 0, 90 - videoRight) && number(videoRight, 0, 90 - videoLeft) &&
       (r.videoFit === undefined || ['', 'contain', 'cover'].includes(r.videoFit)) &&
+      (r.listPosition === undefined || ['above-video', 'below-video', 'over-video', 'custom'].includes(r.listPosition)) &&
       number(r.listTop, 0, 99) && number(listBottom, r.listTop + 1, 100) &&
       number(listLeft, 0, 90 - listRight) && number(listRight, 0, 90 - listLeft) &&
       number(r.listSpacing ?? 0, 0, 2) && typeof r.reveal === 'boolean');
