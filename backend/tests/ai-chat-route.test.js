@@ -52,8 +52,9 @@ test('AI assistant conversations require authentication, CSRF and explicit data-
   });
   assert.equal(created.status, 201);
   const { conversation } = await created.json();
-  assert.equal(conversation.owner, owner);
+  assert.equal(conversation.consentedProvider, 'gemini');
   assert.ok(conversation.consentedAt);
+  assert.equal('owner' in conversation, false);
 
   assert.equal((await fetch(url + '/conversations', { headers })).status, 200);
   assert.equal((await fetch(url + '/conversations/not-this-users-thread', { headers })).status, 404);
