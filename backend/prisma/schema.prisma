@@ -195,6 +195,30 @@ model AiUsageEvent {
   @@index([runId, createdAt])
 }
 
+model AiChatThread {
+  id          String   @id
+  owner       String
+  title       String
+  provider    String
+  model       String
+  consentedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  messages    AiChatMessage[]
+  @@index([owner, updatedAt])
+}
+
+model AiChatMessage {
+  id        String   @id @default(cuid())
+  threadId  String
+  role      String
+  content   String   @db.Text
+  tools     Json?
+  createdAt DateTime @default(now())
+  thread    AiChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  @@index([threadId, createdAt])
+}
+
 model ResearchRun {
   id        String   @id
   owner     String
