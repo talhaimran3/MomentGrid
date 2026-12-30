@@ -245,3 +245,35 @@ model ContentPlan {
   updatedAt DateTime @updatedAt
   @@index([owner, updatedAt])
 }
+
+model AssistantNotification {
+  id         String   @id
+  owner      String
+  type       String
+  severity   String
+  title      String
+  message    String   @db.Text
+  dedupeKey  String
+  resourceId String?
+  readAt     DateTime?
+  createdAt  DateTime @default(now())
+
+  @@unique([owner, dedupeKey])
+  @@index([owner, readAt, createdAt])
+}
+
+model AiActionApproval {
+  id          String   @id
+  owner       String
+  threadId    String
+  kind        String
+  projectId   String
+  jobId       String
+  status      String   @default("pending")
+  expiresAt   DateTime
+  confirmedAt DateTime?
+  resultJobId String?
+  createdAt   DateTime @default(now())
+
+  @@index([owner, status, expiresAt])
+}
