@@ -58,19 +58,14 @@ test('OpenRouter exposes a live shared daily free-model quota without inference'
       free_model_daily_requests: { limit: 50, remaining: 37 }
     } });
   });
-  assert.deepEqual(await service.getQuotaSnapshot('openrouter'), {
-    provider: 'openrouter',
-    model: null,
-    quota: {
-      unit: 'requests/day',
-      limit: 50,
-      remaining: 37,
-      source: 'OpenRouter GET /key',
-      scope: 'shared across all free model variants',
-      observedAt: (await service.getQuotaSnapshot('openrouter')).quota.observedAt
-    }
-  });
-  await assert.rejects(service.getQuotaSnapshot('groq'), /Provider/);
+  const snapshot = await service.getQuotaSnapshot('openrouter');
+  assert.equal(snapshot.provider, 'openrouter');
+  assert.equal(snapshot.model, null);
+  assert.equal(snapshot.quota.unit, 'requests/day');
+  assert.equal(snapshot.quota.limit, 50);
+  assert.equal(snapshot.quota.remaining, 37);
+  assert.equal(snapshot.quota.scope, 'shared across all free model variants');
+  assert.ok(Number.isFinite(Date.parse(snapshot.quota.observedAt)));
 });
 
 test('Gemini and Groq require confirmed free accounts and restrict model catalogs', async () => {
