@@ -184,7 +184,9 @@ def render(doc, resolution, output_format="mp4"):
     ranking = doc["mode"] == "Ranking Videos"
     config = {"activeColor": "#ffcf55", "hiddenColor": "#888888", "listColor": "#ffffff",
               "highlight": "", "font": "sans-serif", "fontSize": 42, "videoTop": 43,
-              "videoHeight": 54, "listTop": 13, "reveal": True, **design.get("ranking", {})}
+              "videoHeight": 54, "videoLeft": 0, "videoRight": 0, "videoFit": "",
+              "listTop": 13, "listBottom": None, "listLeft": 5, "listRight": 5,
+              "listSpacing": 0, "reveal": True, **design.get("ranking", {})}
     ranked = [c for c in doc["clips"] if c.get("role", "rank") == "rank"]
     used_ranks = {c.get("rank") for c in ranked if c.get("rank") is not None}
     free_ranks = iter(n for n in range(1, len(doc["clips"]) + 1) if n not in used_ranks)
@@ -211,12 +213,18 @@ def render(doc, resolution, output_format="mp4"):
         if not audio:
             args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
         is_rank = ranking and clip.get("role", "rank") == "rank"
-        band_height = max(2, round(height * config["videoHeight"] / 100 / 2) * 2) if is_rank else height
-        top = min(height - band_height, round(height * config["videoTop"] / 100 / 2) * 2) if is_rank else 0
-        fit = clip.get("fit", design["fit"])
+        if is_rank:
+            video_left_px = round(width * config["videoLeft"] / 100 / 2) * 2
+            video_right_px = round(width * config["videoRight"] / 100 / 2) * 2
+            band_width = max(2, round((width - video_left_px - video_right_px) / 2) * 2)
+            band_height = max(2, round(height * config["videoHeight"] / 100 / 2) * 2)
+            top = min(height - band_height, round(height * config["videoTop"] / 100 / 2) * 2)
+        else:
+            video_left_px, band_width, band_height, top = 0, width, height, 0
+        fit = (config["videoFit"] or clip.get("fit", design["fit"])) if is_rank else clip.get("fit", design["fit"])
         x = clip.get("cropX", 50) / 100
         y = clip.get("cropY", 50) / 100
-        scale = f"trim=duration={source_length},setpts=(PTS-STARTPTS)/{speed},scale={width}:{band_height}:force_original_aspect_ratio="
+        scale = f"trim=duration={source_length},setpts=(PTS-STARTPTS)/{speed},scale={band_width}:{band_height}:force_original_aspect_ratio="
         if fit == "cover":
             scale += f"increase,crop={width}:{band_height}:(iw-ow)*{x}:(ih-oh)*{y}"
         else:
@@ -233,7 +241,7 @@ def render(doc, resolution, output_format="mp4"):
             fade = min(0.25, length / 3)
             scale += f",fade=t=in:d={fade},fade=t=out:st={length-fade}:d={fade}"
         if is_rank:
-            scale += f",pad={width}:{height}:0:{top}:color=0x{design['background'][1:]}"
+            scale += f",pad={width}:{height}:{video_left_px}:{top}:color=0x{design['background'][1:]}"
             revealed.add(clip["id"])
         text_count = 0
 
@@ -251,9 +259,17 @@ def render(doc, resolution, output_format="mp4"):
             scale += (',' + title_filter(f'title-{index}.ass', 0.025, length) if typography and design['title'] else label(design['title'], 'h*0.025', design['textColor'], design['fontSize'] * resolution / 1080, '(w-tw)/2', config['font']))
             scale += label(config["highlight"], "h*0.075", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
             list_top = height * config["listTop"] / 100
-            available = max(20, top - list_top) if top > list_top else max(20, height - list_top)
-            row_height = min(config["fontSize"] * resolution / 1080 * 1.18, available / max(1, len(ranked)))
+            list_bottom_percent = config["listBottom"]
+            if list_bottom_percent is None:
+                list_bottom_percent = config["videoTop"] if config["videoTop"] > config["listTop"] else 100
+            list_bottom = height * list_bottom_percent / 100
+            available = max(20, list_bottom - list_top)
+            row_gap = height * config["listSpacing"] / 100
+            row_height = min(config["fontSize"] * resolution / 1080 * 1.18,
+                             max(1, (available - row_gap * max(0, len(ranked) - 1)) / max(1, len(ranked))))
             font_size = min(config["fontSize"] * resolution / 1080, row_height * 0.85)
+            list_left = width * config["listLeft"] / 100
+            list_width = width * (100 - config["listLeft"] - config["listRight"]) / 100
             for row, item in enumerate(ranked):
                 active = item["id"] == clip["id"]
                 visible = item["id"] in revealed or not config["reveal"]
@@ -261,7 +277,9 @@ def render(doc, resolution, output_format="mp4"):
                 if visible:
                     rank_text += "  " + (item.get("label") or assets[item["assetId"]]["name"])
                 color = config["activeColor"] if active else config["listColor"] if visible else config["hiddenColor"]
-                scale += label(rank_text, round(list_top + row * row_height), color, font_size, font=config["font"])
+                item_font = min(font_size, max(8, list_width / max(1, len(rank_text) * 0.62)))
+                scale += label(rank_text, round(list_top + row * (row_height + row_gap)), color, item_font,
+                               x_pos=f"w*{config['listLeft'] / 100}", font=config["font"])
         if ranking and clip.get("role") == "intro":
             scale += (',' + title_filter(f'title-{index}.ass', 0.30, length) if typography and design['title'] else label(design['title'], 'h*0.30', design['textColor'], design['fontSize'] * resolution / 1080, '(w-tw)/2', config['font']))
             scale += label(config["highlight"], "h*0.43", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
