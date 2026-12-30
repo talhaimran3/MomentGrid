@@ -6,6 +6,10 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
   const [target, setTarget] = useState(60);
   const ranking = { ...rankingDefaults, ...design.ranking };
   const ranked = clips.filter(c => c.rank);
+  const listBottom = Number.isFinite(ranking.listBottom)
+    ? ranking.listBottom
+    : ranking.videoTop > ranking.listTop ? ranking.videoTop : 100;
+  const videoBottom = Math.max(0, 100 - ranking.videoTop - ranking.videoHeight);
   function change(key, value) {
     setDesign(previous => ({ ...previous, ranking: { ...rankingDefaults, ...previous.ranking, [key]: value } }));
   }
@@ -47,9 +51,19 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <label>Font<select className="studio-input" value={ranking.font} onChange={e => change('font', e.target.value)}><option>sans-serif</option><option>serif</option><option>monospace</option></select></label>
     <label>Rank font size<input type="range" min="20" max="64" value={ranking.fontSize} onChange={e => change('fontSize', Number(e.target.value))}/></label>
     {['activeColor','hiddenColor','listColor'].map(key => <label className="studio-tool-row" key={key}>{key === 'activeColor' ? 'Active rank' : key === 'hiddenColor' ? 'Unrevealed rank' : 'Revealed rank'}<input type="color" value={ranking[key]} onChange={e => change(key, e.target.value)}/></label>)}
-    <label>Video top ({ranking.videoTop}%)<input type="range" min="0" max={100-ranking.videoHeight} value={ranking.videoTop} onChange={e => change('videoTop', Number(e.target.value))}/></label>
-    <label>Video height ({ranking.videoHeight}%)<input type="range" min="10" max={100-ranking.videoTop} value={ranking.videoHeight} onChange={e => change('videoHeight', Number(e.target.value))}/></label>
-    <label>Rank list top ({ranking.listTop}%)<input type="range" min="0" max="90" value={ranking.listTop} onChange={e => change('listTop', Number(e.target.value))}/></label>
+    <h4>Rank list layout</h4>
+    <label>Rank list top ({ranking.listTop}%)<input aria-label="Rank list top" className="studio-input" type="range" min="0" max={Math.max(0, listBottom - 1)} value={ranking.listTop} onChange={e => change('listTop', Number(e.target.value))}/></label>
+    <label>Rank list bottom ({listBottom}%)<input aria-label="Rank list bottom" className="studio-input" type="range" min={ranking.listTop + 1} max="100" value={listBottom} onChange={e => change('listBottom', Number(e.target.value))}/></label>
+    <label>Rank list left ({ranking.listLeft}%)<input aria-label="Rank list left" className="studio-input" type="range" min="0" max={90 - ranking.listRight} value={ranking.listLeft} onChange={e => change('listLeft', Number(e.target.value))}/></label>
+    <label>Rank list right ({ranking.listRight}%)<input aria-label="Rank list right" className="studio-input" type="range" min="0" max={90 - ranking.listLeft} value={ranking.listRight} onChange={e => change('listRight', Number(e.target.value))}/></label>
+    <label>Rank list spacing ({ranking.listSpacing.toFixed(1)}%)<input aria-label="Rank list spacing" className="studio-input" type="range" min="0" max="2" step="0.1" value={ranking.listSpacing} onChange={e => change('listSpacing', Number(e.target.value))}/></label>
+    <h4>Video layout</h4>
+    <label>Video top ({ranking.videoTop}%)<input aria-label="Video top" className="studio-input" type="range" min="0" max={100 - ranking.videoHeight} value={ranking.videoTop} onChange={e => change('videoTop', Number(e.target.value))}/></label>
+    <label>Video bottom ({videoBottom}%)<input aria-label="Video bottom" className="studio-input" type="range" min="0" max={100 - ranking.videoHeight} value={videoBottom} onChange={e => change('videoTop', 100 - Number(e.target.value) - ranking.videoHeight)}/></label>
+    <label>Video left ({ranking.videoLeft}%)<input aria-label="Video left" className="studio-input" type="range" min="0" max={90 - ranking.videoRight} value={ranking.videoLeft} onChange={e => change('videoLeft', Number(e.target.value))}/></label>
+    <label>Video right ({ranking.videoRight}%)<input aria-label="Video right" className="studio-input" type="range" min="0" max={90 - ranking.videoLeft} value={ranking.videoRight} onChange={e => change('videoRight', Number(e.target.value))}/></label>
+    <label>Video height ({ranking.videoHeight}%)<input aria-label="Video height" className="studio-input" type="range" min="10" max={100 - ranking.videoTop} value={ranking.videoHeight} onChange={e => change('videoHeight', Number(e.target.value))}/></label>
+    <label>Ranking video fit<select aria-label="Ranking video fit" className="studio-input" value={ranking.videoFit} onChange={e => change('videoFit', e.target.value)}><option value="">Clip / project default</option><option value="contain">Contain</option><option value="cover">Cover</option></select></label>
     <label className="studio-check"><input type="checkbox" checked={ranking.reveal} onChange={e => change('reveal', e.target.checked)}/> Reveal ranks as clips play</label>
   </div>;
 }
