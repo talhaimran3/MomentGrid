@@ -104,3 +104,38 @@ test('assistant can call one read-only project tool and then return a stored fin
   assert.ok(prompts[1].includes('Ranking moments'));
   assert.equal(result.thread.title, 'Show my projects');
 });
+
+test('assistant retry tool only prepares a confirmation record and never queues the job', async () => {
+  const { db } = fixture();
+  const project = await db.studioProject.findFirst({ where: { id: 'project-owned', owner } });
+  const failedJob = {
+    id: 'job-1', projectId: 'project-owned', kind: 'render', state: 'failed',
+    result: { diagnostic: { code: 'FFPROBE_MISSING' } }
+  };
+  db.studioJob.findFirst = async ({ where }) =>
+    where.id === failedJob.id && where.projectId === project.id ? failedJob : null;
+  let savedApproval;
+  db.aiActionApproval = {
+    create: async ({ data }) => { savedApproval = data; return data; }
+  };
+  let queueAdds = 0;
+  const queue = {
+    getJob: async () => ({
+      name: 'studio-render',
+      data: { id: failedJob.id, projectId: project.id, doc: project.document },
+      getState: async () => 'failed'
+    }),
+    add: async () => { queueAdds++; }
+  };
+
+  const result = await executeAssistantTool('propose_retry_job', {
+    projectId: project.id, jobId: failedJob.id
+  }, { owner, db, queue, threadId: 'thread-1' });
+
+  assert.equal(result.action.status, 'pending');
+  assert.equal(result.action.kind, 'retry-studio-job');
+  assert.equal(savedApproval.owner, owner);
+  assert.equal(savedApproval.threadId, 'thread-1');
+  assert.equal(savedApproval.expiresAt.getTime() > Date.now(), true);
+  assert.equal(queueAdds, 0, 'preparing approval must not submit a BullMQ job');
+});
