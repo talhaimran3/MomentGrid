@@ -93,6 +93,65 @@ async function saveNotification(db, owner, notification) {
   });
 }
 
+async function monitorQuotaThresholds({ db, owner, policy, dayStart, dayKey, report }) {
+  if (!policy) return;
+  const thresholds = [];
+  const providerLimits = policy.providerLimits && typeof policy.providerLimits === 'object'
+    ? policy.providerLimits : {};
+  for (const [provider, limit] of Object.entries(providerLimits)) {
+    if (Number.isInteger(limit) && limit > 0) {
+      thresholds.push({ provider, model: null, tokenLimit: limit, requestLimit: null, scope: 'provider' });
+    }
+  }
+  const chain = Array.isArray(policy.chain) ? policy.chain : [];
+  for (const item of chain) {
+    if (!item || typeof item.provider !== 'string' || typeof item.model !== 'string') continue;
+    const tokenLimit = Number.isInteger(item.dailyTokenLimit) && item.dailyTokenLimit > 0 ? item.dailyTokenLimit : null;
+    const requestLimit = Number.isInteger(item.dailyRequestLimit) && item.dailyRequestLimit > 0 ? item.dailyRequestLimit : null;
+    if (tokenLimit || requestLimit) {
+      thresholds.push({ provider: item.provider, model: item.model, tokenLimit, requestLimit, scope: 'model' });
+    }
+  }
+
+  for (const item of thresholds) {
+    const where = {
+      provider: item.provider,
+      ...(item.model ? { model: item.model } : {}),
+      createdAt: { gte: dayStart }
+    };
+    let usedTokens = null;
+    let usedRequests = null;
+    if (item.tokenLimit) {
+      const aggregate = await db.aiUsageEvent.aggregate({ where, _sum: { totalTokens: true } });
+      usedTokens = Number(aggregate._sum.totalTokens) || 0;
+    }
+    if (item.requestLimit) {
+      usedRequests = await db.aiUsageEvent.count({ where: { ...where, status: { not: 'skipped' } } });
+    }
+    const tokenPercent = item.tokenLimit ? usedTokens / item.tokenLimit * 100 : 0;
+    const requestPercent = item.requestLimit ? usedRequests / item.requestLimit * 100 : 0;
+    const percent = Math.max(tokenPercent, requestPercent);
+    if (percent < 80) continue;
+
+    const parts = [];
+    if (item.tokenLimit && tokenPercent >= 80) {
+      parts.push(usedTokens.toLocaleString('en-US') + ' of ' + item.tokenLimit.toLocaleString('en-US') + ' tracked tokens');
+    }
+    if (item.requestLimit && requestPercent >= 80) {
+      parts.push(usedRequests.toLocaleString('en-US') + ' of ' + item.requestLimit.toLocaleString('en-US') + ' tracked requests');
+    }
+    await saveNotification(db, owner, {
+      type: 'quota_threshold',
+      severity: percent >= 100 ? 'critical' : 'warning',
+      title: percent >= 100 ? 'A tracked AI usage limit was reached' : 'AI usage is nearing a tracked limit',
+      message: item.provider + (item.model ? ' · ' + item.model : ' · shared provider threshold') +
+        ' has used ' + parts.join(' and ') + ' today (UTC). MomentGrid may skip this model or provider at the configured limit. This is application-tracked usage, not a provider account balance or billing statement.',
+      dedupeKey: 'quota-threshold:' + item.scope + ':' + item.provider + ':' + (item.model || 'shared') + ':' + dayKey
+    });
+    report.notifications++;
+  }
+}
+
 function summarizeJobs(jobs) {
   const counts = { completed: 0, failed: 0, active: 0, waiting: 0, other: 0 };
   for (const job of jobs) {
@@ -110,6 +169,8 @@ export async function runAssistantMonitoring({ db = prisma, now = new Date(), wo
   const worker = await workerHealth({ now: now.getTime() });
   const hourKey = Math.floor(now.getTime() / (60 * minute));
   const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const dayKey = dateKey(now);
+  const quotaPolicy = await db.aiRoutingPolicy.findUnique({ where: { id: 'workspace' } });
   const since24h = new Date(now.getTime() - 24 * 60 * minute);
   const sinceHour = new Date(now.getTime() - 60 * minute);
   const report = { ownersChecked: owners.length, worker: worker.worker, redis: worker.redis, notifications: 0 };
@@ -182,6 +243,8 @@ export async function runAssistantMonitoring({ db = prisma, now = new Date(), wo
       report.notifications++;
     }
 
+    await monitorQuotaThresholds({ db, owner, policy: quotaPolicy, dayStart, dayKey, report });
+
     const events = await db.aiUsageEvent.findMany({
       where: { createdAt: { gte: sinceHour } },
       select: { provider: true, model: true, status: true }
@@ -224,7 +287,7 @@ export async function runAssistantMonitoring({ db = prisma, now = new Date(), wo
       severity: counts.failed ? 'warning' : 'info',
       title: 'Daily workspace report',
       message: dailyMessage,
-      dedupeKey: 'daily-summary:' + dateKey(now)
+      dedupeKey: 'daily-summary:' + dayKey
     });
     report.notifications++;
   }
