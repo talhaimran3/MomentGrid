@@ -48,12 +48,20 @@ test('Ranking layout settings validate and legacy layouts keep their defaults', 
   };
   assert.equal(validateDocument(legacy), 3);
 
+  for (const listPosition of ['above-video', 'below-video', 'over-video', 'custom']) {
+    const positioned = document();
+    positioned.mode = 'Ranking Videos';
+    positioned.design.ranking = { ...rankingDefaults, listPosition };
+    assert.equal(validateDocument(positioned), 3);
+  }
+
   for (const mutate of [
     value => { value.videoLeft = 50; value.videoRight = 45; },
     value => { value.listLeft = 50; value.listRight = 45; },
     value => { value.listBottom = value.listTop; },
     value => { value.listSpacing = 2.1; },
-    value => { value.videoFit = 'stretch'; }
+    value => { value.videoFit = 'stretch'; },
+    value => { value.listPosition = 'sideways'; }
   ]) {
     const invalid = document();
     invalid.mode = 'Ranking Videos';
