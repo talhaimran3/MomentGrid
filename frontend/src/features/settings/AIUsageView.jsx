@@ -120,14 +120,14 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
     {error && <p className="mg-ai-error" role="alert">{error}</p>}
     {notice && <p className="mg-ai-notice" role="status">{notice}</p>}
     <section className="mg-ai-panel">
-      <div className="mg-ai-section-heading"><div><h2>Today's AI usage</h2><p>{data ? data.day + ' UTC · refreshes every 10 seconds' : 'Loading measured usage…'}</p></div><button className="mg-secondary-button" onClick={() => refresh(false, true)}>Refresh usage & provider quota</button></div>
+      <div className="mg-ai-section-heading"><div><h2>Today's AI usage</h2><p>{data ? data.day + ' UTC · MomentGrid ledger refreshes every 10 seconds' : 'Loading measured usage…'}</p></div><button className="mg-secondary-button" onClick={() => refresh(false, true)}>Refresh usage & provider quota</button></div>
       {data && <div className="mg-ai-overview">
         <div className="mg-ai-metric"><small>Reported tokens</small><strong>{fmt(total.tokens)}</strong></div>
         <div className="mg-ai-metric"><small>Model attempts</small><strong>{fmt(total.requests)}</strong></div>
         <div className="mg-ai-metric"><small>Attempts without token totals</small><strong>{fmt(total.unreported)}</strong></div>
         <div className="mg-ai-metric"><small>Failed attempts</small><strong>{fmt(total.failed)}</strong></div>
       </div>}
-      <p>MomentGrid's ledger only counts requests made through this app; activity from other tools is not included. Rings use your saved per-model thresholds or documented shared free-plan limits where available. Groq and OpenRouter can also return timestamped provider quota snapshots.</p>
+      <p>MomentGrid's ledger only counts requests made through this app; activity from other tools is not included. Rings use your saved per-model thresholds or documented shared free-plan limits where available. Groq quota headers are captured after model calls; click Refresh usage &amp; provider quota to fetch OpenRouter's current shared daily balance.</p>
       {data?.quotaRefreshWarnings?.map((warning, index) => <p className="mg-ai-muted" role="status" key={index}>{warning}</p>)}
       {data && <div className="mg-ai-provider-grid">{adapterProviders.map(p => {
         const providerGroups = groups.filter(g => g.provider === p.id);
@@ -175,6 +175,7 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
     </section>
     <section className="mg-ai-panel">
       <div className="mg-ai-section-heading"><div><h2>Free-only fallback chain</h2><p>Models are tried in order, once per task. Quota exhaustion, unavailable models and timeouts move to the next approved model. Diagnostics remain single-model.</p></div><span className="mg-ai-badge">£0 paid API budget</span></div>
+      <p>For Gemini, copy the exact request limit for each model from <a href="https://aistudio.google.com/rate-limit?timeRange=last-28-days" target="_blank" rel="noreferrer">Google AI Studio ↗</a> into that model's daily request threshold. MomentGrid's threshold counts only calls made through MomentGrid and resets at midnight UTC; Google's daily quota resets at midnight Pacific.</p>
       <label className="mg-ai-field">Provider<select value={provider} onChange={e => choose(e.target.value)}><option value="">Select configured provider</option>{adapterProviders.filter(p => p.ready).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       <div className="mg-ai-actions"><button className="mg-secondary-button" disabled={!provider || !!busy} onClick={() => onLoad(provider, 'text')}>Load available models</button></div>
       <label className="mg-ai-field">Model<select value={model} onChange={e => setModel(e.target.value)}><option value="">Select loaded free text model</option>{available.map(e => <option key={e.id} value={e.id}>{e.name || e.id}</option>)}</select></label>
