@@ -126,5 +126,6 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <label>Video height ({ranking.videoHeight}%)<input aria-label="Video height" className="studio-input" type="range" min="10" max={100 - ranking.videoTop} value={ranking.videoHeight} onChange={e => change('videoHeight', Number(e.target.value))}/></label>
     <label>Ranking video fit<select aria-label="Ranking video fit" className="studio-input" value={ranking.videoFit} onChange={e => change('videoFit', e.target.value)}><option value="">Clip / project default</option><option value="contain">Contain</option><option value="cover">Cover</option></select></label>
     <label className="studio-check"><input type="checkbox" checked={ranking.reveal} onChange={e => change('reveal', e.target.checked)}/> Reveal ranks as clips play</label>
+    <label className="studio-check"><input type="checkbox" checked={design.requireNarration === true} onChange={event => setDesign(previous => ({ ...previous, requireNarration: event.target.checked }))}/> Require audible narration before ranking export</label>
   </div>;
 }
