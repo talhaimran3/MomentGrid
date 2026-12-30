@@ -25,19 +25,26 @@ function totals(groups) {
   }), { tokens: 0, requests: 0, unreported: 0, failed: 0, input: 0, output: 0 });
 }
 
-function UsageRing({ used, limit }) {
+function UsageRing({ used, limit, unit = 'tokens' }) {
   const percent = limit ? Math.min(100, Math.round(used / limit * 100)) : null;
   return <div className={'mg-ai-ring' + (percent === null ? ' unknown' : percent >= 100 ? ' exhausted' : '')}
-    style={{ '--usage': (percent || 0) + '%' }} aria-label={percent === null ? 'No tracked threshold configured' : percent + '% of tracked threshold used'}>
+    style={{ '--usage': (percent || 0) + '%' }}
+    aria-label={percent === null ? 'No tracked threshold configured' : percent + '% of ' + unit + ' threshold used'}>
     <span>{percent === null ? '—' : percent + '%'}</span>
   </div>;
 }
 
-function UsageLine({ label, usage, limit, detail }) {
+function UsageLine({ label, usage, limit, requestLimit, detail }) {
+  const ringUsesRequests = Number.isFinite(requestLimit) && requestLimit > 0;
+  const ringLimit = ringUsesRequests ? requestLimit : limit;
+  const ringUsed = ringUsesRequests ? usage.requests : usage.tokens;
   return <div className="mg-ai-usage-line">
-    <UsageRing used={usage.tokens} limit={limit}/>
+    <UsageRing used={ringUsed} limit={ringLimit} unit={ringUsesRequests ? 'requests/day' : 'tokens/day'}/>
     <div><strong>{label}</strong><small>{fmt(usage.tokens)} reported tokens · {fmt(usage.requests)} attempts{usage.unreported ? ' · ' + usage.unreported + ' without total' : ''}</small>
-      <small>{limit ? fmt(Math.max(0, limit - usage.tokens)) + ' tracked tokens remaining of ' + fmt(limit) : 'No tracked daily threshold'}{detail ? ' · ' + detail : ''}</small>
+      {requestLimit ? <small>{fmt(Math.max(0, requestLimit - usage.requests))} MomentGrid-tracked attempts remaining of {fmt(requestLimit)} per day</small> : null}
+      {limit ? <small>{fmt(Math.max(0, limit - usage.tokens))} MomentGrid-tracked tokens remaining of {fmt(limit)} per day</small> : null}
+      {!limit && !requestLimit ? <small>No tracked daily threshold configured</small> : null}
+      {detail ? <small>{detail}</small> : null}
       {usage.input || usage.output ? <small>Reported input {fmt(usage.input)} · output {fmt(usage.output)}</small> : null}
     </div>
   </div>;
@@ -45,10 +52,17 @@ function UsageLine({ label, usage, limit, detail }) {
 
 function ProviderQuota({ event }) {
   if (!event?.quota) return null;
-  const q = event.quota;
-  return <div className="mg-ai-usage-line mg-ai-quota-snapshot">
-    <UsageRing used={q.limit - q.remaining} limit={q.limit}/>
-    <div><strong>Provider-reported snapshot</strong><small>{fmt(q.remaining)} / {fmt(q.limit)} {q.unit} remaining</small><small>{q.source} · {new Date(q.observedAt).toLocaleString()} · not a live balance</small></div>
+  const snapshot = event.quota;
+  const metrics = Array.isArray(snapshot.metrics) ? snapshot.metrics : [snapshot];
+  return <div className="mg-ai-quota-snapshot">
+    {metrics.map((quota, index) => <div className="mg-ai-usage-line" key={quota.unit || index}>
+      <UsageRing used={quota.limit - quota.remaining} limit={quota.limit} unit={quota.unit}/>
+      <div><strong>{quota.unit || 'Provider-reported quota'}</strong><small>{fmt(quota.remaining)} / {fmt(quota.limit)} {quota.unit} remaining</small>
+        <small>{quota.source || snapshot.source} · {new Date(quota.observedAt || snapshot.observedAt).toLocaleString()}</small>
+        {quota.resetIn ? <small>Provider reset window: {quota.resetIn}</small> : null}
+        {snapshot.scope ? <small>{snapshot.scope}</small> : null}
+      </div>
+    </div>)}
   </div>;
 }
 
@@ -63,9 +77,9 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  async function refresh(restore = false) {
+  async function refresh(restore = false, refreshProviders = false) {
     try {
-      const next = await getAIUsage();
+      const next = await getAIUsage(refreshProviders);
       setData(next); setError('');
       if (restore) { setChain(next.policy.chain); setLimits(next.policy.providerLimits); setDirty(false); }
     } catch (err) { setError(err.message); }
@@ -99,25 +113,39 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
     {error && <p className="mg-ai-error" role="alert">{error}</p>}
     {notice && <p className="mg-ai-notice" role="status">{notice}</p>}
     <section className="mg-ai-panel">
-      <div className="mg-ai-section-heading"><div><h2>Today's AI usage</h2><p>{data ? data.day + ' UTC · refreshes every 10 seconds' : 'Loading measured usage…'}</p></div><button className="mg-secondary-button" onClick={() => refresh()}>Refresh usage</button></div>
+      <div className="mg-ai-section-heading"><div><h2>Today's AI usage</h2><p>{data ? data.day + ' UTC · refreshes every 10 seconds' : 'Loading measured usage…'}</p></div><button className="mg-secondary-button" onClick={() => refresh(false, true)}>Refresh usage & provider quota</button></div>
       {data && <div className="mg-ai-overview">
         <div className="mg-ai-metric"><small>Reported tokens</small><strong>{fmt(total.tokens)}</strong></div>
         <div className="mg-ai-metric"><small>Model attempts</small><strong>{fmt(total.requests)}</strong></div>
         <div className="mg-ai-metric"><small>Attempts without token totals</small><strong>{fmt(total.unreported)}</strong></div>
         <div className="mg-ai-metric"><small>Failed attempts</small><strong>{fmt(total.failed)}</strong></div>
       </div>}
-      <p>These are MomentGrid's recorded attempts, not your provider account balance. Calls made elsewhere, undocumented quotas and missing token counts are not included. Daily rings use your optional tracked threshold. OpenRouter and Groq additionally display timestamped provider-reported request or token rate-limit snapshots when returned.</p>
+      <p>MomentGrid's ledger only counts requests made through this app; activity from other tools is not included. Rings use your saved per-model thresholds or documented shared free-plan limits where available. Groq and OpenRouter can also return timestamped provider quota snapshots.</p>
+      {data?.quotaRefreshWarnings?.map((warning, index) => <p className="mg-ai-muted" role="status" key={index}>{warning}</p>)}
       {data && <div className="mg-ai-provider-grid">{adapterProviders.map(p => {
         const providerGroups = groups.filter(g => g.provider === p.id);
         const modelIds = [...new Set([...providerGroups.map(g => g.model), ...chain.filter(c => c.provider === p.id).map(c => c.model), ...entries.filter(e => e.providerId === p.id && e.testable).map(e => e.id)])];
         return <details className="mg-ai-connection" key={p.id}>
           <summary><UsageLine label={p.name} usage={totals(providerGroups)} limit={limits[p.id]} detail={p.ready ? 'Configured' : 'Not configured / disabled'}/></summary>
           <div className="mg-ai-connection-body">
+            {p.quota && <p className="mg-ai-quota-guide">{p.quota}</p>}
             {p.id !== 'openai' && <label className="mg-ai-field">Optional daily provider threshold (reported tokens)
               <input type="number" min="1" max="100000000" value={limits[p.id] || ''} placeholder="No threshold" onChange={e => { const next = {...limits}; if (e.target.value) next[p.id] = Number(e.target.value); else delete next[p.id]; setLimits(next); setDirty(true); }}/>
             </label>}
-            {p.id === 'openrouter' && <ProviderQuota event={(data.quotaSnapshots || data.recent).find(e => e.provider === p.id && e.quota)}/>}
-            {modelIds.length ? modelIds.map(id => <div key={id}><UsageLine label={id} usage={totals(providerGroups.filter(g => g.model === id))} limit={chain.find(c => c.provider === p.id && c.model === id)?.dailyTokenLimit}/>{p.id === 'groq' && <ProviderQuota event={(data.quotaSnapshots || data.recent).find(e => e.provider === p.id && e.model === id && e.quota)}/>}</div>) : <p>No measured model usage or live models loaded.</p>}
+            {p.freeQuota?.scope === 'provider' && <UsageLine label="Shared free-model daily allowance" usage={totals(providerGroups)} requestLimit={p.freeQuota.limit} detail="Estimate from MomentGrid attempts only; requests made elsewhere are not included."/>}
+            {p.id === 'openrouter' && <ProviderQuota event={
+              (data.liveQuotaSnapshots || []).find(e => e.provider === p.id) ||
+              (data.quotaSnapshots || data.recent).find(e => e.provider === p.id && e.quota)
+            }/>}
+            {modelIds.length ? modelIds.map(id => {
+              const modelPolicy = chain.find(c => c.provider === p.id && c.model === id);
+              const modelUsage = totals(providerGroups.filter(g => g.model === id));
+              const quotaEvent = (data.quotaSnapshots || data.recent).find(e => e.provider === p.id && e.model === id && e.quota);
+              return <div key={id}>
+                <UsageLine label={id} usage={modelUsage} limit={modelPolicy?.dailyTokenLimit} requestLimit={modelPolicy?.dailyRequestLimit}/>
+                {p.id === 'groq' && <ProviderQuota event={quotaEvent}/>}
+              </div>;
+            }) : <p>No measured model usage or live models loaded.</p>}
             {p.source && <a href={p.source} target="_blank" rel="noreferrer">Provider documentation / limits ↗</a>}
           </div>
         </details>;
@@ -134,10 +162,13 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
       {!chain.length && <p className="mg-ai-empty">Choose and add a primary model and optional alternatives. No AI is called until you authorize a task.</p>}
       {chain.map((item, i) => <div className="mg-ai-chain-row" key={item.provider + ':' + item.model}>
         <div><small>{i === 0 ? 'Primary' : 'Fallback ' + i}</small><strong>{item.provider} · {item.model}</strong></div>
-        <label className="mg-ai-field">Daily model threshold<input type="number" min="1" max="100000000" placeholder="None" value={item.dailyTokenLimit || ''} onChange={e => update(i, { dailyTokenLimit: e.target.value ? Number(e.target.value) : null })}/></label>
+        <div className="mg-ai-model-thresholds">
+          <label className="mg-ai-field">Daily model token threshold<input type="number" min="1" max="100000000" placeholder="None" value={item.dailyTokenLimit || ''} onChange={e => update(i, { dailyTokenLimit: e.target.value ? Number(e.target.value) : null })}/></label>
+          <label className="mg-ai-field">Daily model request threshold<input type="number" min="1" max="100000000" placeholder="None" value={item.dailyRequestLimit || ''} onChange={e => update(i, { dailyRequestLimit: e.target.value ? Number(e.target.value) : null })}/></label>
+        </div>
         <div className="mg-ai-actions"><button className="mg-secondary-button" disabled={!i} onClick={() => move(i, -1)} aria-label="Move model up">↑</button><button className="mg-secondary-button" disabled={i === chain.length - 1} onClick={() => move(i, 1)} aria-label="Move model down">↓</button><button className="mg-secondary-button" onClick={() => change(chain.filter((_, index) => index !== i))}>Remove</button></div>
       </div>)}
-      <p>Thresholds reset at midnight UTC and skip a model after recorded usage reaches the threshold. They are not hard provider limits: a request may cross a threshold and some providers omit usage. Every attempt still checks current free-plan confirmation and model eligibility.</p>
+      <p>MomentGrid's tracked thresholds reset at midnight UTC and skip a model after its recorded token or request threshold is reached. They are local safeguards, not provider account balances: other apps may use the same account quota, and some providers omit usage data. Provider-reported limits take precedence when available.</p>
       {dirty && <p role="status">Unsaved settings: rings preview the edited thresholds. Save to apply them.</p>}
       <div className="mg-ai-actions"><button className="mg-primary-button" disabled={!data || !csrfToken || saving || !dirty} onClick={save}>{saving ? 'Saving…' : 'Save chain and thresholds'}</button><button className="mg-secondary-button" disabled={saving} onClick={() => refresh(true)}>Discard edits</button></div>
     </section>
