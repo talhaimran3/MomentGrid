@@ -69,6 +69,11 @@ test('AI assistant conversations require authentication, CSRF and explicit data-
 
   assert.equal((await fetch(url + '/conversations', { headers })).status, 200);
   assert.equal((await fetch(url + '/conversations/not-this-users-thread', { headers })).status, 404);
+  const invalidDelete = await fetch(url + '/conversations/' + conversation.id, {
+    method: 'DELETE', headers: { ...headers, 'X-MomentGrid-AI': 'invalid-token' }
+  });
+  assert.equal(invalidDelete.status, 403, 'DELETE still rejects an invalid CSRF token');
+
   assert.equal((await fetch(url + '/conversations/' + conversation.id, {
     method: 'DELETE', headers
   })).status, 200);
