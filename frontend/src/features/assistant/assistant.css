@@ -26,6 +26,11 @@
 .mg-assistant-selects { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .mg-assistant-selects label { display:grid; gap:5px; min-width:0; color:var(--mg-muted); font-size:10px; font-weight:700; }
 .mg-assistant-selects select { min-width:0; width:100%; padding:9px 10px; border:1px solid var(--mg-border); border-radius:6px; background:var(--mg-background); color:var(--mg-text); font:inherit; font-size:12px; }
+.mg-assistant-model-health { display:block; color:var(--mg-muted); font-size:10px; font-weight:500; line-height:1.45; }
+.mg-assistant-model-health.is-working { color:#238252; }
+.mg-assistant-model-health.is-rate_limited { color:#a66a20; }
+.mg-assistant-model-health.is-unavailable { color:#b33b45; }
+.mg-assistant-model-health.is-untested { color:var(--mg-muted); }
 .mg-assistant-quota { display:flex; align-items:center; min-width:0; gap:10px; }
 .mg-assistant-ring { display:grid; place-items:center; width:54px; height:54px; flex:0 0 54px; border-radius:50%; background:conic-gradient(var(--mg-text) var(--assistant-usage),var(--mg-border) 0); }
 .mg-assistant-ring.unknown { background:var(--mg-border); }
