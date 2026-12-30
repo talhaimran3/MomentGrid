@@ -132,6 +132,10 @@ export default function Studio() {
   }, [job?.id, projectId]);
 
   useEffect(() => {
+    if (job?.kind === 'voiceover' && ['failed', 'cancelled'].includes(job.state)) {
+      rankingVoiceoverPending.current = false;
+      return;
+    }
     if (job?.kind !== 'voiceover' || job.state !== 'completed' || !projectId ||
         voiceoverImportJob.current === job.id) return;
     voiceoverImportJob.current = job.id;
