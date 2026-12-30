@@ -15,6 +15,22 @@ export function checkReport(report) {
   }
 }
 
+export function checkRankingReport(report) {
+  try { checkReport(report); }
+  catch (error) {
+    error.publicDetail = error.message;
+    throw error;
+  }
+  const freezeWarning = report.warnings.find(message =>
+    /^Check (?:still|black) footage at /.test(message)
+  );
+  if (freezeWarning) fail(409, freezeWarning);
+  if (report.duplicates.length) fail(409, 'Potential duplicate clips detected. Replace the repeated footage and render again.');
+  if (report.warnings.includes('Repeated source selection.')) {
+    fail(409, 'The same source segment is used more than once. Review the ranking list and render again.');
+  }
+}
+
 export function checkPermissions(report, thumbnailId, permissions) {
   const ids = new Set(report.sources.map(source => source.id));
   if (thumbnailId) ids.add(thumbnailId);
