@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { executeAssistantTool, runAssistantTurn } from '../src/services/ai-chat.js';
+import { executeAssistantTool, hasExplicitRetryIntent, runAssistantTurn } from '../src/services/ai-chat.js';
 
 const owner = 'owner@example.com';
 const other = 'other@example.com';
@@ -138,4 +138,13 @@ test('assistant retry tool only prepares a confirmation record and never queues 
   assert.equal(savedApproval.threadId, 'thread-1');
   assert.equal(savedApproval.expiresAt.getTime() > Date.now(), true);
   assert.equal(queueAdds, 0, 'preparing approval must not submit a BullMQ job');
+});
+
+test('retry approvals require a direct request rather than a question or refusal', () => {
+  assert.equal(hasExplicitRetryIntent('Please retry the failed job.'), true);
+  assert.equal(hasExplicitRetryIntent('Can you rerun this job?'), true);
+  assert.equal(hasExplicitRetryIntent('I want you to retry job 123.'), true);
+  assert.equal(hasExplicitRetryIntent('How do I retry a failed job?'), false);
+  assert.equal(hasExplicitRetryIntent('Should I retry the job?'), false);
+  assert.equal(hasExplicitRetryIntent('Do not retry that job.'), false);
 });
