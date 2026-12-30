@@ -74,7 +74,7 @@ def verify_export(path, width, height, frames):
 
 
 def transcript_filter(doc, width, height, resolution):
-    words = sorted((t for t in doc["tracks"] if t.get("sourceClipId")), key=lambda t: t["start"])
+    words = sorted((t for t in doc["tracks"] if t.get("kind") == "Captions"), key=lambda t: t["start"])
     s = doc["design"].get("captions", {})
     if not words or not s.get("enabled", True):
         return None
@@ -113,8 +113,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     limit = {"word": 1, "phrase": 4, "sentence": 10}[s.get("grouping", "word")]
     groups = []
     for word in words:
-        if (not groups or len(groups[-1]) >= limit or previous["sourceClipId"] != word["sourceClipId"]
-                or word["start"] - previous["end"] > 0.5 or previous["text"].strip().endswith((".", "!", "?"))):
+        if (not groups or len(groups[-1]) >= limit or
+                previous.get("sourceClipId") != word.get("sourceClipId") or
+                previous.get("sourceJob") != word.get("sourceJob") or
+                word["start"] - previous["end"] > 0.5 or previous["text"].strip().endswith((".", "!", "?"))):
             groups.append([])
         groups[-1].append(word)
         previous = word
