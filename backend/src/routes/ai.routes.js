@@ -30,7 +30,10 @@ export function createAIRouter(env = process.env, service, db) {
   function validCsrf(req) {
     const received = Buffer.from(req.get('X-MomentGrid-AI') || '');
     const expected = Buffer.from(csrfToken(req));
-    return req.is('application/json') && received.length === expected.length && timingSafeEqual(received, expected);
+    const hasBody = req.get('transfer-encoding') !== undefined ||
+      Number(req.get('content-length') || 0) > 0;
+    const validContentType = (!hasBody && req.method === 'DELETE') || req.is('application/json');
+    return validContentType && received.length === expected.length && timingSafeEqual(received, expected);
   }
   function safeError(res, error) {
     return res.status(error.status || 503).json({ error: error.status ? error.message : 'AI configuration unavailable.' });
