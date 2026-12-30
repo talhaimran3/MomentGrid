@@ -113,3 +113,11 @@ test('Assistant does not auto-select a model whose recent tests all failed', () 
   ] };
   assert.equal(chooseAssistantModel(models, usage, 'openrouter'), '');
 });
+
+test('Assistant prefers a proven provider over an untested provider saved in an old conversation', () => {
+  const providers = [{ id: 'freellmapi' }, { id: 'groq' }];
+  const usage = { modelHealth: [
+    { provider: 'groq', model: 'openai/gpt-oss-20b', status: 'working', checkedAt: '2026-12-30T06:00:00.000Z' }
+  ] };
+  assert.equal(chooseAssistantProvider(providers, usage, 'freellmapi', 'gateway:model'), 'groq');
+});
