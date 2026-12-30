@@ -59,7 +59,7 @@ export const captionDefaults = {
 };
 
 export function groupWords(tracks, grouping) {
-  const words = tracks.filter(t => t.kind === 'Captions' && (t.sourceClipId || t.sourceJob))
+  const words = tracks.filter(t => (t.kind === undefined || t.kind === 'Captions') && (t.sourceClipId || t.sourceJob))
     .sort((a, b) => a.start - b.start);
   const groups = [];
   let group = [];
