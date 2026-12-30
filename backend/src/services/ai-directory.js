@@ -1,7 +1,7 @@
 import { describeAIModel } from './ai-model-catalog.js';
 
 // A planning directory, NOT an inference allowlist. Never use these IDs to authorize a request.
-export const checkedOn = '2026-12-29';
+export const checkedOn = '2026-12-30';
 export const accessLabels = {
   free_api: 'Free API quota', trial: 'Limited / promotional API access', card_trial: 'Trial requires payment method',
   browser: 'Free browser / desktop tool', local: 'Local / self-hosted', unverified: 'Free access unverified'
@@ -48,31 +48,31 @@ function add(id, name, access, source, quota, entries, options = {}) {
     capabilities: [...new Set(models.flatMap(model => model.kinds))], models });
 }
 
-add('freellmapi', 'FreeLLMAPI', 'local', 'https://github.com/tashfeenahmed/freellmapi', 'Free upstream limits vary; free catalogue snapshot lags 30 days.', [
+add('freellmapi', 'FreeLLMAPI', 'local', 'https://github.com/tashfeenahmed/freellmapi', 'Upstream quotas are provider/model pools. FreeLLMAPI exposes pool-level budget and usage data in its private dashboard; MomentGrid currently imports inference token usage, not those upstream remaining balances.', [
   ['reasoning', 'groq:openai/gpt-oss-120b|groq:openai/gpt-oss-20b'], ['multimodal', 'groq:qwen/qwen3.8-27b'], ['text', 'google:gemini-3.1-flash-lite']
 ], { commercialUse: 'Personal experimentation only; not production.' });
-add('gemini', 'Google Gemini', 'free_api', 'https://ai.google.dev/gemini-api/docs/pricing', 'Limited free project quota; billing must remain disabled.', [['multimodal', 'gemini-3.1-flash-lite|gemma-4-26b-a4b-it|gemma-4-31b-it']]);
-add('groq', 'Groq', 'free_api', 'https://console.groq.com/docs/rate-limits', 'Free limits vary by model; chat candidates 10 RPM / 100 RPD.', [
+add('gemini', 'Google Gemini', 'free_api', 'https://ai.google.dev/gemini-api/docs/pricing', 'Free-tier RPM, input TPM and RPD are project/model-specific. Active limits and usage are shown in AI Studio; the normal Gemini API key does not expose remaining account quota to third-party apps.', [['multimodal', 'gemini-3.1-flash-lite|gemma-4-26b-a4b-it|gemma-4-31b-it']]);
+add('groq', 'Groq', 'free_api', 'https://console.groq.com/docs/rate-limits', 'Free limits are model-specific (RPM, RPD, TPM and TPD). MomentGrid captures provider-reported RPD and TPM from response headers after a model call; exact account limits are in the Groq Console.', [
   ['reasoning', 'openai/gpt-oss-120b|openai/gpt-oss-20b'], ['multimodal', 'qwen/qwen3.8-27b'],
   ['transcription', 'whisper-large-v3|whisper-large-v3-turbo'], ['speech', 'canopylabs/orpheus-arabic-saudi|canopylabs/orpheus-v1-english'],
   ['decision', 'meta-llama/llama-prompt-guard-2-22m|meta-llama/llama-prompt-guard-2-86m|openai/gpt-oss-safeguard-20b']
 ]);
-add('openrouter', 'OpenRouter', 'free_api', 'https://openrouter.ai/models?variant=free', 'Unfunded accounts: 20 RPM / 50 requests per day; no paid plugins.', [
+add('openrouter', 'OpenRouter', 'free_api', 'https://openrouter.ai/models?variant=free', 'Free variants: 20 RPM and 50 requests/day on unfunded accounts (shared free-model pool). MomentGrid can refresh the account remaining-request counter from GET /key.', [
   ['multimodal', 'nvidia/nemotron-3.5-super-vl:free|particle-ai/particle-1:free|nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free|google/gemma-4-26b-a4b-it:free|google/gemma-4-31b-it:free'],
   ['reasoning', 'nvidia/nemotron-3-ultra-550b-a55b:free|nvidia/nemotron-3.5-lightning:free|z-ai/glm-5.3:free|prime-intellect/intellect-4:free|liquid/lfm-3-1.7b:free'], ['coding', 'recursive/flint-v1.1:free|~recursive/flint-latest:free|~z-ai/glm-latest:free'],
   ['decision', 'perplexity/pplx-decider-v1.3:free|perplexity/pplx-decider-flash-v1.3:free|langchain/raven-1:free|antdigital/lingdt-decision-fast-1.0:free|respan/span-01-lite:free|~perplexity/pplx-decider-flash-latest:free|~perplexity/pplx-decider-latest:free|scaledown/toolcall:free'],
   ['transcription', 'fish-audio/transcribe-2-pro:free'], ['speech', 'fish-audio/s3-pro:free|heygen/heygen-voice-1-turbo:free|fish-audio/s2.1-pro-free:free'], ['embedding', 'nvidia/nemotron-3.5-embed-8b:free']
 ]);
-add('agnes', 'Agnes AI', 'trial', 'https://wiki.agnes-ai.com/en/docs/pricing', 'Default-user Angel trial promotional price $0; promotion may end. Not Agent/Token Plan.', [
+add('agnes', 'Agnes AI', 'trial', 'https://wiki.agnes-ai.com/en/docs/pricing', 'Core models are free; free API keys have RPM limits. Agnes shows current usage and limits in its Usage/Billing dashboard; no fixed public daily allowance.', [
   ['multimodal', 'agnes-3.0-flash'], ['imageEdit', 'agnes-image-2.0-flash|agnes-image-2.1-flash|agnes-image-2.5-flash'], ['video', 'agnes-video-2.5-flash']
 ], { commercialUse: 'Free access is intended for demos and personal exploration; production plan is paid.' });
-add('requesty', 'Requesty', 'free_api', 'https://www.requesty.ai/free-models', '200 requests/day shared across four free models; no payment method required.', [
+add('requesty', 'Requesty', 'free_api', 'https://www.requesty.ai/free-models', 'Free plan: 200 requests/day shared across all free models, no payment method. The ring is a MomentGrid-only estimate; usage elsewhere in the same Requesty account is not visible here.', [
   ['multimodal', 'google/gemma-4-31b-it|nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'], ['reasoning', 'nvidia/nemotron-3-ultra-550b-a55b|nvidia/nemotron-3.5-lightning-30b-a3b']
-]);
-add('nvidia', 'NVIDIA NIM', 'trial', 'https://build.nvidia.com/explore/discover', 'Free development endpoints; entitlement and quota account-dependent.', [
+], { freeQuota: { scope: 'provider', metric: 'requests/day', limit: 200, label: 'Shared free-model request pool' } });
+add('nvidia', 'NVIDIA NIM', 'trial', 'https://build.nvidia.com/explore/discover', 'Developer/prototype access is account and model dependent; no single published daily free quota or general remaining-usage API. Check the NVIDIA Build account dashboard.', [
   ['reasoning', 'nvidia/nemotron-3.5-lightning-30b-a3b|nvidia/nemotron-3-ultra-550b-a55b'], ['multimodal', 'nvidia/nemotron-3.5-super-vl-120b-a12b|nvidia/nemotron-3-nano-omni-30b-a3b-reasoning']
 ], { commercialUse: 'Development prototype access, not a production entitlement.' });
-add('ollama', 'Ollama (local only)', 'local', 'https://ollama.com/search', 'No hosted API fees for installed local models; compute and electricity still required.', [
+add('ollama', 'Ollama (local only)', 'local', 'https://ollama.com/search', 'Local inference has no hosted API quota. Capacity is bounded by the machine running Ollama (RAM/VRAM, speed and electricity).', [
   ['multimodal', 'qwen4|qwen3.8|muse-glimmer-1.5|molmo3|molmoweb2|inkling-2-mini|mimo-v2.6'],
   ['reasoning', 'mistral-5-nano|mistral-5-flash|flint-1.1|nemotron-3.5-lightning'], ['decision', 'nemotron-3.5-decision']
 ]);
