@@ -8,6 +8,7 @@ import { aiProviders, aiTasks, createAIService } from '../services/ai.js';
 import prisma from '../config/prisma.js';
 import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateChain } from '../services/ai-routing.js';
 import { searchVideos } from '../services/research.js';
+import { runAssistantTurn } from '../services/ai-chat.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 
 export function createAIRouter(env = process.env, service, db) {
@@ -71,6 +72,86 @@ export function createAIRouter(env = process.env, service, db) {
       res.json(usage);
     } catch { res.status(503).json({ error: 'Usage tracking unavailable. Apply the AI routing database migration and check PostgreSQL.' }); }
   });
+  async function validateChatModel(provider, model) {
+    if (typeof provider !== 'string' || typeof model !== 'string' || !provider.trim() || !model.trim() || model.length > 200) {
+      throw Object.assign(new Error('Select a provider and model.'), { status: 400 });
+    }
+    const models = await service.listModels(provider, 'text');
+    if (!models.some(item => item.id === model && item.testable === true)) {
+      throw Object.assign(new Error('That model is not currently available on the confirmed free-only adapter.'), { status: 409 });
+    }
+  }
+
+  router.get('/conversations', async (req, res) => {
+    try {
+      const owner = req.user.email.toLowerCase();
+      const conversations = await store.aiChatThread.findMany({
+        where: { owner },
+        orderBy: { updatedAt: 'desc' },
+        take: 30,
+        select: { id: true, title: true, provider: true, model: true, createdAt: true, updatedAt: true }
+      });
+      res.json({ conversations });
+    } catch { res.status(503).json({ error: 'Assistant conversations are unavailable. Check the AI chat database migration.' }); }
+  });
+
+  router.post('/conversations', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid AI assistant request.' });
+    const { provider, model, consent } = req.body || {};
+    if (consent !== true) return res.status(400).json({ error: 'Confirm that your messages and relevant MomentGrid read-only data may be sent to the selected AI provider.' });
+    try {
+      await validateChatModel(provider, model);
+      const owner = req.user.email.toLowerCase();
+      if (await store.aiChatThread.count({ where: { owner } }) >= 50) return res.status(409).json({ error: 'Conversation limit reached. Delete an older conversation first.' });
+      const thread = await store.aiChatThread.create({
+        data: { id: randomUUID(), owner, title: 'New conversation', provider, model, consentedAt: new Date() },
+        select: { id: true, title: true, provider: true, model: true, createdAt: true, updatedAt: true, consentedAt: true }
+      });
+      res.status(201).json({ conversation: thread });
+    } catch (error) { safeError(res, error); }
+  });
+
+  router.get('/conversations/:id', async (req, res) => {
+    try {
+      const conversation = await store.aiChatThread.findFirst({
+        where: { id: req.params.id, owner: req.user.email.toLowerCase() },
+        include: { messages: { orderBy: { createdAt: 'asc' }, take: 100 } }
+      });
+      if (!conversation) return res.status(404).json({ error: 'Conversation not found.' });
+      res.json({ conversation });
+    } catch { res.status(503).json({ error: 'Conversation could not be loaded.' }); }
+  });
+
+  router.post('/conversations/:id/messages', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid AI assistant request.' });
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (!message || message.length > 5000) return res.status(400).json({ error: 'Enter a message of 1 to 5,000 characters.' });
+    try {
+      const owner = req.user.email.toLowerCase();
+      const thread = await store.aiChatThread.findFirst({ where: { id: req.params.id, owner } });
+      if (!thread) return res.status(404).json({ error: 'Conversation not found.' });
+      if (!thread.consentedAt) return res.status(409).json({ error: 'Create a new conversation and confirm AI data sharing first.' });
+      const provider = req.body?.provider || thread.provider;
+      const model = req.body?.model || thread.model;
+      await validateChatModel(provider, model);
+      const selected = await store.aiChatThread.update({
+        where: { id: thread.id }, data: { provider, model }
+      });
+      const result = await runAssistantTurn({ thread: selected, owner, message, db: store, ai: service });
+      res.json({ thread: result.thread, message: result.message });
+    } catch (error) { safeError(res, error); }
+  });
+
+  router.delete('/conversations/:id', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid AI assistant request.' });
+    try {
+      const owner = req.user.email.toLowerCase();
+      const result = await store.aiChatThread.deleteMany({ where: { id: req.params.id, owner } });
+      if (!result.count) return res.status(404).json({ error: 'Conversation not found.' });
+      res.json({ ok: true });
+    } catch { res.status(503).json({ error: 'Conversation could not be deleted.' }); }
+  });
+
   router.post('/routing', async (req, res) => {
     if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid AI routing request.' });
     try { res.json(await saveRoutingPolicy(req.body, store)); }
