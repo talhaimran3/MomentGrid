@@ -375,7 +375,7 @@ export async function runAssistantTurn({ thread, owner, message, db, ai }) {
       toolResults.push({ tool: parsed.name, result: { error: 'Unknown tool. Choose only from the listed tools.' } });
       continue;
     }
-    if (parsed.name === 'propose_retry_job' && !/\b(retry|re-run|rerun)\b/i.test(message)) {
+    if (parsed.name === 'propose_retry_job' && !hasExplicitRetryIntent(message)) {
       toolResults.push({ tool: parsed.name, result: { error: 'A retry approval can only be prepared after the user explicitly asks to retry or rerun the failed job.' } });
       continue;
     }
