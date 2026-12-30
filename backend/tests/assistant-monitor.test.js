@@ -57,6 +57,7 @@ test('monitoring creates dashboard-only alerts and upserts duplicate hourly even
     studioProject: { findMany: async () => [] },
     studioJob: { findMany: async () => [] },
     aiUsageEvent: { findMany: async () => [] },
+    aiRoutingPolicy: { findUnique: async () => null },
     assistantNotification: {
       upsert: async ({ where, create, update }) => {
         const key = where.owner_dedupeKey.owner + ':' + where.owner_dedupeKey.dedupeKey;
