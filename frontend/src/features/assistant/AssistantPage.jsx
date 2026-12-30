@@ -131,6 +131,7 @@ export default function AssistantPage() {
   const [selectedModel, setSelectedModel] = useState('');
   const [models, setModels] = useState([]);
   const [modelGroups, setModelGroups] = useState([]);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -370,6 +371,53 @@ export default function AssistantPage() {
     <div className="mg-assistant-layout">
       <aside className="mg-assistant-sidebar">
         <button type="button" className="mg-assistant-new" onClick={newConversation}>＋ New chat</button>
+        <div className="mg-assistant-picker-anchor">
+          <button type="button" className={'mg-assistant-picker-trigger' + (modelPickerOpen ? ' open' : '')}
+            aria-expanded={modelPickerOpen} aria-haspopup="dialog"
+            onClick={() => setModelPickerOpen(open => !open)}>
+            <span className="mg-assistant-picker-trigger-icon">✳</span>
+            <span className="mg-assistant-picker-trigger-copy"><strong>AI model selection</strong><small>{selectedProviderInfo?.name || 'Choose provider'} · {models.find(model => model.id === selectedModel)?.name || selectedModel || 'Choose model'}</small></span>
+            <span className="mg-assistant-picker-chevron">{modelPickerOpen ? '×' : '‹'}</span>
+          </button>
+          {modelPickerOpen && <div className="mg-assistant-model-popover" role="dialog" aria-label="Select AI model">
+            <div className="mg-assistant-popover-heading">
+              <div><strong>Select AI model</strong><small>Choose a provider and model</small></div>
+              <button type="button" className="mg-assistant-refresh" disabled={refreshingQuota || !selectedProvider} onClick={refreshQuota} title="Refresh usage and available provider quota">{refreshingQuota ? '…' : '↻'}</button>
+              <button type="button" className="mg-assistant-popover-close" onClick={() => setModelPickerOpen(false)} aria-label="Close model selection">×</button>
+            </div>
+            <div className="mg-assistant-model-groups">
+              {modelGroups.map(group => <section className="mg-assistant-provider-group" key={group.provider.id}>
+                <div className="mg-assistant-provider-heading"><strong>{group.provider.name}</strong>{group.error && <small>{group.error}</small>}</div>
+                {group.models.length ? <div className="mg-assistant-model-grid">
+                  {group.models.map(model => {
+                    const modelRing = quotaFor(group.provider.id, model.id, usage, group.provider.directory);
+                    const health = modelHealthFor(usage, group.provider.id, model.id);
+                    const chosen = selectedProvider === group.provider.id && selectedModel === model.id;
+                    return <button type="button" key={model.id} className={'mg-assistant-model-card' + (chosen ? ' selected' : '')}
+                      disabled={sending || modelsLoading && selectedProvider === group.provider.id}
+                      aria-pressed={chosen}
+                      onClick={() => {
+                        preferredModel.current = model.id;
+                        if (selectedProvider === group.provider.id) setSelectedModel(model.id);
+                        else { setSelectedProvider(group.provider.id); setSelectedModel(model.id); setConsent(false); }
+                        setModelPickerOpen(false);
+                        setError('');
+                      }}>
+                      <span className={'mg-assistant-ring mg-assistant-ring-small' + (modelRing.percent === null ? ' unknown' : modelRing.percent >= 100 ? ' exhausted' : '')}
+                        style={{ '--assistant-usage': (modelRing.percent || 0) + '%' }}
+                        aria-label={modelRing.percent === null ? 'Quota unavailable' : modelRing.percent + '% usage'}>
+                        <span>{modelRing.percent === null ? '—' : modelRing.percent + '%'}</span>
+                      </span>
+                      <span className="mg-assistant-model-card-copy"><strong>{model.name || model.id}</strong><small>{modelRing.title}</small><small className={'mg-assistant-model-health is-' + health.status}>{modelHealthLabels[health.status] || modelHealthLabels.untested}</small></span>
+                      {chosen && <span className="mg-assistant-model-selected">Selected</span>}
+                    </button>;
+                  })}
+                </div> : <small className="mg-assistant-no-models">{group.error || 'No eligible models returned.'}</small>}
+              </section>)}
+              {!modelGroups.length && <small className="mg-assistant-no-models">Loading provider models…</small>}
+            </div>
+          </div>}
+        </div>
         <div className="mg-assistant-history-heading">Recent conversations</div>
         {conversations.length ? conversations.map(conversation => <div className={'mg-assistant-history-row' + (activeId === conversation.id ? ' active' : '')} key={conversation.id}>
           <button type="button" className="mg-assistant-history-open" onClick={() => openConversation(conversation.id)}>
@@ -382,43 +430,6 @@ export default function AssistantPage() {
       </aside>
 
       <main className="mg-assistant-main">
-        <div className="mg-assistant-modelbar mg-assistant-modelbar-compact">
-          <div className="mg-assistant-model-heading">
-            <div><strong>AI models</strong><small>Select a model · each ring shows its quota</small></div>
-            <button type="button" className="mg-assistant-refresh" disabled={refreshingQuota || !selectedProvider} onClick={refreshQuota} title="Refresh usage and available provider quota">{refreshingQuota ? '…' : '↻'}</button>
-          </div>
-          <div className="mg-assistant-model-groups">
-            {modelGroups.map(group => <section className="mg-assistant-provider-group" key={group.provider.id}>
-              <div className="mg-assistant-provider-heading"><strong>{group.provider.name}</strong>{group.error && <small>{group.error}</small>}</div>
-              {group.models.length ? <div className="mg-assistant-model-grid">
-                {group.models.map(model => {
-                  const modelRing = quotaFor(group.provider.id, model.id, usage, group.provider.directory);
-                  const health = modelHealthFor(usage, group.provider.id, model.id);
-                  const chosen = selectedProvider === group.provider.id && selectedModel === model.id;
-                  return <button type="button" key={model.id} className={'mg-assistant-model-card' + (chosen ? ' selected' : '')}
-                    disabled={sending || modelsLoading && selectedProvider === group.provider.id}
-                    aria-pressed={chosen}
-                    onClick={() => {
-                      preferredModel.current = model.id;
-                      if (selectedProvider === group.provider.id) setSelectedModel(model.id);
-                      else { setSelectedProvider(group.provider.id); setSelectedModel(model.id); setConsent(false); }
-                      setError('');
-                    }}>
-                    <span className={'mg-assistant-ring mg-assistant-ring-small' + (modelRing.percent === null ? ' unknown' : modelRing.percent >= 100 ? ' exhausted' : '')}
-                      style={{ '--assistant-usage': (modelRing.percent || 0) + '%' }}
-                      aria-label={modelRing.percent === null ? 'Quota unavailable' : modelRing.percent + '% usage'}>
-                      <span>{modelRing.percent === null ? '—' : modelRing.percent + '%'}</span>
-                    </span>
-                    <span className="mg-assistant-model-card-copy"><strong>{model.name || model.id}</strong><small>{modelRing.title}</small><small className={'mg-assistant-model-health is-' + health.status}>{modelHealthLabels[health.status] || modelHealthLabels.untested}</small></span>
-                    {chosen && <span className="mg-assistant-model-selected">Selected</span>}
-                  </button>;
-                })}
-              </div> : <small className="mg-assistant-no-models">{group.error || 'No eligible models returned.'}</small>}
-            </section>)}
-            {!modelGroups.length && <small className="mg-assistant-no-models">Loading provider models…</small>}
-          </div>
-        </div>
-
         <div className="mg-assistant-chat" ref={scrollRef}>
           {!messages.length ? <div className="mg-assistant-welcome">
             <div className="mg-assistant-welcome-icon">✳</div>
