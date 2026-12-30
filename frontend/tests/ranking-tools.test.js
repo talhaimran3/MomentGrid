@@ -30,7 +30,8 @@ test('Ranking Tools exposes list and video layout controls', () => {
   for (const label of [
     'Rank list top', 'Rank list bottom', 'Rank list left', 'Rank list right',
     'Rank list spacing', 'Video top', 'Video bottom', 'Video left', 'Video right',
-    'Video height', 'Ranking video fit'
+    'Video height', 'Ranking video fit', 'AI hook and clip commentary',
+    'Generate hook and commentary', 'Generate local Piper voiceover'
   ]) assert.ok(html.includes(label), label);
   assert.ok(html.includes('Clip / project default'));
 });
