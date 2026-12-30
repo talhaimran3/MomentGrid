@@ -17,8 +17,14 @@ export function validateChain(entries) {
   return entries.map(entry => {
     if (!entry || !allowed.has(entry.provider) || typeof entry.model !== 'string' ||
       !entry.model.trim() || entry.model.length > 200 || /[\x00-\x1f]/.test(entry.model) ||
-      (entry.dailyTokenLimit != null && !limit(entry.dailyTokenLimit))) throw fail(400, 'Invalid fallback model or tracked token threshold.');
-    const item = { provider: entry.provider, model: entry.model, dailyTokenLimit: entry.dailyTokenLimit ?? null };
+      (entry.dailyTokenLimit != null && !limit(entry.dailyTokenLimit)) ||
+      (entry.dailyRequestLimit != null && !limit(entry.dailyRequestLimit))) throw fail(400, 'Invalid fallback model or tracked usage threshold.');
+    const item = {
+      provider: entry.provider,
+      model: entry.model,
+      dailyTokenLimit: entry.dailyTokenLimit ?? null,
+      dailyRequestLimit: entry.dailyRequestLimit ?? null
+    };
     if (seen.has(key(item))) throw fail(400, 'Duplicate fallback model.');
     seen.add(key(item));
     return item;
@@ -64,7 +70,8 @@ export async function getAIUsage(db = prisma) {
 
 async function exhausted(db, entry, policy) {
   const providerLimit = policy.providerLimits[entry.provider];
-  const modelLimit = policy.chain.find(item => key(item) === key(entry))?.dailyTokenLimit;
+  const selectedModel = policy.chain.find(item => key(item) === key(entry));
+  const modelLimit = selectedModel?.dailyTokenLimit;
   for (const [threshold, model] of [[providerLimit, undefined], [modelLimit, entry.model]]) {
     if (!threshold) continue;
     const result = await db.aiUsageEvent.aggregate({
@@ -72,6 +79,12 @@ async function exhausted(db, entry, policy) {
       _sum: { totalTokens: true }
     });
     if ((result._sum.totalTokens || 0) >= threshold) return 'MomentGrid tracked daily token threshold reached.';
+  }
+  if (selectedModel?.dailyRequestLimit) {
+    const attempts = await db.aiUsageEvent.count({
+      where: { provider: entry.provider, model: entry.model, createdAt: { gte: nowDay() }, status: { not: 'skipped' } }
+    });
+    if (attempts >= selectedModel.dailyRequestLimit) return 'MomentGrid tracked daily model request threshold reached.';
   }
   return '';
 }
