@@ -105,11 +105,20 @@ export function validateDocument(doc) {
   }
   if (design.ranking !== undefined) {
     const r = design.ranking;
+    const videoLeft = r?.videoLeft ?? 0;
+    const videoRight = r?.videoRight ?? 0;
+    const listLeft = r?.listLeft ?? 5;
+    const listRight = r?.listRight ?? 5;
+    const listBottom = r?.listBottom ?? (r?.videoTop > r?.listTop ? r.videoTop : 100);
     check(r && color(r.activeColor) && color(r.hiddenColor) && color(r.listColor) &&
       text(r.highlight, 60) && ['sans-serif', 'serif', 'monospace'].includes(r.font) &&
       number(r.fontSize, 20, 64) && number(r.videoTop, 0, 90) &&
-      number(r.videoHeight, 10, 100 - r.videoTop) && number(r.listTop, 0, 90) &&
-      typeof r.reveal === 'boolean');
+      number(r.videoHeight, 10, 100 - r.videoTop) &&
+      number(videoLeft, 0, 90 - videoRight) && number(videoRight, 0, 90 - videoLeft) &&
+      (r.videoFit === undefined || ['', 'contain', 'cover'].includes(r.videoFit)) &&
+      number(r.listTop, 0, 99) && number(listBottom, r.listTop + 1, 100) &&
+      number(listLeft, 0, 90 - listRight) && number(listRight, 0, 90 - listLeft) &&
+      number(r.listSpacing ?? 0, 0, 2) && typeof r.reveal === 'boolean');
   }
   return duration;
 }
