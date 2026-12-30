@@ -72,14 +72,10 @@ export function createAIRouter(env = process.env, service, db) {
       res.json(usage);
     } catch { res.status(503).json({ error: 'Usage tracking unavailable. Apply the AI routing database migration and check PostgreSQL.' }); }
   });
-  async function validateChatModel(provider, model) {
-    if (typeof provider !== 'string' || typeof model !== 'string' || !provider.trim() || !model.trim() || model.length > 200) {
-      throw Object.assign(new Error('Select a provider and model.'), { status: 400 });
-    }
-    const models = await service.listModels(provider, 'text');
-    if (!models.some(item => item.id === model && item.testable === true)) {
-      throw Object.assign(new Error('That model is not currently available on the confirmed free-only adapter.'), { status: 409 });
-    }
+  function validateChatModel(provider, model) {
+    // Validate provider/model shape here. The existing AI adapter performs the authoritative
+    // live free-only model-catalogue check immediately before every inference.
+    validateChain([{ provider, model }]);
   }
 
   router.get('/conversations', async (req, res) => {
