@@ -135,12 +135,18 @@ test('Groq and OpenRouter expose only timestamped documented quota snapshots, in
   const service = createAIService(env, async url => {
     if (url.includes('groq') && url.endsWith('/models')) return Response.json({ data: [{ id: groq.model }] });
     if (url.includes('groq')) return Response.json({ error: 'secret' }, { status: 429,
-      headers: { 'x-ratelimit-limit-tokens': '1000', 'x-ratelimit-remaining-tokens': '0' } });
+      headers: {
+        'x-ratelimit-limit-requests': '100', 'x-ratelimit-remaining-requests': '12',
+        'x-ratelimit-limit-tokens': '1000', 'x-ratelimit-remaining-tokens': '0',
+        'x-ratelimit-reset-requests': '1h', 'x-ratelimit-reset-tokens': '3s'
+      } });
     if (url.endsWith('/models')) return Response.json({ data: [{ id: free, pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
     if (url.endsWith('/key')) return Response.json({ data: { is_free_tier: true, free_model_daily_requests: { limit: 50, remaining: 0 }, secret: 'never store' } });
     assert.fail('No inference on exhausted quota');
   });
-  await assert.rejects(service.generateTextDetailed('groq', groq.model, 'topic'), e => e.status === 429 && e.quota.unit === 'tokens/minute' && e.quota.remaining === 0 && !e.message.includes('secret'));
+  await assert.rejects(service.generateTextDetailed('groq', groq.model, 'topic'), e =>
+    e.status === 429 && e.quota.metrics.some(q => q.unit === 'tokens/minute' && q.remaining === 0) &&
+    e.quota.metrics.some(q => q.unit === 'requests/day' && q.remaining === 12) && !e.message.includes('secret'));
   await assert.rejects(service.generateTextDetailed('openrouter', free, 'topic'), e => e.status === 429 && e.quota.unit === 'requests/day' && e.quota.remaining === 0 && !JSON.stringify(e.quota).includes('secret'));
 });
 
