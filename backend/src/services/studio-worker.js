@@ -12,6 +12,7 @@ import { createR2Storage } from '../integrations/storage/r2.js';
 import { suggestMoments, parseMomentOrder } from './moments.js';
 import { runTextTask } from './ai-routing.js';
 import { buildRankingCommentaryPrompt, parseRankingCommentary } from './ranking-commentary.js';
+import { checkRankingReport } from './quality-control.js';
 import { validateDocument, validateSelection, documentForClip, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, voiceoverKey } from './studio-document.js';
 
 const run = promisify(execFile);
@@ -255,6 +256,10 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
         await runMediaPython([join(worker, 'rendering/studio.py'), String(resolution), format], { ...options, timeout: Math.max(1, deadline - Date.now()) });
         stage = 'Verify rendered output';
         const quality = JSON.parse(await readFile(join(directory, 'quality.json'), 'utf8'));
+        if (record.kind === 'render' && inputs[i].mode === 'Ranking Videos') {
+          stage = 'Validate ranking quality report';
+          checkRankingReport(quality);
+        }
         const source = join(directory, 'output.' + format);
         const { size } = await stat(source);
         total += size;
