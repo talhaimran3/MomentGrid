@@ -14,7 +14,7 @@ test('ranking commentary requires source rights, text consent and the configured
   const videoB = randomUUID();
   const clipA = randomUUID();
   const clipB = randomUUID();
-  const configuredChain = [{ provider: 'gemini', model: 'gemini-3.1-flash-lite', dailyTokenLimit: null }];
+  const configuredChain = [{ provider: 'gemini', model: 'gemini-3.1-flash-lite', dailyTokenLimit: null, dailyRequestLimit: null }];
   const doc = {
     name: 'Ranking test', mode: 'Ranking Videos', script: '',
     assets: [
