@@ -15,7 +15,7 @@ const categories = [
 const busyAnalysis = job => ['queued','running'].includes(job.analysisState);
 const busyUpload = job => ['QUEUED','UPLOADING'].includes(job.status);
 function statusLabel(job) {
-  if (job.status === 'PUBLISHED') return job.scheduledAt ? 'Uploaded · schedule requested' : 'Uploaded to YouTube';
+  if (job.status === 'PUBLISHED') return job.scheduledAt ? (job.receipt?.responseJson?.publishAt && Date.parse(job.receipt.responseJson.publishAt)===Date.parse(job.scheduledAt) ? 'Uploaded · schedule confirmed at submission' : 'Uploaded · check schedule') : 'Uploaded to YouTube';
   if (job.status === 'UPLOADING') return 'Uploading';
   if (job.status === 'QUEUED') return 'Queued for upload';
   if (job.status === 'FAILED') return 'Upload not confirmed';
@@ -174,6 +174,7 @@ function DraftEditor({ job, channel, source, refresh }) {
     </fieldset>
     {job.errorMessage && <p className="pub-error" role="alert">{job.errorMessage}</p>}
     {job.uploadWarning && <p className="pub-error">{job.uploadWarning}</p>}
+    {job.receipt?.responseJson?.publishAt && <p>YouTube returned publication time: {new Date(job.receipt.responseJson.publishAt).toLocaleString()}. Check YouTube Studio for live publication status.</p>}
     {job.youtubeUrl && <a href={job.youtubeUrl} target="_blank" rel="noreferrer">Open video on YouTube ↗</a>}
   </section>;
 }

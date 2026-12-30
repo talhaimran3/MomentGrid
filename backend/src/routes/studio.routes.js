@@ -7,7 +7,7 @@ import { createR2Storage } from '../integrations/storage/r2.js';
 import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { retryStudioJob } from '../services/studio-jobs.js';
-import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, validateDocument, validateSelection } from '../services/studio-document.js';
+import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection } from '../services/studio-document.js';
 
 export function createStudioRouter(db = prisma, storage = createR2Storage, queue = getMediaQueue) {
   const router = Router();
@@ -45,13 +45,61 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     }, { isolationLevel: 'Serializable' });
     res.json({ id: item.id });
   }));
+  router.get('/design-presets',wrap(async (req,res)=>{
+    const rows = await db.studioJob.findMany({where:{kind:'design-preset',project:{owner:req.user.email.toLowerCase()}},take:30,orderBy:{createdAt:'desc'}});
+    res.json(rows.map(row=>({id:row.id,...row.result})));
+  }));
+  router.post('/:id/design-presets',wrap(async(req,res)=>{
+    const item = await project(req);
+    const {name,design} = req.body || {};
+    if (typeof name!=='string' || !name.trim() || name.length>60) fail(400,'Enter a template name.');
+    validateDocument({...item.document,design});
+    const record = await db.$transaction(async tx=>{
+      if (await tx.studioJob.count({where:{kind:'design-preset',project:{owner:item.owner}}})>=30) fail(409,'Template allowance reached.');
+      return tx.studioJob.create({data:{id:randomUUID(),projectId:item.id,kind:'design-preset',state:'saved',result:{name:name.trim(),design}}});
+    },{isolationLevel:'Serializable'});
+    res.json({id:record.id});
+  }));
+  router.get('/:id/versions',wrap(async(req,res)=>{
+    const item = await project(req);
+    const versions = await db.studioJob.findMany({where:{projectId:item.id,kind:'project-version'},orderBy:{createdAt:'desc'},take:10});
+    res.json(versions.map(v=>({id:v.id,name:v.result.name,createdAt:v.createdAt})));
+  }));
+  router.post('/:id/versions',wrap(async(req,res)=>{
+    const item = await project(req);
+    const name = req.body?.name;
+    if (typeof name!=='string'||!name.trim()||name.length>60) fail(400,'Enter a version name.');
+    await db.$transaction(async tx=>{
+      if (await tx.studioJob.count({where:{projectId:item.id,kind:'project-version'}})>=10) fail(409,'Version limit reached. Delete an old version first.');
+      await tx.studioJob.create({data:{id:randomUUID(),projectId:item.id,kind:'project-version',state:'saved',result:{name:name.trim(),document:item.document}}});
+    },{isolationLevel:'Serializable'});
+    res.json({ok:true});
+  }));
+  router.post('/:id/versions/:versionId',wrap(async(req,res)=>{
+    const item = await project(req);
+    const version = await db.studioJob.findFirst({where:{projectId:item.id,id:req.params.versionId,kind:'project-version'}});
+    if (!version) fail(404,'Version not found.');
+    if (req.body.action==='delete') {await db.studioJob.delete({where:{id:version.id}});return res.json({ok:true});}
+    if (req.body.action!=='restore') fail(400,'Choose restore or delete.');
+    const doc = version.result.document;
+    validateDocument(doc);
+    if (doc.assets.some(a=>!item.assets.some(saved=>saved.ready && saved.id===a.id))) fail(409,'Version references missing source media.');
+    const changed = await db.studioProject.updateMany({where:{id:item.id,updatedAt:item.updatedAt},data:{document:doc}});
+    if (!changed.count) fail(409,'Project changed. Refresh and retry.');
+    res.json({ok:true});
+  }));
   router.get('/:id', wrap(async (req, res) => {
     const item = await project(req);
     const saved = new Set(item.assets.filter(a => a.ready !== false).map(a => a.id));
     const assets = await Promise.all(item.document.assets.map(async a => ({
       ...a, url: saved.has(a.id) ? await storage().createDownloadUrl(assetKey(item.id, a.id)) : null
     })));
-    const jobs = await db.studioJob.findMany({ where: { projectId: item.id, kind: { notIn: ['workflow', 'workflow-template'] } }, orderBy: { createdAt: 'desc' }, take: 20 });
+    const proxies = await db.studioJob.findMany({where:{projectId:item.id,kind:'proxy',state:'completed'},orderBy:{createdAt:'desc'},take:20});
+    for (const asset of assets) {
+      const proxy=proxies.find(job=>job.result?.sourceId===asset.id);
+      if(proxy) asset.proxyUrl=await storage().createDownloadUrl(proxyKey(item.id,proxy.id));
+    }
+    const jobs = await db.studioJob.findMany({ where: { projectId: item.id, kind: { notIn: ['workflow', 'workflow-template','daily-production','project-version','design-preset'] } }, orderBy: { createdAt: 'desc' }, take: 20 });
     res.json({ ...item.document, assets, jobs });
   }));
   router.post('/:id/media/:assetId/upload', wrap(async (req, res) => {
@@ -129,8 +177,13 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const { kind, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain, consent, rightsConfirmed, transcribeCaptions } = req.body || {};
     const doc = item.document;
     const duration = validateDocument(doc);
-    if (!['render', 'transcription', 'extract', 'scenes', 'voiceover', 'moments', 'ranking-commentary'].includes(kind)) fail(400, 'Unsupported job.');
-    if (!['scenes', 'voiceover', 'moments'].includes(kind) && !duration) fail(400, 'Add a video or image before processing.');
+    if (!['render', 'transcription', 'extract', 'scenes', 'voiceover', 'moments', 'ranking-commentary', 'proxy'].includes(kind)) fail(400, 'Unsupported job.');
+    if (!['scenes', 'voiceover', 'moments','proxy'].includes(kind) && !duration) fail(400, 'Add a video or image before processing.');
+    if (kind === 'proxy') {
+      const source=doc.assets.find(a=>a.id===sourceId && a.kind==='video');
+      if(!source || !item.assets.some(a=>a.id===sourceId && a.ready)) fail(400,'Save the video source first.');
+      if(await db.studioJob.findFirst({where:{projectId:item.id,kind:'proxy',state:'completed',result:{path:['sourceId'],equals:sourceId}}})) fail(409,'A proxy already exists.');
+    }
     if (kind === 'voiceover' && (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000)) fail(400, 'Enter voiceover text between 1 and 5,000 characters.');
     if (['render', 'extract'].includes(kind) && ![720, 1080].includes(resolution)) fail(400, 'Unsupported resolution.');
     if (kind === 'render' && doc.mode === 'Ranking Videos' && doc.design.ratio !== '9:16') {
@@ -178,7 +231,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const id = randomUUID();
     await db.$transaction(async tx => {
       if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting', 'active', 'pausing', 'cancelling'] } } })) fail(409, 'A project job is already running.');
-      if (await tx.studioJob.count({ where: { projectId: item.id, kind: { not: 'workflow-template' } } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+      if (await tx.studioJob.count({ where: { projectId: item.id, kind: { notIn: ['workflow-template','daily-production','project-version','design-preset'] } } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
     try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText, ...(transcribeCaptions === true && kind === 'voiceover' ? { transcribeCaptions: true } : {}), ...(['moments', 'ranking-commentary'].includes(kind) ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
@@ -249,6 +302,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       const r2 = storage();
       for (const a of item.assets) await r2.remove(assetKey(item.id, a.id));
       for (const j of jobs.filter(j => ['render','workflow'].includes(j.kind))) await r2.remove(outputKey(item.id, j.id));
+      for (const j of jobs.filter(j=>j.kind==='proxy')) await r2.remove(proxyKey(item.id,j.id));
       for (const j of jobs.filter(j => j.kind === 'voiceover')) await r2.remove(voiceoverKey(item.id, j.id));
       for (const j of jobs) for (const key of j.result?.leftovers || []) await r2.remove(key);
       for (const j of jobs.filter(j => j.kind === 'extract')) {

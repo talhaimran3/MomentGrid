@@ -16,3 +16,6 @@
 .auto-columns details>* { margin-top:10px }
 .automation [role=alert] { color:#dc6555 }
 @media(max-width:820px){.auto-columns { grid-template-columns:minmax(0,1fr) }}
+.auto-columns fieldset { border:1px solid var(--mg-border); min-width:0; display:grid; gap:8px; border-radius:8px; }
+.auto-columns section,.auto-columns form { min-width:0; }
+@media(max-width:600px){.automation .mg-dashboard-panel{padding:12px}.auto-columns :is(button,input,select){min-height:44px}}

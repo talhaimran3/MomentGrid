@@ -29,6 +29,15 @@ export function MediaLibrary() {
   const { data, error, refresh } = useData('/media');
   const [filter, setFilter] = useState('');
   const [preview, setPreview] = useState(null);
+  const [stockQuery,setStockQuery] = useState('');
+  const [stock,setStock] = useState([]);
+  const [stockBusy,setStockBusy] = useState(false);
+  async function discover(e){
+    e.preventDefault();setStockBusy(true);setActionError('');
+    try{setStock((await workspaceRequest('/stock','POST',{query:stockQuery})).items);}
+    catch(error){setActionError(error.message);}
+    finally{setStockBusy(false);}
+  }
   const [actionError, setActionError] = useState('');
   async function open(item) {
     setPreview(null); setActionError('');
@@ -40,7 +49,11 @@ export function MediaLibrary() {
   const items = (data?.items || []).filter(i => (i.label + ' ' + i.projectName + ' ' + i.kind).toLowerCase().includes(filter.toLowerCase()));
   return <Page title="Media Library" description="Private source media, generated narration and completed exports across your saved projects." refresh={refresh} error={error || actionError}>
     <section className="mg-ai-panel"><label className="mg-ai-field">Search media<input value={filter} onChange={e => setFilter(e.target.value)} placeholder="File, project or media type"/></label><Link to="/studio">Import in Studio</Link>
-      {!data ? <p>Loading media…</p> : !items.length ? <p>No matching media.</p> : items.map(item => <div className="mg-project-row" key={item.projectId + item.jobId + item.id}><div><strong>{item.label}</strong><p>{item.projectName} · {item.kind} · {item.size == null ? 'Size unavailable' : (item.size / 1048576).toFixed(1) + ' MiB'}</p></div><div><button className="mg-secondary-button" onClick={() => open(item)}>Preview</button> <Link to={'/studio?project=' + item.projectId}>Open project</Link></div></div>)}
+      {!data ? <p>Loading media…</p> : !items.length ? <p>No matching media.</p> : items.map(item => <div className="mg-project-row" key={item.projectId + item.jobId + item.id}><div><strong>{item.label}</strong><p>{item.projectName} · {item.kind} · {item.license || 'Rights not recorded'} · {item.size == null ? 'Size unavailable' : (item.size / 1048576).toFixed(1) + ' MiB'}</p></div><div><button className="mg-secondary-button" onClick={() => open(item)}>Preview</button> <Link to={'/studio?project=' + item.projectId}>Open project</Link></div></div>)}
+    </section>
+    <section className="mg-ai-panel"><h2>Licensed stock discovery</h2><p>Search Wikimedia Commons metadata for public-domain and selected Creative Commons photos or videos. Verify the licence, attribution and any other rights on the source page before importing. Nothing is downloaded automatically.</p>
+      <form onSubmit={discover}><label className="mg-ai-field">Search stock media<input required maxLength={150} value={stockQuery} onChange={e=>setStockQuery(e.target.value)}/></label><button className="mg-secondary-button" disabled={stockBusy}>Find candidates</button></form>
+      {stock.map(item=><div key={item.id} className="mg-project-row"><a href={item.url} target="_blank" rel="noreferrer">{item.title}</a><small>{item.licence} · source-reported</small></div>)}
     </section>
     {preview && <section className="mg-ai-panel"><h2>{preview.label}</h2>{preview.kind.startsWith('video/') ? <video controls src={preview.url} style={{maxWidth:'100%',maxHeight:420}}/> : preview.kind.startsWith('audio/') ? <audio controls src={preview.url}/> : <img src={preview.url} alt={preview.label} style={{maxWidth:'100%',maxHeight:420}}/>}<p><a href={preview.url} target="_blank" rel="noreferrer">Open file</a> · Private link expires</p><button className="mg-secondary-button" onClick={() => setPreview(null)}>Close preview</button></section>}
   </Page>;
@@ -91,10 +104,17 @@ export function Analytics() {
   const { data, error, refresh } = useData('/analytics');
   const channel = data?.channel;
   const number = value => value == null ? 'Unavailable' : BigInt(value).toLocaleString();
-  return <Page title="Analytics" description="Your connected YouTube channel only. No competitor scoring or stored performance history." refresh={refresh} error={error}>
+  return <Page title="Analytics" description="Your connected YouTube channel, with recent per-video comparisons based on authorized Analytics data." refresh={refresh} error={error}>
     <section className="mg-ai-panel">{!data ? <p>Loading channel…</p> : !channel ? <p>Connect YouTube with read-only permission in <Link to="/connections">Connections</Link>.</p> : <>
       <h2>{channel.title}</h2><p>Channel views: {number(channel.views)} · Subscribers: {number(channel.subscribers)} · Public videos: {number(channel.videos)}</p><small>Source: YouTube Data API · {new Date(channel.checkedAt).toLocaleString()}</small>
       {!channel.analyticsAuthorized ? <div><p>Detailed watch-time reports require separate YouTube Analytics read-only authorization. Connect the same channel; your existing publishing permissions are retained.</p><button className="mg-secondary-button" onClick={startYoutubeAnalytics}>Authorize read-only Analytics</button></div> : channel.report && <div style={{overflowX:'auto'}}><h3>Daily reports: {channel.report.from} – {channel.report.to}</h3><table><thead><tr>{channel.report.columns.map(c => <th key={c.name}>{c.name}</th>)}</tr></thead><tbody>{channel.report.rows.map((row,i) => <tr key={i}>{row.map((cell,j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>}
+      {channel.videoReport && <section className="mg-performance"><h3>Video performance · recent 30 days</h3>
+        <p>Average percentage viewed is a comparison metric, not an audience retention curve. Videos with a small sample or different lengths may not be comparable.</p>
+        {channel.videoReport.length ? <><div className="mg-table-scroll"><table><thead><tr><th>Video</th><th>Views</th><th>Watch minutes</th><th>Average seconds</th><th>Average viewed</th></tr></thead><tbody>
+          {[...channel.videoReport].sort((a,b)=>b.averagePercentage-a.averagePercentage).map(video=><tr key={video.id}><td><a target="_blank" rel="noreferrer" href={'https://www.youtube.com/watch?v='+video.id}>{video.title}</a></td><td>{video.views}</td><td>{video.minutes}</td><td>{video.averageSeconds}</td><td>{video.averagePercentage}%</td></tr>)}
+        </tbody></table></div><p>Compare the strongest and weakest videos with similar lengths and audiences. Review the opening hook, caption pacing and cut density; use these as hypotheses for the next draft, not guaranteed results.</p></> : <p>No per-video reports were returned.</p>}
+      </section>}
+      {channel.videoReportError && <p>{channel.videoReportError}</p>}
       {channel.reportError && <p role="alert">{channel.reportError} <button className="mg-secondary-button" onClick={startYoutubeAnalytics}>Reconnect Analytics</button></p>}
       <p><a href="https://studio.youtube.com/" target="_blank" rel="noreferrer">Open YouTube Studio</a> · <Link to="/research">Develop strategy from your own observations</Link></p>
     </>}</section>
@@ -116,6 +136,9 @@ export function Planner() {
   const [selected,setSelected] = useState('');
   const [actionError,setActionError] = useState('');
   const [busy,setBusy] = useState(false);
+  const [publications,setPublications] = useState([]);
+  const [month,setMonth] = useState(()=>new Date().toISOString().slice(0,7));
+  useEffect(()=>{getPublishing().then(data=>setPublications(data.jobs||[])).catch(()=>{});},[]);
   const [period,setPeriod] = useState('all');
   function patch(key,value) { setPlan(previous => ({ ...previous, [key]: value })); }
   function select(item) {
@@ -139,7 +162,16 @@ export function Planner() {
   const today = new Date().toISOString().slice(0,10);
   const end = new Date(Date.now() + (period === 'week' ? 7 : 30) * 86400000).toISOString().slice(0,10);
   const visible = (data?.items || []).filter(item => period === 'all' || item.dueAt && item.dueAt.slice(0,10) >= today && item.dueAt.slice(0,10) <= end);
+  const monthStart = new Date(month+'-01T00:00:00Z');
+  const days = Number.isFinite(monthStart.getTime()) ? new Date(Date.UTC(monthStart.getUTCFullYear(),monthStart.getUTCMonth()+1,0)).getUTCDate() : 0;
+  const calendar = Array.from({length:days},(_,i)=>{
+    const date = month+'-'+String(i+1).padStart(2,'0');
+    return {date,plans:(data?.items||[]).filter(p=>p.dueAt?.slice(0,10)===date),uploads:publications.filter(p=>p.scheduledAt?.slice(0,10)===date)};
+  });
   return <Page title="Content Planner" description="Plan original content, review source evidence and prepare scripts. Due dates are reminders, not automatic publishing." refresh={refresh} error={error || actionError}>
+    <section className="mg-ai-panel"><h2>Content calendar (UTC)</h2><label className="mg-ai-field">Month<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
+      <div className="mg-content-calendar">{calendar.map(day=><div key={day.date}><strong>{day.date.slice(-2)}</strong>{day.plans.map(plan=><button key={plan.id} onClick={()=>select(plan)}>{plan.title}</button>)}{day.uploads.map(job=><Link key={job.id} to={'/publishing?draft='+encodeURIComponent(job.id)}>{job.title||'Scheduled upload'} · {job.status}</Link>)}</div>)}</div>
+    </section>
     <div className="mg-ai-catalogue-layout">
       <section className="mg-ai-panel"><h2>Production queue</h2><label className="mg-ai-field">Period<select value={period} onChange={e => setPeriod(e.target.value)}><option value="all">All plans</option><option value="week">Next 7 days (UTC)</option><option value="month">Next 30 days (UTC)</option></select></label><button className="mg-secondary-button" onClick={reset}>New plan</button>
         {visible.map(item => <div className="mg-project-row" key={item.id}><button className="mg-secondary-button" onClick={() => select(item)}>{item.title}</button><small>{item.status} · {item.dueAt?.slice(0,10) || 'No due date'}</small></div>)}

@@ -1,0 +1,29 @@
+{
+  "name": "MomentGrid Studio",
+  "short_name": "MomentGrid",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#11131b",
+  "theme_color": "#5147ca",
+  "icons": [
+    {
+      "src": "/momentgrid-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/momentgrid-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/momentgrid-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

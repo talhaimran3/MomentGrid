@@ -7,6 +7,11 @@ export default function StudioLayout({ toolbar, library, preview, inspector, tim
   });
   const [left, setLeft] = useState(250);
   const [right, setRight] = useState(250);
+  const [drawer, setDrawer] = useState(null);
+  const [focus, setFocus] = useState(false);
+  function toggleDrawer(name) {
+    setDrawer(previous => previous === name ? null : name);
+  }
   useEffect(() => {
     try { localStorage.setItem('momentgrid.theme', dark ? 'dark' : 'light'); } catch {}
   }, [dark]);
@@ -39,17 +44,22 @@ export default function StudioLayout({ toolbar, library, preview, inspector, tim
   }
 
   return (
-    <main className="studio-shell" data-theme={dark ? 'dark' : 'light'}>
-      <div className="studio-theme-row"><span>Studio workspace</span><button type="button" className="studio-theme-switch" role="switch" aria-label="Dark theme" aria-checked={dark} onClick={() => setDark(value => !value)}><span aria-hidden="true">☀</span><span aria-hidden="true">☾</span><i aria-hidden="true"/></button></div>
+    <main className={"studio-shell" + (focus ? " studio-focus" : "")} data-drawer={drawer || ""} data-theme={dark ? 'dark' : 'light'}>
+      <div className="studio-theme-row"><button type="button" className="studio-button studio-focus-button" aria-pressed={focus} onClick={() => { setFocus(value => !value); setDrawer(null); }}>{focus ? "Exit focus" : "Focus preview"}</button><button type="button" className="studio-theme-switch" role="switch" aria-label="Dark theme" aria-checked={dark} onClick={() => setDark(value => !value)}><span aria-hidden="true">☀</span><span aria-hidden="true">☾</span><i aria-hidden="true"/></button></div>
       {toolbar}
       <div className="studio-workspace" style={{ '--studio-left': left + 'px', '--studio-right': right + 'px' }}>
-        {library}
+        <div className="studio-dock studio-dock-library">{library}</div>
         {divider('left', left, setLeft)}
-        {preview}
+        <div className="studio-dock studio-dock-preview">{preview}</div>
         {divider('right', right, setRight)}
-        {inspector}
+        <div className="studio-dock studio-dock-inspector">{inspector}</div>
       </div>
       {timeline}
+      <nav className="studio-mobile-tools" aria-label="Studio tools">
+        <button type="button" aria-pressed={drawer === 'library'} onClick={() => toggleDrawer('library')}>Media & tools</button>
+        <button type="button" aria-pressed={!drawer} onClick={() => setDrawer(null)}>Preview & timeline</button>
+        <button type="button" aria-pressed={drawer === 'inspector'} onClick={() => toggleDrawer('inspector')}>Properties</button>
+      </nav>
     </main>
   );
 }

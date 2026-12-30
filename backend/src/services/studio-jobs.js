@@ -40,7 +40,7 @@ export async function retryStudioJob({ owner, projectId, jobId, db, queue }) {
       where: { projectId, state: { in: ['waiting', 'active', 'pausing', 'cancelling'] } }
     })) fail(409, 'A project job is already running.');
     if (await tx.studioJob.count({
-      where: { projectId, kind: { not: 'workflow-template' } }
+      where: { projectId, kind: { notIn: ['workflow-template','daily-production','project-version','design-preset'] } }
     }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
     await tx.studioJob.create({
       data: { id, projectId, kind: previousRecord.kind }

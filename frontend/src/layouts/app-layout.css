@@ -263,3 +263,10 @@
 }
 
 @media(prefers-reduced-motion:reduce) { .mg-app,.mg-sidebar,.mg-nav-link,.mg-primary-button,.mg-theme-thumb { transition:none; } .mg-main { animation:none; } }
+/* Common responsive safeguards for content-heavy workspace pages. */
+.mg-main,.mg-topbar { min-width:0; }
+@media(max-width:700px){
+  .mg-main :is(input,textarea,select){max-width:100%;box-sizing:border-box}
+  .mg-main :is(.mg-primary-button,.mg-secondary-button){min-height:44px;white-space:normal}
+  .mg-main :is(.mg-ai-panel,.mg-dashboard-panel,.pub-panel){min-width:0;overflow-wrap:anywhere}
+}

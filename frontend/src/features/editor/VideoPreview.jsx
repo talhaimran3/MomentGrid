@@ -10,6 +10,10 @@ function clock(seconds) {
 
 export default function VideoPreview({ asset, clip, position, onPosition, seekRequest, onPrevious, onNext, design, setDesign, mode, rank, count, clips = [], tracks = [], assets = [], absolutePosition = 0 }) {
   const video = useRef(null);
+  const nextClip = clips[rank + 1];
+  const nextAsset = assets.find(item => item.id === nextClip?.assetId);
+  const [buffering, setBuffering] = useState(false);
+  const [useProxy,setUseProxy] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
   const [playSequence, setPlaySequence] = useState(false);
@@ -26,6 +30,7 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
     const continuePlaying = advance.current;
     setPlaying(continuePlaying && asset?.kind === 'image');
     setError('');
+    setBuffering(false);
     if (video.current) {
       video.current.pause();
       if (video.current.readyState >= 1) video.current.currentTime = (clip?.start || 0) + position;
@@ -51,14 +56,14 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
       if (!audio) continue;
       const active = absolutePosition >= track.start && absolutePosition < track.end;
       audio.volume = track.volume / 100;
-      if (!active || !playing) audio.pause();
+      if (!active || !playing || buffering) audio.pause();
       if (active && audio.readyState >= 1) {
         const time = track.offset + absolutePosition - track.start;
-        if (Math.abs(audio.currentTime - time) > 0.35) audio.currentTime = time;
-        if (playing && audio.paused) audio.play().catch(() => setError('Separate audio could not play.'));
+        if (Math.abs(audio.currentTime - time) > 0.15) audio.currentTime = time;
+        if (playing && !buffering && audio.paused) audio.play().catch(() => setError('Separate audio could not play.'));
       }
     }
-  }, [tracks, absolutePosition, playing]);
+  }, [tracks, absolutePosition, playing, buffering]);
 
   useEffect(() => {
     if (asset?.kind !== 'image' || !playing) return;
@@ -103,13 +108,18 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
   const ranked = clips.filter(c => c.rank).slice().sort((a,b) => a.rank-b.rank);
   const revealed = new Set(clips.slice(0, rank + 1).map(c => c.id));
   const frameStyle = isRank ? { top: settings.videoTop + '%', bottom: 'auto', left: settings.videoLeft + '%', right: settings.videoRight + '%', height: settings.videoHeight + '%' } : {};
-  const crop = (clip?.cropX ?? 50) + '% ' + (clip?.cropY ?? 50) + '%';
+  const progress = duration ? Math.min(1,Math.max(0,position/duration)) : 0;
+  const startX = clip?.cropX ?? 50;
+  const startY = clip?.cropY ?? 50;
+  const crop = (startX + ((clip?.cropEndX ?? startX)-startX)*progress) + '% ' +
+    (startY + ((clip?.cropEndY ?? startY)-startY)*progress) + '%';
   const elapsed = position / (clip?.speed || 1);
   const length = duration / (clip?.speed || 1);
   const fadeTime = Math.min(0.25, length / 3);
   const opacity = clip?.fade && fadeTime > 0 ? Math.min(1, elapsed / fadeTime, Math.max(0, length - elapsed) / fadeTime) : 1;
   const mediaStyle = { objectFit: isRank && settings.videoFit ? settings.videoFit : clip?.fit || design.fit, objectPosition: crop,
-    transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: crop, opacity };
+    transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: crop, opacity,
+    filter:'brightness('+(1+(clip?.brightness || 0)/200)+') contrast('+(1+(clip?.contrast || 0)/200)+') saturate('+(1+(clip?.saturation || 0)/100)+')' };
   const listBounds = rankingListBounds(design.ranking || {});
   const listSpace = Math.max(0, listBounds.bottom - listBounds.top);
   const aspectHeight = design.ratio === '9:16' ? 16/9 : design.ratio === '16:9' ? 9/16 : 1;
@@ -122,7 +132,7 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
       <div className="studio-viewport">
         <div className={'studio-canvas ratio-' + design.ratio.replace(':', '-')} style={{ background: design.background }}>
           {asset && <div className="studio-media-frame" style={frameStyle}>
-          {asset?.kind === 'video' && <video ref={video} key={clip.id} src={asset.url} playsInline preload="metadata" muted={design.muted}
+          {asset?.kind === 'video' && <video ref={video} key={clip.id} src={useProxy && asset.proxyUrl ? asset.proxyUrl : asset.url} playsInline preload="auto" muted={design.muted}
             style={mediaStyle}
             onLoadedMetadata={() => {
               if (!video.current) return;
@@ -131,7 +141,9 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
               video.current.playbackRate = clip.speed || 1;
               if (advance.current) { advance.current = false; video.current.play().catch(() => setError('Press Play to continue.')); }
             }}
-            onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={stopAtBoundary} onEnded={stopAtBoundary}
+            onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); setBuffering(false); }}
+            onWaiting={() => setBuffering(true)} onStalled={() => setBuffering(true)}
+            onPlaying={() => setBuffering(false)} onCanPlay={() => setBuffering(false)} onTimeUpdate={stopAtBoundary} onEnded={stopAtBoundary}
             onError={() => setError('Unsupported video or media could not be decoded.')} />}
           {asset?.kind === 'image' && <img src={asset.url} alt={asset.name} onError={() => setError("This image could not be decoded.")} style={mediaStyle}/>}
           </div>}
@@ -159,17 +171,21 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
           {asset && style.enabled && activeGroup && <div className="studio-overlay-caption" style={{
             top: captionY + '%', bottom: 'auto', transform: 'translate(-50%,-50%)', left: '50%',
             width: 'max-content', maxWidth: style.safe ? '80%' : '96%', fontFamily: style.font,
-            fontSize: style.size / 3, fontWeight: style.bold ? 700 : 400, color: style.color,
-            background: 'rgba(0,0,0,' + style.opacity / 100 + ')', WebkitTextStroke: style.outline / 3 + 'px black',
-            textShadow: style.shadow / 3 + 'px ' + style.shadow / 3 + 'px black', paintOrder: 'stroke fill'
+            fontSize: style.size / 1080 * 100 + 'cqw', fontWeight: style.bold ? 700 : 400, color: style.color,
+            background: 'rgba(0,0,0,' + style.opacity / 100 + ')', WebkitTextStroke: style.outline / 1080 * 100 + 'cqw black',
+            textShadow: style.shadow / 1080 * 100 + 'cqw ' + style.shadow / 1080 * 100 + 'cqw black', paintOrder: 'stroke fill'
           }}>{activeGroup.map(word => <span key={word.id} style={{color: style.active && word.start <= absolutePosition && absolutePosition < word.end ? style.highlight : style.color}}>{word.text.trim()} </span>)}</div>}
           {asset && clip?.caption && <div className="studio-overlay-caption" style={{bottom:'10%', color: design.textColor, fontSize: design.fontSize / 3}}>{clip.caption}</div>}
           {asset && design.watermark && <div className="studio-watermark">{design.watermark}</div>}
         </div>
       </div>
+      {playSequence && nextAsset?.kind === 'video' && nextAsset.url !== asset?.url &&
+        <video className="studio-preload" src={useProxy && nextAsset.proxyUrl ? nextAsset.proxyUrl : nextAsset.url} preload="auto" muted playsInline aria-hidden="true"/>}
       {tracks.filter(t => ['Audio','Voiceover'].includes(t.kind)).map(track => <audio key={track.id} ref={element => { if (element) audioElements.current.set(track.id, element); else audioElements.current.delete(track.id); }} src={assets.find(a => a.id === track.assetId)?.url} preload="auto"/>)}
       <div className="studio-playback">
+        {asset?.proxyUrl && <label className="studio-check"><input type="checkbox" checked={useProxy} onChange={e=>setUseProxy(e.target.checked)}/> Lightweight preview (export uses original)</label>}
         <label className="studio-check"><input type="checkbox" checked={playSequence} onChange={e => setPlaySequence(e.target.checked)}/> Play entire timeline</label>
+        {buffering && <p role="status" className="studio-muted">Buffering preview…</p>}
         {error && <p className="studio-error" role="alert">{error}</p>}
         <input aria-label="Preview seek" type="range" min="0" max={duration || 1} step="any" value={Math.min(position, duration)} disabled={!asset} onChange={event => {
           const value = Number(event.target.value);

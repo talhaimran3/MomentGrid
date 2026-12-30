@@ -5,8 +5,11 @@ const descriptions = {
   'AI moments': 'AI moment selection is not connected to Studio yet.'
 };
 
-export default function MediaPanel({ assets, onImport, onAdd, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking, onGenerateVoiceover, onAddVoiceover, voiceoverBusy, voiceoverJob }) {
+export default function MediaPanel({ assets, onImport, onAdd, onAssetMetadata, onProxy, proxyBusy, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking, onGenerateVoiceover, onAddVoiceover, voiceoverBusy, voiceoverJob }) {
   const [tab, setTab] = useState('Media');
+  const [query,setQuery] = useState('');
+  const [kind,setKind] = useState('all');
+  const visibleAssets = assets.filter(item=>(kind==='all'||item.kind===kind) && item.name.toLowerCase().includes(query.toLowerCase()));
   const [dragging, setDragging] = useState(false);
   const [recording, setRecording] = useState(false);
   const input = useRef(null);
@@ -125,11 +128,18 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
           <p className="studio-muted studio-small">{mode === 'AI Clipping' ? 'Videos that fit are added to the timeline. Use Clipping to extract ranges from longer sources.' : 'Video and images enter the timeline. Audio is available for separate tracks.'} Save project uploads media to private storage.</p>
           <div className="studio-section-heading"><h3>Media library</h3><span>{assets.length} files</span></div>
           {!assets.length && <p className="studio-empty-small">Import your approved footage to begin.</p>}
+          <label>Find media<input className="studio-input" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search file names"/></label>
+          <label>Media type<select className="studio-input" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All</option><option value="video">Video</option><option value="image">Image</option><option value="audio">Audio</option></select></label>
           <div className="studio-assets">
-            {assets.map(asset => <article key={asset.id} className="studio-asset">
+            {visibleAssets.map(asset => <article key={asset.id} className="studio-asset">
               <div className="studio-asset-thumb">{asset.kind === 'image' ? <img src={asset.url} alt="" /> : asset.kind === 'audio' ? <span>♪</span> : <video src={asset.url} preload="metadata" muted playsInline />}</div>
               <div className="studio-asset-info"><strong title={asset.name}>{asset.name}</strong><small>{asset.kind} · {Math.round(asset.duration * 10) / 10}s</small></div>
               <button className="studio-button studio-icon-button" onClick={() => onAdd(asset.id)} aria-label={'Add ' + asset.name + ' to timeline'} title="Add to timeline">+</button>
+              {asset.kind==='video' && <button className="studio-button" disabled={proxyBusy||!!asset.proxyUrl} onClick={()=>onProxy(asset.id)}>{asset.proxyUrl?'Proxy ready':'Create lightweight preview'}</button>}
+              <details className="studio-license"><summary>Source & licence</summary>
+                <label>Rights<select className="studio-input" value={asset.license || ''} onChange={e=>onAssetMetadata(asset.id,{license:e.target.value || undefined})}><option value="">Not recorded</option>{['original','licensed','authorized','public-domain'].map(value=><option key={value}>{value}</option>)}</select></label>
+                <label>Licence / source reference<textarea className="studio-input" maxLength={500} value={asset.sourceNote || ''} onChange={e=>onAssetMetadata(asset.id,{sourceNote:e.target.value})}/></label>
+              </details>
             </article>)}
           </div>
         </>}
@@ -142,7 +152,7 @@ export default function MediaPanel({ assets, onImport, onAdd, mode, script, setS
         {tab === 'Ranking' && rankingTools}
         {tab === 'Voiceover' && <section className="studio-voiceover">
           <h3>Generate an English voiceover</h3>
-          <p className="studio-muted studio-small">Generate narration locally with Piper using the English US LJSpeech Medium voice. Keep the text under 5,000 characters. The generated WAV will be imported into your media library.</p>
+          <p className="studio-muted studio-small">Generate narration using the configured Piper voice model. Keep the text under 5,000 characters. The generated WAV will be imported into your media library.</p>
           <textarea className="studio-input" rows={8} maxLength={5000} placeholder="Write or paste your narration…" value={script} onChange={event => setScript(event.target.value)} />
           <p className="studio-muted studio-small">{script.length.toLocaleString()} / 5,000 characters</p>
           <button className="studio-button studio-primary" disabled={recording || voiceoverBusy || !script.trim() || script.length > 5000} onClick={onGenerateVoiceover}>Generate voiceover</button>

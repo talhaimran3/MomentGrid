@@ -10,6 +10,7 @@ export const assetKey = (project, asset) => 'studio/' + project + '/media/' + as
 export const outputKey = (project, job) => 'studio/' + project + '/exports/' + job + '.mp4';
 export const clipKey = (project, job, clip, format = 'mp4') => 'studio/' + project + '/exports/' + job + '/' + clip + (format === 'webm' ? '.webm' : '.mp4');
 export const zipKey = (project, job) => 'studio/' + project + '/exports/' + job + '/clips.zip';
+export const proxyKey = (project, job) => 'studio/' + project + '/proxies/' + job + '.mp4';
 export const voiceoverKey = (project, job) => 'studio/' + project + '/voiceovers/' + job + '.wav';
 export const validMime = value => typeof value === 'string' && /^(video|audio|image)\/[a-zA-Z0-9.+-]+$/.test(value) && value !== 'image/svg+xml';
 const modes = ['AI Clipping', 'Ranking Videos', 'Faceless Content', 'Manual Editing'];
@@ -31,6 +32,8 @@ export function validateDocument(doc) {
   for (const asset of assets) {
     check(asset && validId(asset.id) && !byId.has(asset.id) && text(asset.name, 255) &&
       ['video', 'image', 'audio'].includes(asset.kind) && number(asset.duration, 0.01, MAX_SOURCE_DURATION));
+    if (asset.license !== undefined) check(['original','licensed','authorized','public-domain'].includes(asset.license));
+    if (asset.sourceNote !== undefined) check(text(asset.sourceNote,500));
     byId.set(asset.id, asset);
   }
   let duration = 0;
@@ -52,6 +55,10 @@ export function validateDocument(doc) {
     check(clip.cropY === undefined || number(clip.cropY, 0, 100));
     check(clip.zoom === undefined || number(clip.zoom, 1, 2));
     check(clip.fade === undefined || typeof clip.fade === 'boolean');
+    for (const key of ['brightness','contrast','saturation','bass','treble']) {
+      check(clip[key] === undefined || number(clip[key],-100,100));
+    }
+    for (const key of ['cropEndX','cropEndY']) check(clip[key] === undefined || number(clip[key],0,100));
     check(clip.role === undefined || ['rank', 'intro', 'outro'].includes(clip.role));
     if (clip.rank !== undefined && (!clip.role || clip.role === 'rank')) {
       check(Number.isInteger(clip.rank) && number(clip.rank, 1, rankCount) && !ranks.has(clip.rank));

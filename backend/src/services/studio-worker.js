@@ -13,7 +13,7 @@ import { suggestMoments, parseMomentOrder } from './moments.js';
 import { runTextTask } from './ai-routing.js';
 import { buildRankingCommentaryPrompt, parseRankingCommentary } from './ranking-commentary.js';
 import { checkRankingReport } from './quality-control.js';
-import { validateDocument, validateSelection, documentForClip, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, voiceoverKey } from './studio-document.js';
+import { validateDocument, validateSelection, documentForClip, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, MAX_PROJECT_MEDIA, voiceoverKey, proxyKey } from './studio-document.js';
 
 const run = promisify(execFile);
 const worker = fileURLToPath(new URL('../../media-worker/', import.meta.url));
@@ -28,7 +28,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
 
 // Internal workflow stages share the Studio media path but checkpoint in their parent run.
 export async function runStudioStage(kind, job, db, makeStorage, workflow = false) {
-  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain = [], transcribeCaptions = false } = job.data;
+  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain = [], transcribeCaptions = false, generatedAssetId } = job.data;
   const record = { kind };
   let output;
   let stage = 'Validate project';
@@ -46,7 +46,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
   }
   try {
     const duration = validateDocument(doc);
-    if (!['scenes', 'voiceover', 'moments'].includes(record.kind) && !duration) throw new Error('Empty project.');
+    if (!['scenes', 'voiceover', 'moments','proxy'].includes(record.kind) && !duration) throw new Error('Empty project.');
     const selection = record.kind === 'extract' ? validateSelection(doc, clipIds) : [];
     const clip = doc.clips.find(c => c.id === clipId);
     if (record.kind === 'transcription' && !clip) throw new Error('Missing clip.');
@@ -66,7 +66,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
     let ids = [...new Set(inputs.flatMap(input => [...input.clips, ...input.tracks].map(c => c.assetId).filter(Boolean)))];
     if (record.kind === 'transcription') ids = [clip.assetId];
     if (record.kind === 'voiceover') ids = [];
-    if (['scenes','moments'].includes(record.kind)) ids = [sourceId];
+    if (['scenes','moments','proxy'].includes(record.kind)) ids = [sourceId];
     if (record.kind === 'ranking-commentary') {
       ids = [...new Set(doc.clips
         .filter(item => !item.role || item.role === 'rank')
@@ -87,7 +87,26 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
     const options = { cwd: directory, timeout: 900000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
       env: { ...process.env, HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1' } };
     const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
-    if (record.kind === 'voiceover') {
+    if (record.kind === 'proxy') {
+      const asset = doc.assets.find(a=>a.id===sourceId && a.kind==='video');
+      if(!asset) throw new Error('Missing proxy source.');
+      const prior=await db.studioJob.findMany({where:{projectId,kind:'proxy',state:'completed'},select:{result:true}});
+      const used=prior.reduce((sum,row)=>sum+(row.result?.size||0),0);
+      if(used>=MAX_OUTPUT) throw Object.assign(new Error('Proxy allowance reached.'),{code:'QuotaExceeded'});
+      stage='Generate low-resolution preview proxy';
+      await run(ffmpeg,['-nostdin','-v','error','-protocol_whitelist','file,pipe','-format_whitelist',inputFormats,
+        '-i','media-'+sourceId,'-map','0:v:0','-map','0:a:0?','-vf','scale=-2:360:force_original_aspect_ratio=decrease,setsar=1,fps=24',
+        '-c:v','libx264','-preset','veryfast','-crf','30','-c:a','aac','-b:a','64k','-movflags','+faststart','-threads','2','proxy.mp4'],options);
+      const path=join(directory,'proxy.mp4');
+      const {size}=await stat(path);
+      const probe=await run(process.env.FFPROBE_PATH || 'ffprobe',['-v','error','-show_entries','format=duration','-of','json',path],options);
+      const seconds=Number(JSON.parse(probe.stdout).format.duration);
+      if(!size || size>50*1024*1024 || used+size>MAX_OUTPUT || Math.abs(seconds-asset.duration)>.5) throw new Error('Proxy exceeds limits or source duration differs. Original remains available.');
+      const key=proxyKey(projectId,id);
+      uploaded.push(key);uploadedBytes+=size;
+      await storage.put(key,createReadStream(path),'video/mp4',size);
+      await update('completed',100,{sourceId,size});
+    } else if (record.kind === 'voiceover') {
       if (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000) throw new Error('Voiceover text must contain 1 to 5,000 characters.');
       stage = 'Check Piper voice model';
       if (!process.env.PIPER_MODEL_PATH) {
@@ -111,6 +130,13 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
         error.publicDetail = 'PIPER_MODEL_PATH must point to a local .onnx model file.';
         throw error;
       }
+      try { await stat(modelPath + '.json'); }
+      catch {
+        const error = new Error('Piper voice configuration is missing.');
+        error.code = 'PIPER_NOT_CONFIGURED';
+        error.publicDetail = 'Keep the matching .onnx.json configuration beside the configured .onnx voice model.';
+        throw error;
+      }
       stage = 'Generate English voiceover';
       await runMediaPython(['-m', 'piper_tts', '-m', modelPath, '-f', 'voiceover.wav', '--', voiceoverText], { ...options, timeout: 300000 });
       const output = join(directory, 'voiceover.wav');
@@ -131,12 +157,30 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
           captionWarning = 'Voiceover generated, but local word-level transcription failed. Check the Whisper model and retry transcription.';
         }
       }
-      const key = voiceoverKey(projectId, id);
+      let generatedDuration;
+      if (workflow && generatedAssetId) {
+        if (!validId(generatedAssetId)) throw new Error('Invalid generated audio asset.');
+        const probe = await run(process.env.FFPROBE_PATH || 'ffprobe', ['-v','error','-show_entries','format=duration','-of','json',output], options);
+        generatedDuration = Number(JSON.parse(probe.stdout).format.duration);
+        if (!Number.isFinite(generatedDuration) || generatedDuration <= 0) throw new Error('Invalid narration duration.');
+        // Reserve generated audio under the same project media quota as uploads.
+        await db.$transaction(async tx => {
+          const rows = await tx.studioAsset.findMany({where:{projectId}});
+          const existing = rows.find(a=>a.id===generatedAssetId);
+          if (!existing && (rows.length>=30 || rows.reduce((sum,a)=>sum+a.sizeBytes,0)+size>MAX_PROJECT_MEDIA)) {
+            throw Object.assign(new Error('Project media allowance reached.'),{code:'QuotaExceeded'});
+          }
+          if (!existing) await tx.studioAsset.create({data:{id:generatedAssetId,projectId,mimeType:'audio/wav',sizeBytes:size,ready:false}});
+          else if (existing.sizeBytes!==size) throw new Error('Generated asset changed; create a fresh run.');
+        },{isolationLevel:'Serializable'});
+      }
+      const key = workflow && generatedAssetId ? assetKey(projectId,generatedAssetId) : voiceoverKey(projectId, id);
       uploaded.push(key);
       uploadedBytes += size;
       stage = 'Upload generated voiceover';
       await storage.put(key, createReadStream(output), 'audio/wav', size);
-      await update('completed', 100, { size, ...(transcribeCaptions === true ? { segments, captionWarning } : {}) });
+      if (workflow && generatedAssetId) await db.studioAsset.update({where:{projectId_id:{projectId,id:generatedAssetId}},data:{ready:true}});
+      await update('completed', 100, { size, ...(generatedDuration ? {duration:generatedDuration,assetId:generatedAssetId} : {}), ...(transcribeCaptions === true ? { segments, captionWarning } : {}) });
     } else if (record.kind === 'transcription') {
       stage = 'Extract audio';
       await run(ffmpeg, ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
@@ -318,7 +362,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
       try { await storage.remove(key); } catch { leftovers.push(key); }
     }
     if (workflow) {
-      throw Object.assign(new Error(stage), { code, stage, leftovers, uploadedBytes });
+      throw Object.assign(new Error(stage), { code, stage, publicDetail:detail, leftovers, uploadedBytes });
     }
     await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic, ...(leftovers.length ? { leftovers, size: uploadedBytes } : {}) } } });
     throw new Error('Studio processing failed at ' + stage + ' (' + code + ').');

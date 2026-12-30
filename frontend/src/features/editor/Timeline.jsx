@@ -14,13 +14,14 @@ function clock(seconds) {
   return Math.floor(tenths / 600) + ':' + ((tenths % 600) / 10).toFixed(1).padStart(4, '0');
 }
 
-export default function Timeline({ clips, assets, selectedId, onSelect, onMove, onRemove, onSplit, canSplit, onDownload, downloadDisabled, position, onSeek, caption, ranking, tracks, setTracks, design, setDesign, onUndo, onRedo, canUndo, canRedo }) {
+export default function Timeline({ clips, assets, selectedId, onSelect, onMove, onReorder, onRemove, onSplit, canSplit, onDownload, downloadDisabled, position, onSeek, caption, ranking, tracks, setTracks, design, setDesign, onUndo, onRedo, canUndo, canRedo }) {
   const [zoom, setZoom] = useState(1);
   const duration = timelineDuration(clips);
   const selectedIndex = clips.findIndex(clip => clip.id === selectedId);
   const [trackId,setTrackId]=useState(null);
   const [snap,setSnap]=useState(true);
   const drag=useRef(null);
+  const videoDrag = useRef(null);
   const selected=tracks.find(t=>t.id===trackId);
   const total=duration||1;
   const audio=t=>['Audio','Voiceover'].includes(t.kind);
@@ -60,7 +61,15 @@ export default function Timeline({ clips, assets, selectedId, onSelect, onMove, 
                 const asset = assets.find(item => item.id === clip.assetId);
                 return <button key={clip.id} aria-pressed={clip.id === selectedId} aria-label={'Select ' + (clip.label || asset?.name || 'clip') + ', ' + clipDuration(clip).toFixed(2) + ' seconds'}
                   className={'studio-timeline-clip ' + (clip.id === selectedId ? 'is-selected' : '')}
-                  style={{ flex: '0 0 ' + clipDuration(clip) / duration * 100 + '%' }} onClick={() => {setTrackId(null);onSelect(clip.id)}}>
+                  style={{ flex: '0 0 ' + clipDuration(clip) / duration * 100 + '%' }}
+                  draggable={Boolean(onReorder)} onDragStart={event => {
+                    videoDrag.current = clip.id;
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', clip.id);
+                  }} onDragEnd={() => { videoDrag.current = null; }}
+                  onDragOver={event => { if (videoDrag.current) event.preventDefault(); }}
+                  onDrop={event => { event.preventDefault(); if (videoDrag.current && videoDrag.current !== clip.id) onReorder(videoDrag.current, clip.id); videoDrag.current = null; }}
+                  onClick={() => {setTrackId(null);onSelect(clip.id)}}>
                   <small>{ranking && clip.rank ? "#" + clip.rank : String(index + 1).padStart(2, "0")} · {clipDuration(clip).toFixed(1)}s</small><strong title={asset?.name}>{clip.label || asset?.name || 'Media'}</strong><div className="mg-filmstrip">{asset?.kind==="image"?<img src={asset.url} alt=""/>:asset?.url?<video src={asset.url+"#t="+clip.start} muted preload="metadata" playsInline/>:null}</div>
                 </button>;
               })}

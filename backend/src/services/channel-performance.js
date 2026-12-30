@@ -22,7 +22,7 @@ export async function channelPerformance(connection, makeClients = clients) {
     id: channel.id, title: channel.snippet?.title, views: count(channel.statistics?.viewCount),
     subscribers: channel.statistics?.hiddenSubscriberCount ? null : count(channel.statistics?.subscriberCount),
     videos: count(channel.statistics?.videoCount), checkedAt: new Date().toISOString(),
-    analyticsAuthorized: scopes.includes(analyticsScope), report: null
+    analyticsAuthorized: scopes.includes(analyticsScope), report: null, videoReport: null
   };
   if (result.analyticsAuthorized) {
     const end = new Date(Date.now() - 86400000);
@@ -33,6 +33,22 @@ export async function channelPerformance(connection, makeClients = clients) {
       const report = await analytics.reports.query({ ids: 'channel==' + channel.id, startDate: from, endDate: to, metrics: 'views,estimatedMinutesWatched,averageViewDuration', dimensions: 'day', sort: 'day' }, options);
       result.report = { from, to, columns: report.data.columnHeaders || [], rows: report.data.rows || [] };
     } catch { result.reportError = 'Detailed Analytics unavailable. Enable the YouTube Analytics API or reconnect with read-only permission.'; }
+    try {
+      const videos = await analytics.reports.query({
+        ids:'channel==' + channel.id,startDate:from,endDate:to,
+        metrics:'views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage',
+        dimensions:'video',sort:'-views',maxResults:50
+      }, options);
+      const rows = videos.data.rows || [];
+      const ids = rows.map(row=>row[0]).filter(id=>typeof id==='string' && /^[A-Za-z0-9_-]{11}$/.test(id));
+      const details = ids.length ? await youtube.videos.list({part:['snippet'],id:ids},options) : {data:{items:[]}};
+      const owned = new Map((details.data.items || []).filter(item=>item.snippet?.channelId===channel.id).map(item=>[item.id,item.snippet.title]));
+      result.videoReport = rows.filter(row=>owned.has(row[0])).map(([id,views,minutes,averageSeconds,averagePercentage])=>({
+        id,title:owned.get(id),views,minutes,averageSeconds,averagePercentage
+      }));
+    } catch {
+      result.videoReportError = 'Per-video Analytics unavailable for this channel or date range.';
+    }
   }
   return result;
 }

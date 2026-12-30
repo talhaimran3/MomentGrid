@@ -1,5 +1,6 @@
 import { captionDefaults } from './caption-timing.js';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { listDesignPresets, saveDesignPreset } from '../../api/studio.js';
 import Typography from './Typography.jsx';
 import { clipDuration } from './studio-tools.js';
 
@@ -60,8 +61,16 @@ function JobPanel({ job, jobs, busy, onJobSelect, onRefreshJob, onApply, onCance
   </>;
 }
 
-export default function InspectorPanel({ asset, clip, updateClip, patchClip, mode, design, setDesign, resolution, setResolution, onExport, onDownload, onTranscribe, busy, job, jobs = [], onJobSelect, onRefreshJob, onApply, onCancel }) {
+export default function InspectorPanel({ projectId, asset, clip, updateClip, patchClip, mode, design, setDesign, resolution, setResolution, onExport, onDownload, onTranscribe, busy, job, jobs = [], onJobSelect, onRefreshJob, onApply, onCancel }) {
   const [view, setView] = useState('Clip');
+  const [presets,setPresets] = useState([]);
+  const [presetName,setPresetName] = useState('');
+  const [presetError,setPresetError] = useState('');
+  useEffect(()=>{if(view==='Project')listDesignPresets().then(setPresets).catch(e=>setPresetError(e.message));},[view]);
+  async function storePreset(){
+    try{await saveDesignPreset(projectId,presetName,design);setPresets(await listDesignPresets());setPresetName('');}
+    catch(e){setPresetError(e.message);}
+  }
   const [expanded, setExpanded] = useState({ Clip: 'timing', Project: 'canvas', Export: 'download' });
   const hasClip = Boolean(clip && asset);
   function change(key, value) {
@@ -117,6 +126,8 @@ export default function InspectorPanel({ asset, clip, updateClip, patchClip, mod
               <label>Start (s)<input className="studio-input" type="number" min="0" max={Math.max(0, clip.end - 0.1)} step=".1" value={Number(clip.start.toFixed(3))} onChange={e => updateClip('start', e.target.valueAsNumber)}/></label>
               <label>End (s)<input className="studio-input" type="number" min={clip.start + 0.1} max={asset.duration} step=".1" value={Number(clip.end.toFixed(3))} onChange={e => updateClip('end', e.target.valueAsNumber)}/></label>
             </div>
+            <Slider label="Trim start" value={clip.start} min={0} max={Math.max(0,clip.end-.1)} step={.1} unit="s" onChange={value=>updateClip('start',value)}/>
+            <Slider label="Trim end" value={clip.end} min={Math.min(asset.duration,clip.start+.1)} max={asset.duration} step={.1} unit="s" onChange={value=>updateClip('end',value)}/>
             <label>Speed<select className="studio-input" value={clip.speed || 1} onChange={e => patch('speed', Number(e.target.value))}>
               {[0.5, 0.75, 1, 1.25, 1.5, 2].map(value => <option key={value} value={value}>{value}×</option>)}
             </select></label>
@@ -132,9 +143,21 @@ export default function InspectorPanel({ asset, clip, updateClip, patchClip, mod
             <label className="studio-check"><input type="checkbox" checked={Boolean(clip.fade)} onChange={e => patch('fade', e.target.checked)}/> Fade in and out</label>
           </PropertySection>
 
+          <PropertySection title="Crop animation" {...section('Clip','animation')}>
+            <p className="studio-muted studio-small">Animate between the starting crop and ending crop with Fill/crop enabled.</p>
+            <Slider label="End horizontal crop" value={clip.cropEndX ?? clip.cropX ?? 50} onChange={value=>patch('cropEndX',value)}/>
+            <Slider label="End vertical crop" value={clip.cropEndY ?? clip.cropY ?? 50} onChange={value=>patch('cropEndY',value)}/>
+            <button className="studio-button" onClick={()=>patchClip(clip.id,{cropEndX:undefined,cropEndY:undefined})}>Remove animation</button>
+          </PropertySection>
+          <PropertySection title="Colour correction" {...section('Clip','color')}>
+            {[['brightness','Brightness'],['contrast','Contrast'],['saturation','Saturation']].map(([key,label])=><Slider key={key} label={label} min={-100} max={100} value={clip[key] || 0} onChange={value=>patch(key,value)}/>)}
+            <button className="studio-button" onClick={()=>patchClip(clip.id,{brightness:0,contrast:0,saturation:0})}>Reset colour</button>
+          </PropertySection>
           <PropertySection title="Clip audio" value={(clip.volume ?? 100) + '%'} {...section('Clip', 'audio')}>
             <Slider label="Clip volume" value={clip.volume ?? 100} onChange={value => patch('volume', value)}/>
-            <p className="studio-muted studio-small">This clip only. Adjust overall video volume under Project.</p>
+            <Slider label="Bass (export)" min={-100} max={100} value={clip.bass || 0} onChange={value=>patch('bass',value)}/>
+            <Slider label="Treble (export)" min={-100} max={100} value={clip.treble || 0} onChange={value=>patch('treble',value)}/>
+            <p className="studio-muted studio-small">Equalizer is applied during export. This clip only. Adjust overall video volume under Project.</p>
           </PropertySection>
 
           <PropertySection title="Name & captions" {...section('Clip', 'captions')}>
@@ -146,6 +169,14 @@ export default function InspectorPanel({ asset, clip, updateClip, patchClip, mod
       </div>
 
       <div className="studio-inspector-view" hidden={view !== 'Project'}>
+        <PropertySection title="Templates & brand kits" {...section('Project','presets')}>
+          <label>Saved look<select className="studio-input" value="" onChange={e=>{const preset=presets.find(p=>p.id===e.target.value);if(preset && window.confirm('Apply this saved design? Your media and timeline remain unchanged.')) setDesign(preset.design);}}>
+            <option value="">Choose a design template</option>{presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></label>
+          <label>Template name<input className="studio-input" maxLength={60} value={presetName} onChange={e=>setPresetName(e.target.value)}/></label>
+          <button className="studio-button" disabled={!projectId||!presetName.trim()} onClick={storePreset}>Save current design</button>
+          {!projectId&&<small>Save the project first.</small>}{presetError&&<p role="alert">{presetError}</p>}
+        </PropertySection>
         <PropertySection title="Canvas" value={design.ratio} {...section('Project', 'canvas')}>
           <label>Aspect ratio<select className="studio-input" value={design.ratio} onChange={e => change('ratio', e.target.value)}>
             <option value="9:16">9:16 · Vertical</option><option value="16:9">16:9 · Landscape</option><option value="1:1">1:1 · Square</option>

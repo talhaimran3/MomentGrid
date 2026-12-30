@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/require-auth.js';
 import { readCookie } from '../utils/cookies.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { assetKey, voiceoverKey, validId } from '../services/studio-document.js';
+import { findStockSources } from '../services/stock-sources.js';
 import { findFactSources } from '../services/fact-sources.js';
 import { channelPerformance } from '../services/channel-performance.js';
 import { exportFiles } from '../services/publishing.js';
@@ -52,13 +53,19 @@ export function createWorkspaceRouter(db = prisma, storage = createR2Storage) {
   const projects = req => db.studioProject.findMany({ where: { owner: owner(req) }, include: { assets: true, jobs: true }, orderBy: { updatedAt: 'desc' }, take: 10 });
   function media(rows) {
     return rows.flatMap(p => [
-      ...p.assets.filter(a => a.ready).map(a => ({ id: a.id, projectId: p.id, projectName: p.document.name, label: p.document.assets.find(item => item.id === a.id)?.name || 'Source file', kind: a.mimeType, size: a.sizeBytes, key: assetKey(p.id, a.id), jobId: '' })),
+      ...p.assets.filter(a => a.ready).map(a => ({ id: a.id, projectId: p.id, projectName: p.document.name, label: p.document.assets.find(item => item.id === a.id)?.name || 'Source file', license:p.document.assets.find(item=>item.id===a.id)?.license,sourceNote:p.document.assets.find(item=>item.id===a.id)?.sourceNote, kind: a.mimeType, size: a.sizeBytes, key: assetKey(p.id, a.id), jobId: '' })),
       ...p.jobs.flatMap(j => exportFiles(j).map(f => ({ ...f, projectName: p.document.name, kind: 'video/' + f.format }))),
       ...p.jobs.filter(j => j.kind === 'voiceover' && j.state === 'completed').map(j => ({ id: j.id, jobId: j.id, projectId: p.id, projectName: p.document.name, label: 'Generated voiceover', kind: 'audio/wav', size: j.result?.size || null, key: voiceoverKey(p.id, j.id) }))
     ]);
   }
   router.get('/media', wrap(async (req, res) => {
     res.json({ items: media(await projects(req)).map(({ key, ...item }) => item) });
+  }));
+  let lastStockSearch = 0;
+  router.post('/stock',wrap(async(req,res)=>{
+    if(Date.now()-lastStockSearch<3000)return res.status(429).json({error:'Wait before searching again.'});
+    lastStockSearch=Date.now();
+    res.json({items:await findStockSources(req.body?.query)});
   }));
   router.get('/media/:projectId/:id', wrap(async (req, res) => {
     if (![req.params.projectId, req.params.id].every(validId)) return res.status(400).json({ error: 'Invalid media ID.' });
@@ -68,7 +75,7 @@ export function createWorkspaceRouter(db = prisma, storage = createR2Storage) {
   }));
   router.get('/jobs', wrap(async (req, res) => {
     const rows = await projects(req);
-    const studio = rows.flatMap(p => p.jobs.filter(j => j.kind !== 'workflow-template').map(j => ({ id: j.id, projectId: p.id, label: p.document.name, kind: j.kind, status: j.state, progress: j.progress, createdAt: j.createdAt, error: j.result?.diagnostic?.detail || null })));
+    const studio = rows.flatMap(p => p.jobs.filter(j => !['workflow-template','design-preset','daily-production','project-version'].includes(j.kind)).map(j => ({ id: j.id, projectId: p.id, label: p.document.name, kind: j.kind, status: j.state, progress: j.progress, createdAt: j.createdAt, error: j.result?.diagnostic?.detail || null })));
     const publishing = await db.publishingJob.findMany({ where: { owner: owner(req) }, select: { id: true, title: true, status: true, analysisState: true, createdAt: true }, take: 100, orderBy: { createdAt: 'desc' } });
     const research = await db.researchRun.findMany({ where: { owner: owner(req) }, select: { id: true, topic: true, status: true, createdAt: true, error: true }, take: 30, orderBy: { createdAt: 'desc' } });
     res.json({ studio, publishing, research });

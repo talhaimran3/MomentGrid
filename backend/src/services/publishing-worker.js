@@ -128,7 +128,13 @@ export async function processPublishingUpload(job, db = prisma, makeStorage = cr
     const url = 'https://www.youtube.com/watch?v=' + videoId;
     const uploadedAt = new Date();
     const actualPrivacy = String(result.data.status?.privacyStatus || '').toUpperCase();
-    const warning = actualPrivacy && actualPrivacy !== record.privacyStatus ? 'YouTube returned ' + actualPrivacy + ' visibility instead of the requested setting.' : null;
+    const warnings = [];
+    if (actualPrivacy && actualPrivacy !== record.privacyStatus) warnings.push('YouTube returned ' + actualPrivacy + ' visibility instead of the requested setting.');
+    if (record.scheduledAt && (!result.data.status?.publishAt ||
+        Date.parse(result.data.status.publishAt) !== record.scheduledAt.getTime())) {
+      warnings.push('Upload succeeded, but the requested publication time was not confirmed. Review the schedule in YouTube Studio.');
+    }
+    const warning = warnings.length ? warnings.join(' ') : null;
     // Only persist a safe, minimal upload receipt, not external credentials or raw API response.
     await db.$transaction([
       db.publishingJob.update({ where: { id }, data: { status: 'PUBLISHED', youtubeVideoId: videoId, youtubeUrl: url, publishedAt: uploadedAt, uploadWarning: warning } }),

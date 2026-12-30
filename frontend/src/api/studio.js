@@ -55,3 +55,9 @@ export async function downloadVoiceover(id, jobId) {
 export const cancelJob = (id, jobId) => mutation('/' + id + '/jobs/' + jobId, 'DELETE');
 
 export const retryJob = (id, jobId) => mutation('/' + id + '/jobs/' + jobId + '/retry', 'POST', {});
+
+export const listDesignPresets = () => request('/design-presets');
+export const saveDesignPreset = (id,name,design) => mutation('/'+id+'/design-presets','POST',{name,design});
+export const listVersions = id => request('/'+id+'/versions');
+export const saveVersion = (id,name) => mutation('/'+id+'/versions','POST',{name});
+export const changeVersion = (id,versionId,action) => mutation('/'+id+'/versions/'+versionId,'POST',{action});

@@ -9,6 +9,8 @@ import { outputKey, validId } from '../services/studio-document.js';
 import { prepareRun, busyStates, taskName } from '../services/automation.js';
 import { checkReport } from '../services/quality-control.js';
 import { fail } from '../services/publishing.js';
+import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
+import { searchVideos } from '../services/research.js';
 
 function summary(row) {
   const r = row.result;
@@ -55,15 +57,22 @@ export function createAutomationRouter(db = prisma, queue = getMediaQueue, stora
   async function available(tx,projectId) {
     if (await tx.studioJob.count({where:{projectId,state:{in:busyStates}}})) fail(409,'This project already has a pending job.');
   }
+  async function confirmChain(input) {
+    if (!input.useAI) return;
+    const chain=validateChain(input.chain);
+    if (!chain.length || JSON.stringify(chain)!==JSON.stringify((await getRoutingPolicy(db)).chain)) fail(409,'Review the current free-model chain before allowing transcript sharing.');
+    input.chain=chain;
+  }
   async function start(req,res) {
     const input = req.body || {};
+    await confirmChain(input);
     if (!validId(input.projectId)) fail(400,'Select a saved project.');
     const row = await db.$transaction(async tx => {
       const project = await tx.studioProject.findFirst({where:{id:input.projectId,owner:req.owner},include:{assets:true}});
       if (!project) fail(404,'Project not found.');
       const result = prepareRun(project,input);
       await available(tx,project.id);
-      if (await tx.studioJob.count({where:{projectId:project.id,kind:{not:'workflow-template'}}}) >= 20) fail(409,'Project processing limit reached.');
+      if (await tx.studioJob.count({where:{projectId:project.id,kind:{notIn:['workflow-template','daily-production','project-version','design-preset']}}}) >= 20) fail(409,'Project processing limit reached.');
       return tx.studioJob.create({data:{id:randomUUID(),projectId:project.id,kind:'workflow',state:'waiting',result}});
     },{isolationLevel:'Serializable'});
     await enqueue(row);
@@ -79,6 +88,44 @@ export function createAutomationRouter(db = prisma, queue = getMediaQueue, stora
     const runs = rows.map(summary);
     res.json({csrfToken:token(req),runs:req.path === '/schedules' ? runs.filter(r => r.scheduledAt) : runs});
   }
+  router.post('/discover',wrap(async (req,res) => {
+    res.json(await searchVideos({query:req.body?.query,days:7,order:'relevance'},db));
+  }));
+  router.get('/daily',wrap(async (req,res) => {
+    const rows = await db.studioJob.findMany({where:{kind:'daily-production',project:{owner:req.owner}},take:10});
+    res.json({schedules:rows.map(row => ({id:row.id,state:row.state,...row.result}))});
+  }));
+  router.post('/daily',wrap(async (req,res) => {
+    const input = req.body || {};
+    if (!validId(input.projectId) || !['ranking','clipping'].includes(input.mode) ||
+        ![3,4].includes(input.dailyTarget) || (input.discoverQuery && (typeof input.discoverQuery !== 'string' || input.discoverQuery.length > 150))) {
+      fail(400,'Choose a supported daily workflow and target.');
+    }
+    await confirmChain(input);
+    const project = await db.studioProject.findFirst({where:{id:input.projectId,owner:req.owner},include:{assets:true}});
+    if (!project) fail(404,'Project not found.');
+    const run = prepareRun(project,input);
+    const anchor = run.scheduledAt || Date.now();
+    const row = await db.$transaction(async tx => {
+      if (await tx.studioJob.count({where:{projectId:project.id,kind:'daily-production'}})) fail(409,'This project already has a recurring schedule. Pause or remove it first.');
+      return tx.studioJob.create({data:{id:randomUUID(),projectId:project.id,kind:'daily-production',state:'enabled',
+        result:{name:project.document.name,config:run.config,target:input.dailyTarget,discoverQuery:input.discoverQuery?.trim() || '',
+          anchor,nextAt:anchor,window:0,createdToday:0}}});
+    },{isolationLevel:'Serializable'});
+    res.status(201).json({id:row.id});
+  }));
+  router.post('/daily/:id',wrap(async (req,res) => {
+    const row = await db.studioJob.findFirst({where:{id:req.params.id,kind:'daily-production',project:{owner:req.owner}}});
+    if (!row) fail(404,'Schedule not found.');
+    if (req.body?.action === 'remove') {
+      await db.studioJob.delete({where:{id:row.id}});
+      return res.json({ok:true});
+    }
+    if (!['pause','resume'].includes(req.body?.action)) fail(400,'Unknown schedule action.');
+    await db.studioJob.updateMany({where:{id:row.id,state:row.state,result:{equals:row.result}},
+      data:{state:req.body.action === 'pause'?'paused':'enabled'}});
+    res.json({ok:true});
+  }));
   router.get('/runs',wrap(list));
   router.get('/schedules',wrap(list));
   router.get('/templates',wrap(async (req,res) => {

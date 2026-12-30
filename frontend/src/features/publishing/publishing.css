@@ -29,3 +29,10 @@
 @media(max-width:950px) { .pub-stats { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media(max-width:780px) { .pub-columns { grid-template-columns:1fr; } .pub-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:480px) { .pub-two { grid-template-columns:1fr; } .pub-panel { padding:12px; } }
+@media(max-width:680px){
+  .pub-heading,.pub-actions{flex-wrap:wrap}
+  .pub-panel{min-width:0;overflow-wrap:anywhere}
+  .pub-actions :is(select,button){max-width:100%;min-height:44px}
+  .pub-editor :is(input,select,textarea){min-width:0;font-size:16px}
+  .pub-editor video{max-width:100%}
+}

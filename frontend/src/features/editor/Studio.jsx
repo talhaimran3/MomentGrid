@@ -91,7 +91,7 @@ export default function Studio() {
   const selectedIndex = clips.findIndex(clip => clip.id === selected?.id);
   const duration = timelineDuration(clips);
   const absolutePosition = timelineDuration(clips.slice(0, Math.max(0, selectedIndex))) + position / (selected?.speed || 1);
-  const snapshot = { name, mode, script, design, clips, tracks, assets: assets.map(({ id, name, kind, duration }) => ({ id, name, kind, duration })) };
+  const snapshot = { name, mode, script, design, clips, tracks, assets: assets.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) };
   const serialized = JSON.stringify(snapshot);
   const hasDraft = savedSnapshot ? serialized !== savedSnapshot : tracks.length > 0 || assets.length > 0 || script !== '' || name !== 'Untitled project' ||
     mode !== initialMode || Object.keys(initialDesign).some(key => design[key] !== initialDesign[key]);
@@ -108,7 +108,7 @@ export default function Studio() {
       setAssets(loaded);
       setSavedSnapshot(JSON.stringify({ name: data.name, mode: data.mode, script: data.script,
         design: data.design, clips: loadedClips, tracks: data.tracks,
-        assets: loaded.map(({ id, name, kind, duration }) => ({ id, name, kind, duration })) }));
+        assets: loaded.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) }));
       if (jobs?.length) { setJobs(jobs); setJob(jobs.find(j => ['waiting','active'].includes(j.state)) || jobs[0]); }
     }).catch(e => { if (active) { setError(e.message); setLoadFailed(true); } }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -130,6 +130,11 @@ export default function Studio() {
     poll();
     return () => { stopped = true; clearTimeout(timer); };
   }, [job?.id, projectId]);
+
+  useEffect(() => {
+    if(job?.kind!=='proxy'||job.state!=='completed'||!projectId)return;
+    loadProject(projectId).then(data=>setAssets(previous=>previous.map(a=>({...a,proxyUrl:data.assets.find(item=>item.id===a.id)?.proxyUrl||a.proxyUrl})))).catch(e=>setError(e.message));
+  },[job?.id,job?.state,projectId]);
 
   useEffect(() => {
     if (job?.kind === 'voiceover' && ['failed', 'cancelled'].includes(job.state)) {
@@ -189,7 +194,7 @@ export default function Studio() {
     if (!projectId || loadFailed) return;
     const timer = setInterval(() => {
       loadProject(projectId).then(data => {
-        setAssets(previous => previous.map(a => a.file ? a : { ...a, url: data.assets.find(item => item.id === a.id)?.url || a.url }));
+        setAssets(previous => previous.map(a => a.file ? a : { ...a, url: data.assets.find(item => item.id === a.id)?.url || a.url, proxyUrl:data.assets.find(item=>item.id===a.id)?.proxyUrl||a.proxyUrl }));
       }).catch(e => setError(e.message));
     }, 12 * 60 * 1000);
     return () => clearInterval(timer);
@@ -561,12 +566,26 @@ export default function Studio() {
   function exportCurrent() { if (mode === 'AI Clipping') openDownload(); else submit('render'); }
   const activeJob = job && !['completed', 'failed', 'cancelled'].includes(job.state);
   const busy = loadFailed || saving || loading || importing || processing || activeJob;
+  useEffect(()=>{
+    function shortcuts(event){
+      if(event.target.closest?.('input,textarea,select,button,[contenteditable]') || event.altKey)return;
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){
+        event.preventDefault();if(event.shiftKey)redo();else undo();
+      }
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){
+        event.preventDefault();if(!busy)persist().catch(e=>setError(e.message));
+      }
+      if(!event.ctrlKey&&!event.metaKey&&event.key.toLowerCase()==='s'&&canSplit){event.preventDefault();splitClip();}
+    }
+    window.addEventListener('keydown',shortcuts);
+    return()=>window.removeEventListener('keydown',shortcuts);
+  });
   return (
     <StudioLayout
       toolbar={<><StudioToolbar name={name} setName={setName} mode={mode} setMode={setCreationMode} clipCount={clips.length} duration={duration}
         canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={undo} onRedo={redo} onLeave={onLeave} saving={saving || loading || importing || loadFailed} saved={!hasDraft && Boolean(projectId)} onSave={() => persist().catch(e => setError(e.message))} onExport={exportCurrent} exportDisabled={!clips.length || busy}/>
         {(error || notice || importing || loading) && <div className="studio-notification" role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading project…' : importing ? 'Reading local media…' : notice)}{(error || notice) && <button className="studio-button studio-icon-button" onClick={() => { setError(''); setNotice(''); }} aria-label="Dismiss message">×</button>}</div>}</>}
-      library={<MediaPanel assets={assets} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
+      library={<MediaPanel assets={assets} onProxy={sourceId=>submit('proxy',{sourceId})} proxyBusy={busy} onAssetMetadata={(id,patch)=>setAssets(previous=>previous.map(asset=>asset.id===id?{...asset,...patch}:asset))} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} onError={setError}/>}
@@ -574,10 +593,10 @@ export default function Studio() {
       preview={<VideoPreview clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
         onPrevious={() => clips[selectedIndex - 1] && selectClip(clips[selectedIndex - 1].id)}
         onNext={() => clips[selectedIndex + 1] && selectClip(clips[selectedIndex + 1].id)}/>}
-      inspector={<InspectorPanel asset={asset} clip={selected} updateClip={updateClip} patchClip={patchClip} mode={mode} design={design} setDesign={setDesign}
+      inspector={<InspectorPanel projectId={projectId} asset={asset} clip={selected} updateClip={updateClip} patchClip={patchClip} mode={mode} design={design} setDesign={setDesign}
         resolution={resolution} setResolution={setResolution} onExport={exportCurrent} onDownload={openDownload} onTranscribe={() => submit('transcription')}
         busy={busy} job={job} jobs={jobs} onJobSelect={setJob} onRefreshJob={refreshJob} onApply={applyTranscript} onCancel={cancel}/>}
-      timeline={<div className="studio-timeline-area"><Timeline clips={clips} assets={assets} selectedId={selected?.id} onSelect={id => { if (id !== selected?.id) selectClip(id); }} onMove={moveClip} onRemove={removeClip} onSplit={() => splitClip()} canSplit={canSplit} onDownload={openDownload} downloadDisabled={busy} position={absolutePosition} onSeek={seekTimeline} caption={design.caption} ranking={mode === "Ranking Videos"} tracks={tracks} setTracks={setTracks} design={design} setDesign={setDesign} onUndo={undo} onRedo={redo} canUndo={history.past.length>0} canRedo={history.future.length>0}/>
+      timeline={<div className="studio-timeline-area"><Timeline clips={clips} assets={assets} selectedId={selected?.id} onSelect={id => { if (id !== selected?.id) selectClip(id); }} onMove={moveClip} onReorder={reorder} onRemove={removeClip} onSplit={() => splitClip()} canSplit={canSplit} onDownload={openDownload} downloadDisabled={busy} position={absolutePosition} onSeek={seekTimeline} caption={design.caption} ranking={mode === "Ranking Videos"} tracks={tracks} setTracks={setTracks} design={design} setDesign={setDesign} onUndo={undo} onRedo={redo} canUndo={history.past.length>0} canRedo={history.future.length>0}/>
         {dialog && <ClipDialog dialog={dialog} setDialog={setDialog} clip={clips.find(c => c.id === dialog.clipId)}
           asset={assets.find(a => a.id === clips.find(c => c.id === dialog.clipId)?.assetId)}
           job={job?.id === dialog.jobId ? job : null} busy={processing || saving} error={error}

@@ -74,7 +74,7 @@ def verify_export(path, width, height, frames):
 
 
 def transcript_filter(doc, width, height, resolution):
-    words = sorted((t for t in doc["tracks"] if t.get("kind") == "Captions"), key=lambda t: t["start"])
+    words = sorted((t for t in doc["tracks"] if t.get("kind") == "Captions" and (t.get("sourceClipId") or t.get("sourceJob"))), key=lambda t: t["start"])
     s = doc["design"].get("captions", {})
     if not words or not s.get("enabled", True):
         return None
@@ -125,6 +125,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for group in groups:
             times = sorted({w[key] for w in group for key in ("start", "end")})
             for start, end in zip(times, times[1:]):
+                if round(end * 100) <= round(start * 100):
+                    continue
                 parts = []
                 for w in group:
                     active = s.get("active", True) and w["start"] <= start < w["end"]
@@ -232,7 +234,11 @@ def render(doc, resolution, output_format="mp4"):
         y = clip.get("cropY", 50) / 100
         scale = f"trim=duration={source_length},setpts=(PTS-STARTPTS)/{speed},scale={band_width}:{band_height}:force_original_aspect_ratio="
         if fit == "cover":
-            scale += f"increase,crop={band_width}:{band_height}:(iw-ow)*{x}:(ih-oh)*{y}"
+            end_x = clip.get("cropEndX", x * 100) / 100
+            end_y = clip.get("cropEndY", y * 100) / 100
+            crop_x = f"(iw-ow)*({x}+({end_x}-{x})*min(1,t/{length}))"
+            crop_y = f"(ih-oh)*({y}+({end_y}-{y})*min(1,t/{length}))"
+            scale += f"increase,crop={band_width}:{band_height}:'{crop_x}':'{crop_y}'"
         else:
             scale += f"decrease,pad={band_width}:{band_height}:(ow-iw)/2:(oh-ih)/2:color=0x{design['background'][1:]}"
         zoom = clip.get("zoom", 1)
@@ -241,8 +247,13 @@ def render(doc, resolution, output_format="mp4"):
             zoom_height = round(band_height * zoom / 2) * 2
             scale += f",scale={zoom_width}:{zoom_height},crop={band_width}:{band_height}:(iw-ow)*{x}:(ih-oh)*{y}"
         # Allow only two frames of rounding at the tail, not a long frozen picture.
-        scale += (f",setsar=1,fps=30:start_time=0,format=yuv420p,"
+        scale += (f",setsar=1,fps=30:start_time=0:round=near,format=yuv420p,"
                   f"tpad=stop_mode=clone:stop_duration=0.067,trim=end_frame={frames},setpts=N/(30*TB)")
+        brightness = clip.get("brightness", 0) / 200
+        contrast = 1 + clip.get("contrast", 0) / 200
+        saturation = 1 + clip.get("saturation", 0) / 100
+        if brightness or contrast != 1 or saturation != 1:
+            scale += f",eq=brightness={brightness}:contrast={contrast}:saturation={saturation}"
         if clip.get("fade"):
             fade = min(0.25, length / 3)
             scale += f",fade=t=in:d={fade},fade=t=out:st={length-fade}:d={fade}"
@@ -308,6 +319,10 @@ def render(doc, resolution, output_format="mp4"):
         if automatic:
             volume *= 0.65
         audio_filter = f"atrim=duration={source_length},asetpts=PTS-STARTPTS,atempo={speed},volume={volume}"
+        if clip.get("bass"):
+            audio_filter += f",bass=g={clip['bass'] / 10}"
+        if clip.get("treble"):
+            audio_filter += f",treble=g={clip['treble'] / 10}"
         if clip.get("fade"):
             fade = min(0.25, length / 3)
             audio_filter += f",afade=t=in:d={fade},afade=t=out:st={length-fade}:d={fade}"
@@ -317,7 +332,8 @@ def render(doc, resolution, output_format="mp4"):
         # Keep AAC encoder padding and audio stream durations out of video concatenation.
         run(args + ["-map", "0:v:0", "-an", "-vf", scale,
                     "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast",
-                    "-threads", "2", "-video_track_timescale", "90000", output,
+                    "-threads", "2", "-r", "30", "-fps_mode", "cfr", "-g", "60",
+                    "-video_track_timescale", "90000", output,
                     "-map", "0:a:0" if audio else "1:a:0", "-vn",
                     "-af", audio_filter, "-t", str(length), "-c:a", "pcm_s16le",
                     "-ar", "48000", "-ac", "2", audio_output])
@@ -368,7 +384,7 @@ def render(doc, resolution, output_format="mp4"):
     overlay(design["caption"], "h*0.80")
     overlay(design["watermark"], "h*0.92", size=30)
     for track in doc["tracks"]:
-        if track.get("sourceClipId") or track["start"] >= total:
+        if track.get("sourceClipId") or (track["kind"] == "Captions" and track.get("sourceJob")) or track["start"] >= total:
             continue
         end = min(track["end"], total)
         if track["kind"] in ("Captions", "Overlay"):
@@ -406,7 +422,7 @@ def render(doc, resolution, output_format="mp4"):
         mix = "".join(f"[{label}]" for label in labels) + f"amix=inputs={len(labels)}:duration=first:normalize=0"
         if automatic:
             mix += ",loudnorm=I=-14:TP=-2:LRA=11,aresample=48000"
-        mix += ",alimiter=limit=0.95:level=false:latency=true"
+        mix += f",alimiter=limit=0.95:level=false:latency=true,apad,atrim=duration={total},asetpts=N/SR/TB"
         filters.append(mix + "[a]")
     if narration:
         filters.append("".join(narration) + f"amix=inputs={len(narration)}:normalize=0[narration]")
