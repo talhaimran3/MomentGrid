@@ -49,7 +49,7 @@ export default function Dashboard() {
   }
 
   const metrics = [
-    { name: 'Active projects', value: monitoring?.metrics?.projects, note: 'Saved Studio projects', icon: 'folder' },
+    { name: 'Saved projects', value: monitoring?.metrics?.projects, note: 'Saved Studio projects', icon: 'folder' },
     { name: 'Processing', value: monitoring?.metrics?.processing, note: 'Waiting or active jobs', icon: 'queue' },
     { name: 'Failed jobs', value: monitoring?.metrics?.failed, note: 'In the latest 500 recorded jobs', icon: 'check' },
     { name: 'Completion rate', value: monitoring?.metrics?.completionRate == null ? '—' : monitoring.metrics.completionRate + '%', note: 'Completed vs failed sampled jobs', icon: 'chart' }
