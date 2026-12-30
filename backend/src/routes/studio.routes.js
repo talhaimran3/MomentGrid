@@ -128,7 +128,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const { kind, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain, consent, rightsConfirmed } = req.body || {};
     const doc = item.document;
     const duration = validateDocument(doc);
-    if (!['render', 'transcription', 'extract', 'scenes', 'voiceover', 'moments'].includes(kind)) fail(400, 'Unsupported job.');
+    if (!['render', 'transcription', 'extract', 'scenes', 'voiceover', 'moments', 'ranking-commentary'].includes(kind)) fail(400, 'Unsupported job.');
     if (!['scenes', 'voiceover', 'moments'].includes(kind) && !duration) fail(400, 'Add a video or image before processing.');
     if (kind === 'voiceover' && (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000)) fail(400, 'Enter voiceover text between 1 and 5,000 characters.');
     if (['render', 'extract'].includes(kind) && ![720, 1080].includes(resolution)) fail(400, 'Unsupported resolution.');
@@ -152,13 +152,29 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
         if (!approvedChain.length || JSON.stringify(approvedChain) !== JSON.stringify(policy.chain)) fail(409, 'Refresh and review the saved AI chain.');
       }
     }
+    if (kind === 'ranking-commentary') {
+      if (doc.mode !== 'Ranking Videos') fail(400, 'Switch this project to Ranking Videos first.');
+      const ranked = doc.clips.filter(clip => !clip.role || clip.role === 'rank');
+      if (!ranked.length || ranked.length > 20) fail(400, 'Add between 1 and 20 ranked clips first.');
+      if (rightsConfirmed !== true) fail(400, 'Confirm you have permission to process every ranked clip.');
+      if (consent !== true) fail(400, 'Explicit consent is required before transcript text is sent to free AI providers.');
+      if (ranked.some(clip => {
+        const asset = doc.assets.find(item => item.id === clip.assetId);
+        return asset?.kind === 'image' && !clip.label?.trim() && !clip.caption?.trim();
+      })) fail(400, 'Add a label or caption to each image clip before generating commentary.');
+      approvedChain = validateChain(chain);
+      const policy = await getRoutingPolicy(db);
+      if (!approvedChain.length || JSON.stringify(approvedChain) !== JSON.stringify(policy.chain)) {
+        fail(409, 'Refresh and review the saved free AI chain in AI Models → Usage & fallback.');
+      }
+    }
     const id = randomUUID();
     await db.$transaction(async tx => {
       if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting', 'active', 'pausing', 'cancelling'] } } })) fail(409, 'A project job is already running.');
       if (await tx.studioJob.count({ where: { projectId: item.id, kind: { not: 'workflow-template' } } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
-    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText, ...(kind === 'moments' ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
+    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText, ...(['moments', 'ranking-commentary'].includes(kind) ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
     catch { await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { stage: 'Queue submission', code: 'QUEUE_UNAVAILABLE', detail: 'Queue unavailable. Check Redis and worker configuration.' } } } }); fail(503, 'Queue unavailable. Try again later.'); }
     res.json({ id });
   }));
