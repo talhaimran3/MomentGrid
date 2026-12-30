@@ -39,11 +39,26 @@ test('model output is validated and hashtags are appended to the upload descript
   assert.throws(() => parseSuggestions(JSON.stringify({ ...input, title: 'a'.repeat(101) })));
 });
 
+function renderFixture(projectId, id) {
+  return { projectId, id, kind:'render', state:'completed', result:{ size:3, quality:{
+    version:2, sources:[{id:randomUUID(),name:'video'}], blockers:[], warnings:[], duplicates:[],
+    narration:{required:false,audible:false}, truePeak:-2
+  } } };
+}
+
 function fixture() {
   const id = randomUUID();
   const record = { ...input, id, channelId: 'channel', status: 'QUEUED', approvedAt: new Date(), attemptCount: 0, mediaAsset: { sizeBytes: 3n, mimeType: 'video/mp4', storageKey: 'studio/export.mp4' } };
+  const render = renderFixture(randomUUID(), randomUUID());
+  record.owner = 'test@example.com';
+  record.mediaAsset.sourceReference = [render.projectId,render.id,render.id].join('/');
+  record.mediaAsset.storageKey = exportFiles(render)[0].key;
+  render.result.reviews = { [render.id]: { owner:record.owner, draftId:id, channelId:'channel',
+    approvedAt:record.approvedAt.toISOString(), thumbnailId:null,
+    permissions:[{id:render.result.quality.sources[0].id,basis:'original'}] } };
   const receipts = [];
   const db = {
+    studioJob: { async findFirst() { return render; } },
     publishingJob: {
       async updateMany({ where, data }) {
         if (where.status && where.status !== record.status) return { count: 0 };
@@ -60,7 +75,7 @@ function fixture() {
   };
   const storage = () => ({ async get() { return { Body: Readable.from([Buffer.from('mp4')]), ContentLength: 3 }; } });
   const job = { id: 'analysis-1', data: { id, provider: 'groq', model: 'test', context: '' }, async updateProgress() {} };
-  return { record, db, storage, job, receipts };
+  return { record, db, storage, job, receipts, render };
 }
 
 test('worker claims once, uploads approved metadata and persists receipt', async () => {
@@ -136,9 +151,17 @@ test('publishing routes require a signed session and session-bound mutation toke
   const session = jwt.sign({ email }, process.env.JWT_SECRET, { subject: 'owner', issuer: 'momentgrid', audience: 'momentgrid-app' });
   const token = createHmac('sha256', process.env.JWT_SECRET).update('publishing:' + session).digest('hex');
   const id = randomUUID(), projectId = randomUUID(), jobId = randomUUID();
+  const render = renderFixture(projectId,jobId);
+  const permissions = [{id:render.result.quality.sources[0].id,basis:'licensed'}];
   let status = 'DRAFT', queued = 0;
   const row = { id, owner: email, status, analysisState: 'idle', mediaAsset: { sourceReference: projectId + '/' + jobId + '/' + jobId, storageKey: 'studio/export.mp4', sizeBytes: 3n, originalFileName: 'Video' } };
+  row.mediaAsset.storageKey = exportFiles(render)[0].key;
   const db = {
+    async $transaction(callback) { return callback(db); },
+    studioJob: {
+      async findFirst() { return render; },
+      async updateMany({data}) { Object.assign(render,data); return {count:1}; }
+    },
     publishingJob: {
       async findFirst({ where }) { return where.owner === email && where.id === id ? { ...row, status } : null; },
       async updateMany({ data }) { if (status !== 'DRAFT') return { count: 0 }; status = data.status || status; return { count: 1 }; }
@@ -161,11 +184,43 @@ test('publishing routes require a signed session and session-bound mutation toke
     assert.equal((await post(allowed,{ ...input, approval:false, channelId:'channel' })).status,400);
     assert.equal((await post(allowed,{ ...input, channelId:'other' })).status,409);
     assert.equal(queued,0);
-    assert.equal((await post(allowed,{ ...input, channelId:'channel' })).status,200);
+    assert.equal((await post(allowed,{ ...input, channelId:'channel' })).status,400);
+    assert.equal(queued,0);
+    assert.equal((await post(allowed,{ ...input, permissions, channelId:'channel' })).status,200);
+    assert.deepEqual(render.result.reviews[jobId].permissions, permissions);
     assert.equal((await post(allowed,{ ...input, channelId:'channel' })).status,409);
     assert.equal(queued,1);
   } finally {
     await new Promise(resolve => server.close(resolve));
     if (old === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = old;
   }
+});
+
+test('worker stops before external access if review or technical checks are invalid', async () => {
+  for (const change of [
+    result => { delete result.reviews; },
+    result => { delete result.quality; },
+    result => { result.quality.narration.required = true; },
+    result => { result.quality.truePeak = 0; },
+    result => { result.quality.sources[0].id = randomUUID(); },
+    result => { result.quality.blockers.push('Corrupt output'); }
+  ]) {
+    const {record,db,job,render} = fixture();
+    change(render.result);
+    let calls = 0;
+    const external = () => { calls++; };
+    await assert.rejects(processPublishingUpload(job,db,external,external));
+    assert.equal(calls,0);
+    assert.equal(record.status,'FAILED');
+  }
+});
+
+test('permissions cover every distinct source and custom thumbnail exactly once', async () => {
+  const {checkPermissions} = await import('../src/services/quality-control.js');
+  const report = { sources:[{id:'video'},{id:'voice'}] };
+  const entries = ['video','voice','image'].map(id => ({id,basis:'licensed'}));
+  assert.deepEqual(checkPermissions(report,'image',entries),entries);
+  assert.throws(() => checkPermissions(report,'image',entries.slice(0,2)));
+  assert.throws(() => checkPermissions(report,'image',[entries[0],entries[1],entries[1]]));
+  assert.throws(() => checkPermissions(report,'image',[entries[0],entries[1],{id:'image',basis:'unknown'}]));
 });

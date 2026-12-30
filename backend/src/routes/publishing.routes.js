@@ -1,3 +1,4 @@
+import { checkPermissions, reviewExport } from '../services/quality-control.js';
 import { Router } from 'express';
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import prisma from '../config/prisma.js';
@@ -119,7 +120,8 @@ export function createPublishingRouter(db = prisma, storage = createR2Storage, q
     const metadata = validateMetadata(req.body, Date.now(), approving);
     const projectId = job.mediaAsset.sourceReference?.split('/')[0];
     const project = await db.studioProject.findFirst({ where: { id: projectId, owner: owner(req) }, include: { assets: true } });
-    if (!project || !await storage().head(job.mediaAsset.storageKey)) fail(409, 'Source export no longer exists.');
+    const head = project && await storage().head(job.mediaAsset.storageKey);
+    if (!head || head.ContentLength !== Number(job.mediaAsset.sizeBytes)) fail(409, 'Source export no longer exists.');
     const thumbnail = req.body.thumbnailId ? thumbnailFiles(project).find(f => f.id === req.body.thumbnailId) : null;
     if (req.body.thumbnailId && !thumbnail) fail(400, 'Invalid thumbnail.');
     const data = { ...metadata, thumbnailKey: thumbnail?.key || null };
@@ -128,8 +130,24 @@ export function createPublishingRouter(db = prisma, storage = createR2Storage, q
       if (!channel || channel.channelId !== req.body.channelId || !channel.scopes.split(/\s+/).includes('https://www.googleapis.com/auth/youtube.upload')) fail(409, 'Channel changed or upload permission missing. Reconnect and review.');
       data.channelId = channel.channelId; data.approvedAt = new Date(); data.status = 'QUEUED';
     }
-    const changed = await db.publishingJob.updateMany({ where: { id: job.id, status: 'DRAFT', analysisState: { notIn: ['queued','running'] } }, data });
-    if (!changed.count) fail(409, 'Draft is no longer editable.');
+    async function save(tx) {
+      if (approving) {
+        const { job: render, file, thumbnailId } = await reviewExport(tx, job, data.thumbnailKey);
+        const permissions = checkPermissions(file.quality, thumbnailId, req.body.permissions);
+        const review = { draftId: job.id, owner: job.owner, channelId: data.channelId,
+          approvedAt: data.approvedAt.toISOString(), thumbnailId, permissions };
+        const reviews = { ...render.result.reviews, [file.id]: review };
+        const saved = await tx.studioJob.updateMany({
+          where: { id: render.id, state: 'completed', result: { equals: render.result } },
+          data: { result: { ...render.result, reviews } }
+        });
+        if (!saved.count) fail(409, 'Export changed. Refresh and review again.');
+      }
+      const changed = await tx.publishingJob.updateMany({ where: { id: job.id, status: 'DRAFT', analysisState: { notIn: ['queued','running'] } }, data });
+      if (!changed.count) fail(409, 'Draft is no longer editable.');
+    }
+    if (approving) await db.$transaction(save);
+    else await save(db);
     if (approving) {
       try { await queue().add('publishing-upload', { id: job.id }, { jobId: 'publish-' + job.id, attempts: 1 }); }
       catch { await db.publishingJob.updateMany({ where: { id: job.id, status: 'QUEUED' }, data: { status: 'FAILED', errorMessage: 'Queue submission could not be confirmed. Check worker status before retrying.' } }); fail(503, 'Upload queue unavailable. Check history before retrying.'); }

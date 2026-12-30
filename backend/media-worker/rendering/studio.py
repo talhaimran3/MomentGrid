@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import wave
-from quality_control import measure
+from quality_control import measure, duplicate_pairs, check_narration
 
 FFMPEG = os.environ.get("FFMPEG_PATH", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE_PATH", "ffprobe")
@@ -138,6 +138,7 @@ def render(doc, resolution, output_format="mp4"):
     sources = inspect_sources(doc)
     automatic = design.get("autoMix", False)
     voices = []
+    narration = []
     width, height = {"9:16": (resolution, resolution * 16 // 9),
                      "16:9": (resolution * 16 // 9, resolution),
                      "1:1": (resolution, resolution)}[design["ratio"]]
@@ -343,10 +344,16 @@ def render(doc, resolution, output_format="mp4"):
             delay = round(track["start"] * 1000)
             filters.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,"
                            f"volume={track['volume']/100},adelay={delay}:all=1[a{i}]")
-            if automatic and track["kind"] == "Voiceover" and track["volume"] > 0:
-                voices.append(f"a{i}")
+            if track["kind"] == "Voiceover" and track["volume"] > 0:
+                filters[-1] += f";[a{i}]asplit=2[mix{i}][voice{i}]"
+                narration.append(f"[voice{i}]")
+                label = f"mix{i}"
             else:
-                labels.append(f"a{i}")
+                label = f"a{i}"
+            if automatic and track["kind"] == "Voiceover" and track["volume"] > 0:
+                voices.append(label)
+            else:
+                labels.append(label)
     captions = transcript_filter(doc, width, height, resolution)
     if captions:
         video_filters.append(captions)
@@ -364,6 +371,8 @@ def render(doc, resolution, output_format="mp4"):
             mix += ",loudnorm=I=-14:TP=-2:LRA=11,aresample=48000"
         mix += ",alimiter=limit=0.95:level=false:latency=true"
         filters.append(mix + "[a]")
+    if narration:
+        filters.append("".join(narration) + f"amix=inputs={len(narration)}:normalize=0[narration]")
     if filters:
         args += ["-filter_complex", ";".join(filters)]
     args += ["-map", "[v]" if video_filters else "0:v", "-map", "[a]" if automatic or len(labels) > 1 else "1:a",
@@ -375,10 +384,31 @@ def render(doc, resolution, output_format="mp4"):
         args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "output.mp4"]
     else:
         raise ValueError("Unsupported output format")
+    if narration:
+        args += ["-map", "[narration]", "-t", str(total), "-ar", "16000", "-ac", "1",
+                 "-c:a", "pcm_s16le", "narration.wav"]
     run(args)
     path = "output." + output_format
     verify_export(path, width, height, rendered_frames)
     report = measure(FFMPEG, path, doc)
+    report["version"] = 2
+    report["duplicates"] = duplicate_pairs(FFMPEG, doc["clips"], segments)
+    report["blockers"] = []
+    required = design.get("requireNarration", False)
+    audible = bool(narration) and check_narration("narration.wav") and report["truePeak"] is not None
+    report["narration"] = {"required": required, "audible": audible}
+    if required and not audible:
+        report["blockers"].append("Required voiceover is missing, muted or too quiet. Check the Voiceover track and render again.")
+    elif narration and not audible:
+        report["warnings"].append("Check the quiet or silent voiceover.")
+    if report["truePeak"] is not None and report["truePeak"] >= 0:
+        report["blockers"].append("Possible audio clipping. Reduce volume or enable automatic mixing and render again.")
+    for first, second in report["duplicates"]:
+        report["warnings"].append(f"Clips {first} and {second} look similar. Review before publishing.")
+    used = {c["assetId"] for c in doc["clips"]}
+    used.update(t["assetId"] for t in doc["tracks"] if t["kind"] in ("Audio", "Voiceover")
+                and t["start"] < total and t["volume"] > 0)
+    report["sources"] = [{"id": a["id"], "name": a["name"]} for a in doc["assets"] if a["id"] in used]
     Path("quality.json").write_text(json.dumps(report), encoding="utf-8")
 
 

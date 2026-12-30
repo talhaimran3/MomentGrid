@@ -50,6 +50,16 @@ function DraftEditor({ job, channel, source, refresh }) {
   const [useFallback, setUseFallback] = useState(false);
   const [fallbackChain, setFallbackChain] = useState([]);
   const [approval, setApproval] = useState(false);
+  const [bases, setBases] = useState({});
+  const report = source?.quality;
+  const sources = [...(report?.sources || [])];
+  const thumbnail = source?.thumbnails.find(item => item.id === form.thumbnailId);
+  if (thumbnail && !sources.some(item => item.id === thumbnail.id)) {
+    sources.push({id: thumbnail.id, name: 'Thumbnail · ' + thumbnail.label});
+  }
+  const permissions = sources.map(item => ({id: item.id, basis: bases[item.id]}));
+  const blocked = report?.version !== 2 || report.blockers.length > 0 || !sources.length ||
+    permissions.some(item => !item.basis) || (form.thumbnailId && !thumbnail);
   const [rights, setRights] = useState(false);
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
@@ -87,7 +97,7 @@ function DraftEditor({ job, channel, source, refresh }) {
         scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : null,
         madeForKids: form.madeForKids === '' ? null : form.madeForKids === 'true',
         containsSyntheticMedia: form.containsSyntheticMedia === '' ? null : form.containsSyntheticMedia === 'true',
-        approval, rightsConfirmed: rights, channelId: channel?.channelId
+        permissions, approval, rightsConfirmed: rights, channelId: channel?.channelId
       };
       await updateDraft(job.id, action, body);
       setNotice(action === 'save' ? 'Draft saved.' : action === 'analyze' ? 'Analysis queued.' : 'Approved and queued for upload.');
@@ -139,9 +149,27 @@ function DraftEditor({ job, channel, source, refresh }) {
       <label>Schedule (local time; optional)<input type="datetime-local" value={form.scheduledAt} onChange={e => { change('scheduledAt', e.target.value); if (e.target.value) change('privacyStatus','PRIVATE'); }}/></label>
       <p>Scheduled uploads are submitted privately with YouTube's scheduled publication time. Allow enough time for upload and processing.</p>
       {job.status === 'DRAFT' && <>
+        <h3>Export review</h3>
+        {report?.version !== 2 && <p className="pub-error">Render again in Studio to generate the source list and quality report.</p>}
+        {report?.blockers?.map(message => <p className="pub-error" key={message}>{message}</p>)}
+        {report?.warnings?.map((message,i) => <p key={i}>{message}</p>)}
+        {sources.length > 0 && <p>Confirm each source. These selections are recorded when you approve the upload.</p>}
+        {sources.map((item,i) => <label key={item.id}>{i + 1}. {item.name}
+          <select value={bases[item.id] || ''} onChange={e => {
+            setBases({...bases,[item.id]:e.target.value});
+            setApproval(false);
+            setRights(false);
+          }}>
+            <option value="">Select permission</option>
+            <option value="original">I own this material</option>
+            <option value="licensed">Licensed for this use</option>
+            <option value="authorized">Rights holder authorized this use</option>
+            <option value="public-domain">Public domain</option>
+          </select>
+        </label>)}
         <label className="pub-check"><input type="checkbox" checked={rights} onChange={e => { setRights(e.target.checked); setApproval(false); }}/> I have permission to publish this video and all included material.</label>
         <label className="pub-check"><input type="checkbox" checked={approval} onChange={e => setApproval(e.target.checked)}/> I reviewed and approve uploading this video and metadata to {channel?.channelTitle || 'my connected YouTube channel'}.</label>
-        <div className="pub-actions"><button className="mg-secondary-button" onClick={() => act('save')}>Save draft</button><button className="mg-primary-button" disabled={!approval || !rights || !channel || !form.title.trim() || form.madeForKids === '' || form.containsSyntheticMedia === ''} onClick={() => act('approve')}>{form.scheduledAt ? 'Approve & schedule' : 'Approve & upload'}</button></div>
+        <div className="pub-actions"><button className="mg-secondary-button" onClick={() => act('save')}>Save draft</button><button className="mg-primary-button" disabled={blocked || !approval || !rights || !channel || !form.title.trim() || form.madeForKids === '' || form.containsSyntheticMedia === ''} onClick={() => act('approve')}>{form.scheduledAt ? 'Approve & schedule' : 'Approve & upload'}</button></div>
       </>}
     </fieldset>
     {job.errorMessage && <p className="pub-error" role="alert">{job.errorMessage}</p>}

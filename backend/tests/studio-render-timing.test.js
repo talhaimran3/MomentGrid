@@ -89,6 +89,7 @@ test('automatic voiceover mix and grouped captions render in MP4 and WebM', opti
     ffmpeg(cwd, ['-f','lavfi','-i','sine=frequency=880:duration=2','-f','wav','media-voice']);
     const doc = document([4]);
     doc.design.autoMix = true;
+    doc.design.requireNarration = true;
     doc.design.captions = {grouping:'phrase'};
     doc.tracks = [
       {kind:'Voiceover',assetId:'voice',start:1,end:3,offset:0,volume:100},
@@ -100,6 +101,7 @@ test('automatic voiceover mix and grouped captions render in MP4 and WebM', opti
       execFileSync('python',[renderer,'180',format],{cwd});
       const report = JSON.parse(await readFile(join(cwd,'quality.json'),'utf8'));
       assert.ok(Number.isFinite(report.lufs) && Number.isFinite(report.truePeak));
+      assert.equal(report.narration.audible,true);
       const samples = ffmpeg(cwd,['-i','output.' + format,'-vn','-ac','1','-ar','8000','-f','s16le','-']);
       function amplitude(start, frequency) {
         let x = 0, y = 0;
@@ -138,6 +140,30 @@ test('black frozen footage is flagged but a deliberate still stays unflagged', o
     render(cwd);
     const still = JSON.parse(await readFile(join(cwd,'quality.json'),'utf8'));
     assert.deepEqual(still.warnings,[]);
+  } finally {
+    await rm(cwd,{recursive:true,force:true});
+  }
+});
+
+test('re-encoded copies are flagged and background audio cannot satisfy required narration', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-sources-'));
+  try {
+    ffmpeg(cwd, ['-f','lavfi','-i','testsrc2=size=320x240:rate=30:duration=2',
+      '-f','lavfi','-i','sine=frequency=440:duration=2','-threads','1','-c:v','libx264','-c:a','aac','-f','mp4','media-0']);
+    ffmpeg(cwd, ['-i','media-0','-vf','scale=160:120','-threads','1','-crf','25','-f','mp4','media-1']);
+    ffmpeg(cwd, ['-f','lavfi','-i','anullsrc=r=48000:cl=mono','-t','1','-f','wav','media-voice']);
+    const doc = document([2,2]);
+    doc.assets.push({id:'voice',kind:'audio',name:'silent.wav',duration:1});
+    doc.design.requireNarration = true;
+    doc.tracks = [{kind:'Voiceover',assetId:'voice',start:0,end:1,volume:100,offset:0}];
+    await writeFile(join(cwd,'document.json'),JSON.stringify(doc));
+    render(cwd);
+    const report = JSON.parse(await readFile(join(cwd,'quality.json'),'utf8'));
+    assert.ok(Number.isFinite(report.truePeak));
+    assert.equal(report.narration.audible,false);
+    assert.match(report.blockers.join(' '), /Required voiceover/);
+    assert.deepEqual(report.duplicates,[[1,2]]);
+    assert.deepEqual(report.sources.map(item => item.id),['0','1','voice']);
   } finally {
     await rm(cwd,{recursive:true,force:true});
   }

@@ -85,6 +85,7 @@ export function validateDocument(doc) {
     color(design.background) && color(design.textColor) && text(design.title, 100) &&
     text(design.caption, 180) && text(design.watermark, 50) && number(design.fontSize, 24, 96) &&
     number(design.volume, 0, 100) && typeof design.muted === 'boolean');
+  check(design.requireNarration === undefined || typeof design.requireNarration === 'boolean');
   check(design.autoMix === undefined || typeof design.autoMix === 'boolean');
   if (design.captions !== undefined) {
     const s = design.captions;

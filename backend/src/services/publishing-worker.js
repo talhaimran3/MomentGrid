@@ -1,3 +1,4 @@
+import { verifyApproval } from './quality-control.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -108,6 +109,7 @@ export async function processPublishingUpload(job, db = prisma, makeStorage = cr
     const connection = await db.youtubeConnection.findUnique({ where: { id: 'owner' } });
     if (!connection || connection.channelId !== record.channelId) throw new Error('Connected channel changed. Review before publishing.');
     if (record.scheduledAt && record.scheduledAt <= new Date(Date.now() + 60000)) throw new Error('Schedule expired before upload. No video was submitted.');
+    await verifyApproval(db, record);
     const youtube = await makeYoutube(connection);
     const channels = await youtube.channels.list({ part: ['id'], mine: true, maxResults: 50 });
     if (!channels.data.items?.some(c => c.id === record.channelId)) throw new Error('Connected channel could not be verified.');

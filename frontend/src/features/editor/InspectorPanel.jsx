@@ -47,8 +47,10 @@ function JobPanel({ job, jobs, busy, onJobSelect, onRefreshJob, onApply, onCance
       {job.kind === 'moments' && job.state === 'completed' && <p className="studio-muted studio-small">{job.result?.candidates?.length || 0} speech candidates. Open Clipping to review.</p>}
       {job.kind === 'scenes' && job.state === 'completed' && <p className="studio-muted studio-small">{job.result?.scenes?.length || 0} scenes detected. Open Clipping to review.</p>}
       {[job.result?.quality, ...(job.result?.files || []).map(file => file.quality)].filter(Boolean).map((report,i) =>
-        <details key={i}><summary>Export {i+1} · {report.warnings.length ? 'Review' : 'Technical checks passed'}</summary>
+        <details key={i}><summary>Export {i+1} · {report.blockers?.length ? 'Publishing blocked' : report.warnings.length ? 'Review' : 'Technical checks passed'}</summary>
           <p>Audio {report.lufs ?? '—'} LUFS · {report.truePeak ?? '—'} dBTP</p>
+          {report.blockers?.map(message => <p key={message}>{message}</p>)}
+          {report.narration && <p>Voiceover signal {report.narration.audible ? 'detected' : 'not detected'}</p>}
           {report.warnings.map((warning,index) => <p key={index}>{warning}</p>)}
         </details>)}
       {job.downloadUrl && <a className="studio-button" href={job.downloadUrl} target="_blank" rel="noreferrer">Download MP4</a>}
@@ -180,6 +182,7 @@ export default function InspectorPanel({ asset, clip, updateClip, patchClip, mod
         </PropertySection>
         <PropertySection title="Project audio" value={design.muted ? 'Muted' : design.volume + '%'} {...section('Project', 'audio')}>
           <label className="studio-check"><input type="checkbox" checked={design.muted} onChange={e => change('muted', e.target.checked)}/> Mute video</label>
+          <label><input type="checkbox" checked={!!design.requireNarration} onChange={e => change('requireNarration',e.target.checked)}/> Require voiceover to publish</label>
           <label><input type="checkbox" checked={!!design.autoMix} onChange={e => change('autoMix',e.target.checked)}/> Automatic export mix</label>
           <p className="studio-muted studio-small">Lowers video audio under voiceover and targets −14 LUFS on export. Preview uses manual levels.</p>
           <Slider label="Video volume" value={design.volume} onChange={value => change('volume', value)}/>

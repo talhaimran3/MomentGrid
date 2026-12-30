@@ -50,3 +50,59 @@ def measure(ffmpeg, path, doc):
             if not any(a - 0.05 <= start < b for a, b in stills):
                 warnings.append(f"Check black footage at {start:.2f}s.")
     return {"lufs": loudness, "truePeak": peak, "warnings": warnings[:20]}
+
+
+def fingerprint(frame):
+    # Horizontal brightness differences are less sensitive to compression than exact pixels.
+    if max(frame) - min(frame) < 16:
+        return None
+    bits = 0
+    for row in range(8):
+        for col in range(8):
+            i = row * 9 + col
+            bits = (bits << 1) | (frame[i] > frame[i + 1])
+    return bits
+
+
+def duplicate_pairs(ffmpeg, clips, segments):
+    if len(clips) < 2:
+        return []
+    # Sample five points per clip from the normalized timeline before global overlays.
+    result = subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-threads", "2",
+                             "-i", "joined.mp4", "-an", "-filter_threads", "1", "-vf",
+                             "scale=9:8:flags=area,format=gray", "-fps_mode", "passthrough",
+                             "-f", "rawvideo", "-"], timeout=300, check=True, capture_output=True)
+    offset = 0
+    samples = []
+    matches = []
+    for i, (_, _, count) in enumerate(segments):
+        frames = []
+        for point in (1, 3, 5, 7, 9):
+            start = (offset + count * point // 10) * 72
+            frame = result.stdout[start:start + 72]
+            if len(frame) != 72:
+                raise ValueError("Incomplete duplicate check")
+            frames.append(fingerprint(frame))
+        offset += count
+        for j, previous in enumerate(samples):
+            similar = sum(a is not None and b is not None and (a ^ b).bit_count() <= 6
+                          for a, b in zip(frames, previous))
+            if similar >= 4:
+                matches.append([j + 1, i + 1])
+                break
+        samples.append(frames)
+    return matches
+
+
+def check_narration(path):
+    import array
+    import wave
+    with wave.open(path, "rb") as voice:
+        # Require signal in at least one 50 ms window. Ignore isolated clicks and noise floor.
+        while True:
+            data = voice.readframes(800)
+            if not data:
+                return False
+            samples = array.array("h", data)
+            if sum(x*x for x in samples) / len(samples) > 104**2:
+                return True
