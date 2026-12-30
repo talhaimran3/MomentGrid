@@ -205,6 +205,7 @@ export function createAIRouter(env = process.env, service, db) {
       res.json({
         notifications,
         unreadCount,
+        csrfToken: csrfToken(req),
         worker,
         metrics: {
           projects: projects.length,
