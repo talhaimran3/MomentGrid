@@ -158,6 +158,9 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       if (!ranked.length || ranked.length > 20) fail(400, 'Add between 1 and 20 ranked clips first.');
       if (rightsConfirmed !== true) fail(400, 'Confirm you have permission to process every ranked clip.');
       if (consent !== true) fail(400, 'Explicit consent is required before transcript text is sent to free AI providers.');
+      if (ranked.some(clip => !item.assets.some(asset => asset.id === clip.assetId && asset.ready !== false))) {
+        fail(409, 'Upload every ranked source to the project before generating commentary.');
+      }
       if (ranked.some(clip => {
         const asset = doc.assets.find(item => item.id === clip.assetId);
         return asset?.kind === 'image' && !clip.label?.trim() && !clip.caption?.trim();
