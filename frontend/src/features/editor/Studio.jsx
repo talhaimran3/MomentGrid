@@ -142,28 +142,34 @@ export default function Studio() {
       if (!imported?.added || !imported.assets?.[0]) throw new Error('The generated voiceover could not be added. Check the media library limit.');
       if (rankingVoiceoverPending.current) {
         const voiceAsset = imported.assets[0];
-        addVoiceoverAsset(voiceAsset.id, voiceAsset, true);
+        if (duration <= 0 || tracks.length >= 1000) throw new Error('No available timeline space for the generated voiceover.');
+        const voiceTrack = {
+          id: crypto.randomUUID(), kind: 'Voiceover', assetId: voiceAsset.id,
+          start: 0, end: Math.min(duration, voiceAsset.duration), offset: 0, volume: 100
+        };
         const words = (job.result?.segments || []).flatMap(segment => segment.words || []);
-        const captionTracks = words
-          .filter(word => typeof word.text === 'string' && word.text.trim() &&
-            Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start &&
-            word.start < duration)
+        const timedWords = words.filter(word => typeof word.text === 'string' && word.text.trim() &&
+          Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start && word.start < duration);
+        const captionLimit = Math.max(0, 999 - tracks.length);
+        const captionTracks = timedWords.slice(0, captionLimit)
           .map(word => ({
             id: crypto.randomUUID(), kind: 'Captions', sourceJob: job.id,
             text: word.text.trim().slice(0, 180), start: Math.max(0, word.start),
             end: Math.min(duration, word.end)
           }))
           .filter(track => track.end > track.start);
-        if (captionTracks.length) setTracks(previous => [...previous, ...captionTracks]);
+        setTracks(previous => [...previous, voiceTrack, ...captionTracks]);
         rankingVoiceoverPending.current = false;
         const overrun = voiceAsset.duration > duration + 0.1;
         const captionNotice = job.result?.captionWarning
           ? ' ' + job.result.captionWarning
-          : captionTracks.length
-            ? ' Word-level captions were added from local Whisper timestamps.'
-            : ' No word-level captions were added; check the local Whisper model.';
-        setNotice('Piper voiceover was imported and added to the Voiceover timeline lane.' +
-          (overrun ? ' It is longer than the current video timeline, so extend the video or trim the narration before export.' : '') +
+          : !captionTracks.length
+            ? ' No word-level captions were added; check the local Whisper model.'
+            : captionTracks.length < timedWords.length
+              ? ' Captions were added up to the Studio track limit.'
+              : ' Word-by-word captions were added from local Whisper timestamps.';
+        setNotice('Piper voiceover and captions were added to the editable timeline.' +
+          (overrun ? ' Narration is longer than the video timeline and will be cut off; extend the video or shorten the script before export.' : '') +
           captionNotice);
       } else {
         setNotice('English voiceover generated and added to your media library.');
