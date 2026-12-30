@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createAIConversation, createAIConversation as createConversation,
+  createAIConversation as createConversation,
   deleteAIConversation, getAIConversation, getAIProviders, getAIUsage,
   getAIModels, listAIConversations, sendAIChatMessage
 } from '../../api/ai.js';
@@ -15,7 +15,7 @@ const toolLabels = {
   get_ai_usage: 'AI usage'
 };
 
-function quotaFor(providerId, modelId, usage, providerInfo) {
+export function quotaFor(providerId, modelId, usage, providerInfo) {
   if (!usage || !providerId || !modelId) return { percent: null, title: 'Quota not loaded', detail: 'Choose a model to see its usage.' };
   const rows = (usage.groups || []).filter(row => row.provider === providerId && row.model === modelId);
   const tokens = rows.reduce((sum, row) => sum + (row.totalTokens || 0), 0);
@@ -221,8 +221,8 @@ export default function AssistantPage() {
     setError('');
     setNotice('');
     setDraft('');
+    let conversationId = activeId;
     try {
-      let conversationId = activeId;
       if (!conversationId) {
         const created = await createConversation({ provider: selectedProvider, model: selectedModel, consent: true }, csrfToken);
         conversationId = created.conversation.id;
@@ -242,8 +242,8 @@ export default function AssistantPage() {
       getAIUsage().then(setUsage).catch(() => {});
     } catch (err) {
       setError(err.message || 'The assistant could not complete this reply.');
-      if (activeId) {
-        getAIConversation(activeId).then(data => setMessages(data.conversation.messages || [])).catch(() => {});
+      if (conversationId) {
+        getAIConversation(conversationId).then(data => setMessages(data.conversation.messages || [])).catch(() => {});
       }
     } finally {
       setSending(false);
