@@ -102,16 +102,20 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
   const settings = { ...rankingDefaults, ...design.ranking };
   const ranked = clips.filter(c => c.rank).slice().sort((a,b) => a.rank-b.rank);
   const revealed = new Set(clips.slice(0, rank + 1).map(c => c.id));
-  const frameStyle = isRank ? { top: settings.videoTop + '%', height: settings.videoHeight + '%', bottom: 'auto' } : {};
+  const frameStyle = isRank ? { top: settings.videoTop + '%', bottom: 'auto', left: settings.videoLeft + '%', right: settings.videoRight + '%', height: settings.videoHeight + '%' } : {};
   const crop = (clip?.cropX ?? 50) + '% ' + (clip?.cropY ?? 50) + '%';
   const elapsed = position / (clip?.speed || 1);
   const length = duration / (clip?.speed || 1);
   const fadeTime = Math.min(0.25, length / 3);
   const opacity = clip?.fade && fadeTime > 0 ? Math.min(1, elapsed / fadeTime, Math.max(0, length - elapsed) / fadeTime) : 1;
-  const mediaStyle = { objectFit: clip?.fit || design.fit, objectPosition: crop,
+  const mediaStyle = { objectFit: isRank && settings.videoFit ? settings.videoFit : clip?.fit || design.fit, objectPosition: crop,
     transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: crop, opacity };
-  const listSpace = settings.videoTop > settings.listTop ? settings.videoTop - settings.listTop : 100 - settings.listTop;
-  const fontSize = Math.min(settings.fontSize / 1080 * 100, listSpace / Math.max(1, ranked.length) * (design.ratio === '9:16' ? 16/9 : design.ratio === '16:9' ? 9/16 : 1) * 0.85);
+  const listBottom = Number.isFinite(settings.listBottom) ? settings.listBottom : settings.videoTop > settings.listTop ? settings.videoTop : 100;
+  const listSpace = Math.max(0, listBottom - settings.listTop);
+  const aspectHeight = design.ratio === '9:16' ? 16/9 : design.ratio === '16:9' ? 9/16 : 1;
+  const rowGap = settings.listSpacing * aspectHeight;
+  const rowSpace = Math.max(0, (listSpace - settings.listSpacing * Math.max(0, ranked.length - 1)) / Math.max(1, ranked.length));
+  const fontSize = Math.min(settings.fontSize / 1080 * 100, rowSpace * aspectHeight * 0.85);
   return (
     <section className="studio-preview studio-panel" aria-label="Video preview">
       <div className="studio-panel-heading"><span className="studio-panel-mark">◫</span><h2>Preview</h2><span className="studio-preview-ratio">{design.ratio}</span></div>
@@ -135,10 +139,10 @@ export default function VideoPreview({ asset, clip, position, onPosition, seekRe
           {asset && isRank && <>
             {design.typography ? <TitleText design={design} top={2.5}/> : <div className="studio-ranked-title" style={{ color: design.textColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{design.title}</div>}
             <div className="studio-ranked-highlight" style={{ color: settings.activeColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{settings.highlight}</div>
-            <div className="studio-ranking-list" style={{ top: settings.listTop + '%', fontFamily: settings.font, fontSize: fontSize + 'cqw' }}>
+            <div className="studio-ranking-list" style={{ top: settings.listTop + '%', bottom: (100 - listBottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: settings.font, fontSize: fontSize + 'cqw' }}>
               {ranked.map(item => {
                 const visible = !settings.reveal || revealed.has(item.id);
-                return <div key={item.id} style={{ color: item.id === clip.id ? settings.activeColor : visible ? settings.listColor : settings.hiddenColor }}>
+                return <div key={item.id} style={{ color: item.id === clip.id ? settings.activeColor : visible ? settings.listColor : settings.hiddenColor, marginBottom: rowGap + 'cqw' }}>
                   #{item.rank}{visible ? '  ' + (item.label || assets.find(a => a.id === item.assetId)?.name || 'Clip') : ''}
                 </div>;
               })}
