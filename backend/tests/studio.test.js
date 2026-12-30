@@ -24,7 +24,8 @@ test('Studio validates trims, audio bounds, and rejects render injection', () =>
     doc => { doc.tracks[0].offset = 1; },
     doc => { doc.design.fit = 'cover;movie=/etc/passwd'; },
     doc => { doc.assets[0].id = '../../etc/passwd'; },
-    doc => { doc.design.background = 'red:movie'; }
+    doc => { doc.design.background = 'red:movie'; },
+    doc => { doc.clips[0].commentary = 'x'.repeat(181); }
   ]) {
     const doc = document();
     mutate(doc);
