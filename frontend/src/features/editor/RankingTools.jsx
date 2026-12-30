@@ -1,9 +1,15 @@
 import { useState } from 'react';
+import { getAIUsage } from '../../api/ai.js';
 import { clipDuration, rankingDefaults } from './studio-tools.js';
 
-export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration }) {
+export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, onGenerateVoiceover, voiceoverBusy }) {
   const [dragId, setDragId] = useState(null);
   const [target, setTarget] = useState(60);
+  const [chain, setChain] = useState([]);
+  const [chainLoading, setChainLoading] = useState(false);
+  const [chainError, setChainError] = useState('');
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
+  const [transcriptConsent, setTranscriptConsent] = useState(false);
   const ranking = { ...rankingDefaults, ...design.ranking };
   const ranked = clips.filter(c => c.rank);
   const listBottom = Number.isFinite(ranking.listBottom)
@@ -13,6 +19,25 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
   function change(key, value) {
     setDesign(previous => ({ ...previous, ranking: { ...rankingDefaults, ...previous.ranking, [key]: value } }));
   }
+  async function loadApprovedChain() {
+    setChainLoading(true);
+    setChainError('');
+    setTranscriptConsent(false);
+    try {
+      const usage = await getAIUsage();
+      setChain(usage.policy?.chain || []);
+      if (!usage.policy?.chain?.length) setChainError('No free AI models are configured. Add them in AI Models → Usage & fallback.');
+    } catch (error) {
+      setChain([]);
+      setChainError(error.message || 'Could not load the approved free AI chain.');
+    } finally {
+      setChainLoading(false);
+    }
+  }
+  const commentaryJob = job?.kind === 'ranking-commentary' ? job : null;
+  const commentaryResult = commentaryJob?.state === 'completed' ? commentaryJob.result : null;
+  const canGenerateCommentary = ranked.length > 0 && ranked.length <= 20 && chain.length > 0 &&
+    rightsConfirmed && transcriptConsent && !busy && !chainLoading;
   return <div className="studio-tool-stack">
     <h3>Playback order</h3>
     <div className="studio-tool-actions">
@@ -42,6 +67,29 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
       <input className="studio-input" aria-label="Rank label" placeholder="Rank label" maxLength={60} value={clip.label || ''} onChange={e => onPatch(clip.id, { label: e.target.value })}/>
       <input className="studio-input" aria-label="Clip caption" placeholder="Clip caption" maxLength={180} value={clip.caption || ''} onChange={e => onPatch(clip.id, { caption: e.target.value })}/>
     </div>)}
+    <h3>AI hook and clip commentary</h3>
+    <p className="studio-muted studio-small">Uses locally transcribed speech plus your clip labels and captions. It does not visually understand the footage or predict virality.</p>
+    <button className="studio-button" disabled={busy || chainLoading} onClick={loadApprovedChain}>{chainLoading ? 'Loading approved AI chain…' : 'Load approved free AI chain'}</button>
+    {chain.map(item => <small key={item.provider + ':' + item.model}>{item.provider} · {item.model}</small>)}
+    {chainError && <p className="studio-error" role="alert">{chainError}</p>}
+    <label className="studio-check"><input type="checkbox" checked={rightsConfirmed} onChange={event => setRightsConfirmed(event.target.checked)}/> I have permission to process every ranked clip.</label>
+    <label className="studio-check"><input type="checkbox" checked={transcriptConsent} onChange={event => setTranscriptConsent(event.target.checked)} disabled={!chain.length}/> I consent to sending the locally transcribed words and clip labels/captions to these approved free AI providers.</label>
+    <button className="studio-button studio-primary" disabled={!canGenerateCommentary} onClick={() => onGenerateCommentary({ rightsConfirmed, consent: true, chain })}>Generate hook and commentary</button>
+    {commentaryJob?.state === 'waiting' || commentaryJob?.state === 'active'
+      ? <p className="studio-muted studio-small" role="status">Generating ranking commentary… {commentaryJob.progress || 0}%</p>
+      : null}
+    {commentaryJob?.state === 'failed' && <p className="studio-error" role="alert">{commentaryJob.result?.diagnostic?.detail || 'Ranking commentary failed. Check the free AI chain and media worker.'}</p>}
+    {commentaryResult && <>
+      <label>Generated hook<textarea className="studio-input" rows="2" readOnly value={commentaryResult.hook || ''}/></label>
+      {commentaryResult.clips?.map(item => <div className="studio-ranking-card" key={item.clipId}>
+        <strong>#{item.rank} commentary</strong>
+        <p className="studio-small">{item.commentary}</p>
+      </div>)}
+      <p className="studio-muted studio-small">{commentaryResult.evidence}</p>
+      {commentaryResult.attempts?.map((attempt, index) => <small key={index}>{attempt.provider} · {attempt.model} · {attempt.status}{attempt.reason ? ' · ' + attempt.reason : ''}</small>)}
+      <button className="studio-button" disabled={busy} onClick={() => onApplyCommentary(commentaryResult)}>Apply commentary to ranked clips and script</button>
+      <button className="studio-button studio-primary" disabled={busy || voiceoverBusy || !commentaryResult.narrationText} onClick={() => onGenerateVoiceover(commentaryResult.narrationText)}>Generate local Piper voiceover</button>
+    </>}
     <h3>Timing planner</h3>
     <label>Target duration (s)<input className="studio-input" type="number" min="1" max="600" value={target} onChange={e => setTarget(e.target.valueAsNumber)}/></label>
     <p className="studio-small">Current: {duration.toFixed(1)}s · Suggested per ranked clip: {ranked.length && Number.isFinite(target) ? Math.max(0, (target - clips.filter(c => !c.rank).reduce((sum,c) => sum+clipDuration(c),0))/ranked.length).toFixed(1) + 's' : '—'}</p>
