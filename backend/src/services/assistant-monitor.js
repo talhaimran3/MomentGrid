@@ -11,7 +11,8 @@ const dateKey = value => value.toISOString().slice(0, 10);
 
 export async function getMediaWorkerHealth({
   redisUrl = process.env.REDIS_URL,
-  now = Date.now()
+  now = Date.now(),
+  RedisClient = Redis
 } = {}) {
   if (!redisUrl) {
     return {
@@ -25,7 +26,7 @@ export async function getMediaWorkerHealth({
 
   let client;
   try {
-    client = new Redis({
+    client = new RedisClient({
       ...redisConnectionOptions(redisUrl),
       lazyConnect: true,
       connectTimeout: 2000,
@@ -104,9 +105,9 @@ function summarizeJobs(jobs) {
   return counts;
 }
 
-export async function runAssistantMonitoring({ db = prisma, now = new Date() } = {}) {
+export async function runAssistantMonitoring({ db = prisma, now = new Date(), workerHealth = getMediaWorkerHealth } = {}) {
   const owners = listAllowedEmails().filter(isAllowedEmail);
-  const worker = await getMediaWorkerHealth({ now: now.getTime() });
+  const worker = await workerHealth({ now: now.getTime() });
   const hourKey = Math.floor(now.getTime() / (60 * minute));
   const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const since24h = new Date(now.getTime() - 24 * 60 * minute);
