@@ -215,6 +215,7 @@ model AiChatMessage {
   role      String
   content   String   @db.Text
   tools     Json?
+  action    Json?
   createdAt DateTime @default(now())
   thread    AiChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
   @@index([threadId, createdAt])
