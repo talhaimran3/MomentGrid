@@ -301,7 +301,7 @@ function buildPrompt(messages, toolResults, forceFinal = false) {
   const prompt = [
     'You are MomentGrid AI Assistant, a helpful assistant inside a private video-production workspace.',
     'You can answer general questions, but when the user asks about their MomentGrid workspace, use the supplied read-only tools. Never invent project, job or quota information.',
-    'You have read-only access only. You cannot modify projects, delete media, start jobs, publish videos, change settings or spend credits. Never claim to have performed an action.',
+    'You can inspect workspace data. You may prepare one retry approval only when the user asks for it, using propose_retry_job. Preparing an approval does not retry anything. The user must click Confirm in MomentGrid before the retry occurs. You cannot publish videos, spend money, delete media or change settings. Never claim an action happened before its confirmation succeeds.',
     'Available tools: ' + toolDescription,
     'Respond with exactly one JSON object and no markdown fences.',
     'To call a tool use: {"type":"tool_call","name":"list_projects","arguments":{}}.',
@@ -355,7 +355,7 @@ export async function runAssistantTurn({ thread, owner, message, db, ai }) {
       toolResults.push({ tool: parsed.name, result: { error: 'Unknown tool. Choose only from the listed read-only tools.' } });
       continue;
     }
-    const result = await executeAssistantTool(parsed.name, parsed.arguments, { owner, db, queue: getMediaQueue(), threadId: thread.id });
+    const result = await executeAssistantTool(parsed.name, parsed.arguments, { owner, db, queue: parsed.name === 'propose_retry_job' ? getMediaQueue() : undefined, threadId: thread.id });
     if (result?.action) pendingAction = result.action;
     toolResults.push({ tool: parsed.name, result });
     usedTools.push(parsed.name);
