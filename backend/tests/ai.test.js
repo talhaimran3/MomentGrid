@@ -45,6 +45,34 @@ test('OpenRouter accepts only zero-priced text free variants and blocks fallback
   assert.ok(calls.at(-1).url.endsWith('/key'), 'refreshes the shared free-model quota after inference');
 });
 
+test('OpenRouter exposes a live shared daily free-model quota without inference', async () => {
+  const service = createAIService({
+    OPENROUTER_API_KEY: 'test-key',
+    OPENROUTER_FREE_TIER_CONFIRMED: 'true',
+    OPENROUTER_FREE_TIER_CONFIRMED_ON: today
+  }, async (url, options) => {
+    assert.equal(options.method, 'GET');
+    assert.equal(url, 'https://openrouter.ai/api/v1/key');
+    return ok({ data: {
+      is_free_tier: true,
+      free_model_daily_requests: { limit: 50, remaining: 37 }
+    } });
+  });
+  assert.deepEqual(await service.getQuotaSnapshot('openrouter'), {
+    provider: 'openrouter',
+    model: null,
+    quota: {
+      unit: 'requests/day',
+      limit: 50,
+      remaining: 37,
+      source: 'OpenRouter GET /key',
+      scope: 'shared across all free model variants',
+      observedAt: (await service.getQuotaSnapshot('openrouter')).quota.observedAt
+    }
+  });
+  await assert.rejects(service.getQuotaSnapshot('groq'), /Provider/);
+});
+
 test('Gemini and Groq require confirmed free accounts and restrict model catalogs', async () => {
   const calls = [];
   const service = createAIService({
