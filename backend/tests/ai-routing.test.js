@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAIService, reportedTokenUsage } from '../src/services/ai.js';
-import { getAIUsage, runTextTask, saveRoutingPolicy, validateChain } from '../src/services/ai-routing.js';
+import { getAIUsage, runTextTask, saveRoutingPolicy, summarizeModelHealth, validateChain } from '../src/services/ai-routing.js';
 
 const gemini = { provider: 'gemini', model: 'gemini-3.1-flash-lite' };
 const groq = { provider: 'groq', model: 'openai/gpt-oss-20b' };
@@ -180,4 +180,24 @@ test('new usage and routing API endpoints require authentication and CSRF for mu
   const response = await fetch(url + '/usage', { headers });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).policy.chain[0].provider, 'gemini');
+});
+
+
+test('recent diagnostic health uses the latest result and distinguishes quota from unavailable', () => {
+  const now = Date.now();
+  const events = [
+    { provider: 'gemini', model: 'flash', task: 'diagnostic', status: 'success', reason: null, createdAt: new Date(now - 60000) },
+    { provider: 'gemini', model: 'flash', task: 'diagnostic', status: 'failed', reason: 'Provider service returned an error (HTTP 502).', createdAt: new Date(now - 30000) },
+    { provider: 'groq', model: 'oss', task: 'diagnostic', status: 'failed', reason: 'Provider quota or rate limit reached (HTTP 429).', createdAt: new Date(now - 20000) },
+    { provider: 'agnes', model: 'flash', task: 'assistant-chat', status: 'success', reason: null, createdAt: new Date(now - 10000) },
+    { provider: 'requesty', model: 'model', task: 'research', status: 'success', reason: null, createdAt: new Date(now - 5000) },
+    { provider: 'ollama', model: 'local', task: 'diagnostic', status: 'success', reason: null, createdAt: new Date(now - 25 * 60 * 60 * 1000) }
+  ];
+  const health = summarizeModelHealth(events, now);
+  assert.deepEqual(health.map(item => [item.provider, item.model, item.status]), [
+    ['agnes', 'flash', 'working'],
+    ['groq', 'oss', 'rate_limited'],
+    ['gemini', 'flash', 'unavailable']
+  ]);
+  assert.match(health.find(item => item.provider === 'gemini').detail, /HTTP 502/);
 });
