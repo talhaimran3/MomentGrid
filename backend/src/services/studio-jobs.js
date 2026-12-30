@@ -1,0 +1,65 @@
+import { randomUUID } from 'node:crypto';
+
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+export async function inspectRetryableStudioJob({ owner, projectId, jobId, db, queue }) {
+  const project = await db.studioProject.findFirst({
+    where: { id: projectId, owner },
+    select: { id: true, owner: true, document: true }
+  });
+  if (!project) fail(404, 'Project not found.');
+
+  const previousRecord = await db.studioJob.findFirst({
+    where: { id: jobId, projectId }
+  });
+  if (!previousRecord || previousRecord.kind === 'workflow' || previousRecord.state !== 'failed' ||
+      previousRecord.kind === 'moments' || previousRecord.result?.leftovers?.length) {
+    fail(409, 'Only failed Studio jobs without leftover outputs can be retried. Start moment analysis again to reconfirm consent.');
+  }
+
+  const previousJob = await queue.getJob(previousRecord.id);
+  if (!previousJob || await previousJob.getState() !== 'failed' ||
+      previousJob.data.projectId !== projectId || previousJob.name !== 'studio-' + previousRecord.kind) {
+    fail(409, 'Original job parameters unavailable. Rerun in Studio.');
+  }
+  if (JSON.stringify(previousJob.data.doc) !== JSON.stringify(project.document)) {
+    fail(409, 'Project changed. Review and rerun in Studio.');
+  }
+
+  return { project, previousRecord, previousJob };
+}
+
+export async function retryStudioJob({ owner, projectId, jobId, db, queue }) {
+  const { previousRecord, previousJob } = await inspectRetryableStudioJob({
+    owner, projectId, jobId, db, queue
+  });
+  const id = randomUUID();
+
+  await db.$transaction(async tx => {
+    if (await tx.studioJob.count({
+      where: { projectId, state: { in: ['waiting', 'active', 'pausing', 'cancelling'] } }
+    })) fail(409, 'A project job is already running.');
+    if (await tx.studioJob.count({
+      where: { projectId, kind: { not: 'workflow-template' } }
+    }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+    await tx.studioJob.create({
+      data: { id, projectId, kind: previousRecord.kind }
+    });
+  }, { isolationLevel: 'Serializable' });
+
+  try {
+    await queue.add(previousJob.name, { ...previousJob.data, id }, { jobId: id, attempts: 1 });
+  } catch {
+    await db.studioJob.update({
+      where: { id },
+      data: { state: 'failed', result: { diagnostic: {
+        stage: 'Queue submission',
+        code: 'QUEUE_UNAVAILABLE',
+        detail: 'Queue submission unavailable. Check Redis and the media worker.'
+      } } }
+    });
+    fail(503, 'Queue unavailable. Try again later.');
+  }
+
+  return { id, projectId, kind: previousRecord.kind };
+}
