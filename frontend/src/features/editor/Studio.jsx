@@ -61,6 +61,7 @@ export default function Studio() {
   const [notice, setNotice] = useState('');
   const downloaded = useRef(null);
   const voiceoverImportJob = useRef(null);
+  const rankingVoiceoverPending = useRef(false);
   const saveLock = useRef(false);
   const [processing, setProcessing] = useState(false);
   const [initialMode] = useState(() => MODES.includes(params.get('mode')) ? params.get('mode') : MODES[0]);
@@ -138,9 +139,37 @@ export default function Studio() {
       const audio = await downloadVoiceover(projectId, job.id);
       const file = new File([audio], 'momentgrid-voiceover.wav', { type: 'audio/wav' });
       const imported = await importFiles([file]);
-      if (!imported?.added) throw new Error('The generated voiceover could not be added. Check the media library limit.');
-      setNotice('English voiceover generated and added to your media library.');
+      if (!imported?.added || !imported.assets?.[0]) throw new Error('The generated voiceover could not be added. Check the media library limit.');
+      if (rankingVoiceoverPending.current) {
+        const voiceAsset = imported.assets[0];
+        addVoiceoverAsset(voiceAsset.id, voiceAsset, true);
+        const words = (job.result?.segments || []).flatMap(segment => segment.words || []);
+        const captionTracks = words
+          .filter(word => typeof word.text === 'string' && word.text.trim() &&
+            Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start &&
+            word.start < duration)
+          .map(word => ({
+            id: crypto.randomUUID(), kind: 'Captions', sourceJob: job.id,
+            text: word.text.trim().slice(0, 180), start: Math.max(0, word.start),
+            end: Math.min(duration, word.end)
+          }))
+          .filter(track => track.end > track.start);
+        if (captionTracks.length) setTracks(previous => [...previous, ...captionTracks]);
+        rankingVoiceoverPending.current = false;
+        const overrun = voiceAsset.duration > duration + 0.1;
+        const captionNotice = job.result?.captionWarning
+          ? ' ' + job.result.captionWarning
+          : captionTracks.length
+            ? ' Word-level captions were added from local Whisper timestamps.'
+            : ' No word-level captions were added; check the local Whisper model.';
+        setNotice('Piper voiceover was imported and added to the Voiceover timeline lane.' +
+          (overrun ? ' It is longer than the current video timeline, so extend the video or trim the narration before export.' : '') +
+          captionNotice);
+      } else {
+        setNotice('English voiceover generated and added to your media library.');
+      }
     })().catch(e => {
+      rankingVoiceoverPending.current = false;
       voiceoverImportJob.current = null;
       setError(e.message);
     });
@@ -324,17 +353,17 @@ export default function Studio() {
     }
     if (rejected.length) setError('Could not import (supported media, 400 MB and 4-hour source limits): ' + rejected.join(', '));
     setImporting(false);
-    return { added: added.length, rejected };
+    return { added: added.length, rejected, assets: added };
   }
 
-  function addVoiceoverAsset(id) {
-    const source = assets.find(item => item.id === id && item.kind === 'audio');
-    if (!source) return;
+  function addVoiceoverAsset(id, sourceOverride = null, startAtZero = false) {
+    const source = sourceOverride || assets.find(item => item.id === id && item.kind === 'audio');
+    if (!source || source.kind !== 'audio') return;
     if (duration <= 0) {
       setError('Add a video or image to the timeline before adding a voiceover.');
       return;
     }
-    const start = Math.min(absolutePosition, Math.max(0, duration - 0.01));
+    const start = startAtZero ? 0 : Math.min(absolutePosition, Math.max(0, duration - 0.01));
     const end = Math.min(duration, start + source.duration);
     if (end - start < 0.01) {
       setError('There is no available timeline space for this voiceover.');
@@ -490,6 +519,28 @@ export default function Studio() {
     try { setJob(await getJob(projectId, job.id)); } catch (e) { setError(e.message); }
   }
 
+  function applyRankingCommentary(result) {
+    const commentary = new Map((result?.clips || []).map(item => [item.clipId, item.commentary]));
+    editClips(previous => previous.map(clip => commentary.has(clip.id)
+      ? { ...clip, commentary: commentary.get(clip.id) }
+      : clip));
+    const narration = typeof result?.narrationText === 'string'
+      ? result.narrationText.slice(0, 5000)
+      : [result?.hook, ...(result?.clips || []).map(item => 'At number ' + item.rank + '. ' + item.commentary)].filter(Boolean).join(' ').slice(0, 5000);
+    setScript(narration);
+    if (!design.title?.trim() && result?.hook) {
+      setDesign(previous => ({ ...previous, title: result.hook.slice(0, 100) }));
+    }
+    setNotice('Generated hook and per-clip commentary applied. Review the narration script before creating the voiceover.');
+  }
+
+  async function generateRankingVoiceover(text) {
+    rankingVoiceoverPending.current = true;
+    const id = await submit('voiceover', { text, transcribeCaptions: true });
+    if (!id) rankingVoiceoverPending.current = false;
+    return id;
+  }
+
   function exportClips(ids) { submit('extract', { clipIds: ids }); }
   function exportCurrent() { if (mode === 'AI Clipping') openDownload(); else submit('render'); }
   const activeJob = job && !['completed', 'failed', 'cancelled'].includes(job.state);
@@ -503,7 +554,7 @@ export default function Studio() {
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} onError={setError}/>}
-        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration}/>}/>}
+        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} onGenerateCommentary={settings => submit('ranking-commentary', settings)} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
       preview={<VideoPreview clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
         onPrevious={() => clips[selectedIndex - 1] && selectClip(clips[selectedIndex - 1].id)}
         onNext={() => clips[selectedIndex + 1] && selectClip(clips[selectedIndex + 1].id)}/>}
