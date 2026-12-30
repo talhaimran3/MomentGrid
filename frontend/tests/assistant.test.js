@@ -12,7 +12,8 @@ before(async () => {
     server: { middlewareMode: true, hmr: false, watch: null },
     appType: 'custom'
   });
-  ({ quotaFor } = await server.ssrLoadModule('/src/features/assistant/AssistantPage.jsx'));
+  ({ quotaFor, modelHealthFor, chooseAssistantModel, chooseAssistantProvider } =
+    await server.ssrLoadModule('/src/features/assistant/AssistantPage.jsx'));
 });
 
 after(async () => { await server?.close(); });
@@ -67,4 +68,48 @@ test('unknown provider balance is shown as unavailable rather than fabricated', 
   }, null);
   assert.equal(result.percent, null);
   assert.equal(result.title, 'No quota balance available');
+});
+
+
+test('Assistant prefers a recently successful model over saved failed or rate-limited models', () => {
+  const models = [
+    { id: 'bad-model', testable: true },
+    { id: 'working-model', testable: true },
+    { id: 'candidate-model', testable: true, candidateOnly: true }
+  ];
+  const usage = { modelHealth: [
+    { provider: 'gemini', model: 'bad-model', status: 'unavailable', checkedAt: '2026-12-30T06:00:00.000Z', detail: 'HTTP 502' },
+    { provider: 'gemini', model: 'working-model', status: 'working', checkedAt: '2026-12-30T06:10:00.000Z', detail: 'Response received' }
+  ] };
+  assert.equal(chooseAssistantModel(models, usage, 'gemini', 'bad-model'), 'working-model');
+  assert.equal(modelHealthFor(usage, 'gemini', 'bad-model').status, 'unavailable');
+});
+
+test('Assistant chooses an untested non-candidate model when no recent test passed', () => {
+  const models = [
+    { id: 'limited-model', testable: true },
+    { id: 'untested-model', testable: true },
+    { id: 'nvidia-candidate', testable: true, candidateOnly: true }
+  ];
+  const usage = { modelHealth: [
+    { provider: 'groq', model: 'limited-model', status: 'rate_limited', checkedAt: '2026-12-30T06:00:00.000Z' }
+  ] };
+  assert.equal(chooseAssistantModel(models, usage, 'groq'), 'untested-model');
+});
+
+test('Assistant chooses a recently working provider instead of a configured but untested first gateway', () => {
+  const providers = [{ id: 'freellmapi' }, { id: 'gemini' }, { id: 'groq' }];
+  const usage = { modelHealth: [
+    { provider: 'groq', model: 'openai/gpt-oss-20b', status: 'working', checkedAt: '2026-12-30T06:00:00.000Z' }
+  ] };
+  assert.equal(chooseAssistantProvider(providers, usage), 'groq');
+  assert.equal(chooseAssistantProvider(providers, usage, '', '', null, ['groq']), 'gemini');
+});
+
+test('Assistant does not auto-select a model whose recent tests all failed', () => {
+  const models = [{ id: 'failed', testable: true }];
+  const usage = { modelHealth: [
+    { provider: 'openrouter', model: 'failed', status: 'rate_limited', checkedAt: '2026-12-30T06:00:00.000Z' }
+  ] };
+  assert.equal(chooseAssistantModel(models, usage, 'openrouter'), '');
 });
