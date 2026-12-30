@@ -133,7 +133,7 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
         const liveQuotaEvent = (data.liveQuotaSnapshots || []).find(e => e.provider === p.id);
         const providerQuotaEvent = p.id === 'openrouter' ? (liveQuotaEvent || storedQuotaEvent) : null;
         const providerQuota = providerQuotaEvent?.quota?.unit === 'requests/day' ? providerQuotaEvent.quota : null;
-        const documentedRequestLimit = p.freeQuota?.scope === 'provider' ? p.freeQuota.limit : null;
+        const documentedRequestLimit = p.ready && p.freeQuota?.scope === 'provider' ? p.freeQuota.limit : null;
         const modelIds = [...new Set([...providerGroups.map(g => g.model), ...chain.filter(c => c.provider === p.id).map(c => c.model), ...entries.filter(e => e.providerId === p.id && e.testable).map(e => e.id)])];
         return <details className="mg-ai-connection" key={p.id}>
           <summary><UsageLine label={p.name} usage={trackedUsage} limit={limits[p.id]}
@@ -147,7 +147,7 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
             {p.id !== 'openai' && <label className="mg-ai-field">Optional daily provider threshold (reported tokens)
               <input type="number" min="1" max="100000000" value={limits[p.id] || ''} placeholder="No threshold" onChange={e => { const next = {...limits}; if (e.target.value) next[p.id] = Number(e.target.value); else delete next[p.id]; setLimits(next); setDirty(true); }}/>
             </label>}
-            {p.freeQuota?.scope === 'provider' && <UsageLine label="Shared free-model daily allowance" usage={totals(providerGroups)} requestLimit={p.freeQuota.limit} detail="Estimate from MomentGrid attempts only; requests made elsewhere are not included."/>}
+            {p.freeQuota?.scope === 'provider' && <p className="mg-ai-quota-guide">This provider shares {fmt(p.freeQuota.limit)} free requests per day across its free models. The ring above estimates only requests made through MomentGrid; activity elsewhere in the same account is not visible here.</p>}
             {p.id === 'openrouter' && <ProviderQuota event={providerQuotaEvent}/>}
             {modelIds.length ? modelIds.map(id => {
               const modelPolicy = chain.find(c => c.provider === p.id && c.model === id);
