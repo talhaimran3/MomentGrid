@@ -226,14 +226,14 @@ def render(doc, resolution, output_format="mp4"):
         y = clip.get("cropY", 50) / 100
         scale = f"trim=duration={source_length},setpts=(PTS-STARTPTS)/{speed},scale={band_width}:{band_height}:force_original_aspect_ratio="
         if fit == "cover":
-            scale += f"increase,crop={width}:{band_height}:(iw-ow)*{x}:(ih-oh)*{y}"
+            scale += f"increase,crop={band_width}:{band_height}:(iw-ow)*{x}:(ih-oh)*{y}"
         else:
-            scale += f"decrease,pad={width}:{band_height}:(ow-iw)/2:(oh-ih)/2:color=0x{design['background'][1:]}"
+            scale += f"decrease,pad={band_width}:{band_height}:(ow-iw)/2:(oh-ih)/2:color=0x{design['background'][1:]}"
         zoom = clip.get("zoom", 1)
         if zoom > 1:
-            zoom_width = round(width * zoom / 2) * 2
+            zoom_width = round(band_width * zoom / 2) * 2
             zoom_height = round(band_height * zoom / 2) * 2
-            scale += f",scale={zoom_width}:{zoom_height},crop={width}:{band_height}:(iw-ow)*{x}:(ih-oh)*{y}"
+            scale += f",scale={zoom_width}:{zoom_height},crop={band_width}:{band_height}:(iw-ow)*{x}:(ih-oh)*{y}"
         # Allow only two frames of rounding at the tail, not a long frozen picture.
         scale += (f",setsar=1,fps=30:start_time=0,format=yuv420p,"
                   f"tpad=stop_mode=clone:stop_duration=0.067,trim=end_frame={frames},setpts=N/(30*TB)")
