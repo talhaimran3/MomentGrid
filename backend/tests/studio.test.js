@@ -426,3 +426,48 @@ test('project metadata endpoint lists folders and renames only owned projects wi
     if(previous===undefined)delete process.env.JWT_SECRET;else process.env.JWT_SECRET=previous;
   }
 });
+
+test('ranking visual analysis requires consent, owned ready sources and the saved free vision chain', async () => {
+  const previous = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-secret-very-long-for-ranking-vision';
+  const doc = document();
+  doc.mode = 'Ranking Videos';
+  const item = { id: randomUUID(), owner: 'talhatlh3@gmail.com', document: doc,
+    assets: [{ id: doc.assets[0].id, ready: true }] };
+  const chain = [{ provider: 'gemini', model: 'gemini-3.1-flash-lite', dailyTokenLimit: null, dailyRequestLimit: null }];
+  const queued = [];
+  const db = {
+    studioProject: { findMany: async () => [], findFirst: async ({ where }) => where.id === item.id && where.owner === item.owner ? item : null },
+    aiRoutingPolicy: { findUnique: async () => ({ chain, providerLimits: {} }) },
+    studioJob: { count: async () => 0, create: async () => {} },
+    $transaction: async fn => fn(db)
+  };
+  const app = express();
+  app.use(express.json());
+  app.use('/studio', createStudioRouter(db, () => ({}), () => ({ add: async (...args) => queued.push(args) })));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/studio';
+    const cookie = 'mg_session=' + jwt.sign({ sub: 'owner', email: item.owner }, process.env.JWT_SECRET, { issuer: 'momentgrid', audience: 'momentgrid-app' });
+    const list = await (await fetch(url, { headers: { cookie } })).json();
+    const request = patch => fetch(url + '/' + item.id + '/jobs', {
+      method: 'POST', headers: { cookie, 'Content-Type': 'application/json', 'X-MomentGrid-Studio': list.csrfToken },
+      body: JSON.stringify({ kind: 'ranking-analysis', chain, rightsConfirmed: true, consent: true, ...patch })
+    });
+    assert.equal((await request({ consent: false })).status, 400);
+    assert.equal((await request({ rightsConfirmed: false })).status, 400);
+    assert.equal((await request({ chain: [{ ...chain[0], model: 'unapproved' }] })).status, 409);
+    item.assets[0].ready = false;
+    assert.equal((await request({})).status, 409);
+    assert.equal(queued.length, 0);
+    item.assets[0].ready = true;
+    assert.equal((await request({})).status, 200);
+    assert.equal(queued[0][0], 'studio-ranking-analysis');
+    assert.deepEqual(queued[0][1].chain, chain);
+    assert.equal(queued[0][2].attempts, 1);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    if (previous === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = previous;
+  }
+});

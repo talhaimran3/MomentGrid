@@ -1,5 +1,5 @@
 import { syncCaptions, detachRetimed } from './caption-timing.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import StudioLayout from '../../layouts/StudioLayout.jsx';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import StudioToolbar, { MODES } from './StudioToolbar.jsx';
@@ -13,6 +13,8 @@ import './studio.css';
 import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob, downloadVoiceover } from '../../api/studio.js';
 import ClippingTools from './ClippingTools.jsx';
 import RankingTools from './RankingTools.jsx';
+import { commitStudioHistory, undoStudioHistory, redoStudioHistory } from './studio-history.js';
+import { applyRankingRecommendations } from './ranking-recommendations.js';
 import { MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
 
 const initialDesign = {
@@ -71,12 +73,26 @@ export default function Studio() {
   const [initialMode] = useState(() => MODES.includes(params.get('mode')) ? params.get('mode') : MODES[0]);
   const [mode, setMode] = useState(initialMode);
   const [assets, setAssets] = useState([]);
-  const [history, setHistory] = useState({ past: [], present: { clips: [], tracks: [] }, future: [] });
+  const [history, setHistory] = useState({ past: [], present: { clips: [], tracks: [], title: initialDesign.title }, future: [] });
   const [selectedId, setSelectedId] = useState(null);
   const [position, setPosition] = useState(0);
   const [seekRequest, setSeekRequest] = useState(null);
   const [script, setScript] = useState(initialPlan?.script?.slice(0,20000) || '');
-  const [design, setDesign] = useState(initialDesign);
+  const [designSettings, setDesignSettings] = useState(initialDesign);
+  const design = useMemo(() => ({ ...designSettings, title: history.present.title }), [designSettings, history.present.title]);
+  const designRef = useRef(design);
+  designRef.current = design;
+  // Title participates in the existing edit history; other design controls keep
+  // their current behavior, so undoing a clip edit does not reset styling.
+  function setDesign(update) {
+    const previous = designRef.current;
+    const next = typeof update === 'function' ? update(previous) : update;
+    designRef.current = next;
+    setDesignSettings(next);
+    if (next.title !== previous.title) {
+      setHistory(old => commitStudioHistory(old, { title: next.title }));
+    }
+  }
   const [error, setError] = useState('');
   const [importing, setImporting] = useState(false);
   const urls = useRef(new Set());
@@ -106,9 +122,9 @@ export default function Studio() {
     loadProject(projectId).then(doc => {
       if (!active) return;
       const { assets: loaded, jobs, ...data } = doc;
-      setName(data.name); setFolder(data.folder || ''); setMode(data.mode); setScript(data.script); setDesign(data.design);
+      setName(data.name); setFolder(data.folder || ''); setMode(data.mode); setScript(data.script); setDesignSettings(data.design);
       const loadedClips = normalizeRanks(data.clips);
-      setHistory({ past: [], present: { clips: loadedClips, tracks: data.tracks }, future: [] });
+      setHistory({ past: [], present: { clips: loadedClips, tracks: data.tracks, title: data.design.title }, future: [] });
       setAssets(loaded);
       setSavedSnapshot(JSON.stringify({ name: data.name, folder: data.folder || '', mode: data.mode, script: data.script,
         design: data.design, clips: loadedClips, tracks: data.tracks,
@@ -324,9 +340,7 @@ export default function Studio() {
       setError('This edit exceeds the 1,000 track limit.');
       return;
     }
-    setHistory(previous => ({
-      past: [...previous.past, previous.present].slice(-50), present, future: []
-    }));
+    setHistory(previous => commitStudioHistory(previous, present));
   }
 
   function editClips(transform, split) {
@@ -336,17 +350,13 @@ export default function Studio() {
 
   function undo() {
     setHistory(previous => {
-      if (!previous.past.length || (mode === 'Ranking Videos' && previous.past.at(-1).clips.length > MAX_RANKS)) return previous;
-      return { past: previous.past.slice(0, -1), present: previous.past.at(-1),
-        future: [previous.present, ...previous.future] };
+      return undoStudioHistory(previous, mode === 'Ranking Videos' ? MAX_RANKS : Infinity);
     });
   }
 
   function redo() {
     setHistory(previous => {
-      if (!previous.future.length || (mode === 'Ranking Videos' && previous.future[0].clips.length > MAX_RANKS)) return previous;
-      return { past: [...previous.past, previous.present], present: previous.future[0],
-        future: previous.future.slice(1) };
+      return redoStudioHistory(previous, mode === 'Ranking Videos' ? MAX_RANKS : Infinity);
     });
   }
 
@@ -564,6 +574,23 @@ export default function Studio() {
     try { setJob(await getJob(projectId, job.id)); } catch (e) { setError(e.message); }
   }
 
+  function applyRecommendations(result, selection) {
+    try {
+      const { timingChanged, independentTracks, outsideTimeline, ...next } =
+        applyRankingRecommendations(history.present, result, selection);
+      if (independentTracks && !window.confirm('Independent audio and text tracks stay at their current project times.' +
+          (outsideTimeline ? ' Some extend past the new timeline.' : '') + ' Review their timing after applying. Continue?')) return false;
+      commitEdit(next);
+      if (timingChanged) {
+        setPosition(0);
+        if (selected) setSeekRequest({ id: selected.id, position: 0 });
+      }
+      setNotice('Ranking recommendations applied. Undo or edit them before export.');
+      setError('');
+      return true;
+    } catch (error) { setError(error.message); return false; }
+  }
+
   function applyRankingCommentary(result) {
     const commentary = new Map((result?.clips || []).map(item => [item.clipId, item.commentary]));
     editClips(previous => previous.map(clip => commentary.has(clip.id)
@@ -619,7 +646,7 @@ export default function Studio() {
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} onError={setError}/>}
-        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
+        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
       preview={<VideoPreview patchClip={patchClip} clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
         onPrevious={() => clips[selectedIndex - 1] && selectClip(clips[selectedIndex - 1].id)}
         onNext={() => clips[selectedIndex + 1] && selectClip(clips[selectedIndex + 1].id)}/>}

@@ -10,7 +10,8 @@ import prisma from '../config/prisma.js';
 import { runMediaPython } from '../config/media-python.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { suggestMoments, parseMomentOrder } from './moments.js';
-import { runTextTask } from './ai-routing.js';
+import { approvedVisionChain, rankedClips, extractRankingFrames, buildClipAnalysisPrompt, parseClipAnalysis, buildTitlePrompt, parseRankingTitle, rankAnalysis } from './ranking-analysis.js';
+import { getRoutingPolicy, validateChain, runTextTask } from './ai-routing.js';
 import { buildRankingCommentaryPrompt, parseRankingCommentary } from './ranking-commentary.js';
 import { checkRankingReport } from './quality-control.js';
 import { validateDocument, validateSelection, documentForClip, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, MAX_PROJECT_MEDIA, voiceoverKey, proxyKey } from './studio-document.js';
@@ -67,6 +68,9 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
     if (record.kind === 'transcription') ids = [clip.assetId];
     if (record.kind === 'voiceover') ids = [];
     if (['scenes','moments','proxy'].includes(record.kind)) ids = [sourceId];
+    if (record.kind === 'ranking-analysis') {
+      ids = [...new Set(rankedClips(doc).map(clip => clip.assetId))];
+    }
     if (record.kind === 'ranking-commentary') {
       ids = [...new Set(doc.clips
         .filter(item => !item.role || item.role === 'rank')
@@ -189,6 +193,44 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
       stage = 'Transcribe audio';
       const response = await runMediaPython([join(worker, 'analysis_cli.py'), 'transcription', join(directory, 'speech.wav')], options);
       await update('completed', 100, { ...JSON.parse(response.stdout), clip });
+    } else if (record.kind === 'ranking-analysis') {
+      const ranked = rankedClips(doc);
+      if (doc.mode !== 'Ranking Videos' || !ranked.length || ranked.length > 20) throw new Error('Invalid ranked timeline.');
+      const candidates = validateChain(chain);
+      const results = [];
+      // Recheck the approved saved policy before each outbound request, including the title.
+      const approved = async () => approvedVisionChain(candidates, await getRoutingPolicy(db));
+      for (const [index, item] of ranked.entries()) {
+        const asset = doc.assets.find(candidate => candidate.id === item.assetId);
+        stage = 'Sample ranking clip ' + (index + 1);
+        const { times, images } = await extractRankingFrames(item, asset, directory, ffmpeg);
+        stage = 'Visually analyze ranking clip ' + (index + 1);
+        const generated = await runTextTask({
+          chain: await approved(), task: 'ranking-analysis', prompt: buildClipAnalysisPrompt(item, asset.kind, times),
+          images, maxTokens: 768, runId: id, db, validate: output => parseClipAnalysis(output, item, asset.kind)
+        });
+        results.push({ ...generated.output, sampleTimes: times, provider: generated.provider, model: generated.model });
+        await update('active', 25 + Math.round(60 * (index + 1) / ranked.length));
+      }
+      const recommendations = rankAnalysis(results);
+      stage = 'Generate ranking title';
+      let title;
+      try {
+        title = await runTextTask({
+          chain: await approved(), task: 'ranking-analysis-title', prompt: buildTitlePrompt(recommendations),
+          maxTokens: 256, runId: id, db, validate: parseRankingTitle
+        });
+      } catch (error) {
+        // Keep real clip analysis if the final free title request is unavailable.
+        // Never pretend a title was generated or call an unapproved provider.
+        if (!error.status) throw error;
+      }
+      await update('completed', 100, {
+        title: title?.output || doc.design.title, clips: recommendations,
+        ...(title ? { titleProvider: title.provider, titleModel: title.model } :
+          { titleWarning: 'Free title generation was unavailable. Review the existing title or enter your own.' }),
+        evidence: 'Editorial recommendations from sampled source frames, not continuous video, audio or predicted views. Scores are subjective.'
+      });
     } else if (record.kind === 'ranking-commentary') {
       if (doc.mode !== 'Ranking Videos') throw new Error('Ranking commentary requires Ranking Videos mode.');
       const ranked = doc.clips.map((item, index) => ({ item, index }))
@@ -352,7 +394,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
     // Never expose storage credentials, signed URLs or arbitrary SDK responses.
     const code = String(error?.code || error?.name || 'Error').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
     const childError = typeof error?.stderr === 'string' || Buffer.isBuffer(error?.stderr);
-    const raw = error?.publicDetail || (childError ? String(error.stderr || (error.killed ? 'Process timed out or was terminated.' : 'Process exited without diagnostic output.')) : (error?.code === 'ENOENT' ? 'Required executable or file not found.' : 'See worker logs for details.'));
+    const raw = error?.publicDetail || (record.kind === 'ranking-analysis' && error?.status ? error.message : '') || (childError ? String(error.stderr || (error.killed ? 'Process timed out or was terminated.' : 'Process exited without diagnostic output.')) : (error?.code === 'ENOENT' ? 'Required executable or file not found.' : 'See worker logs for details.'));
     const detail = raw.replace(/https?:\/\/[^\s]+/gi, '[URL redacted]').replace(/(?:authorization|password|token|secret|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '[credential redacted]').slice(-6000);
     console.error('[studio-worker] Job failed', { id, stage, code, detail });
     const diagnostic = { stage, code, detail };

@@ -255,3 +255,27 @@ test('assistant diagnostic does not call paid or unverified NVIDIA candidates an
   assert.equal((await post('groq', groq.model)).status, 429);
   assert.equal(calls.length, 1);
 });
+
+test('visual requests use the existing free usage ledger and never fall back to text-only inference', async () => {
+  const router = { provider: 'openrouter', model: 'vendor/vision:free' };
+  const { db, events } = fixture({ chain: [gemini, router], providerLimits: {} });
+  const images = [Buffer.from('PRIVATE_FRAME')];
+  const calls = [];
+  const generated = await runTextTask({
+    db, chain: [gemini, router], task: 'ranking-analysis', prompt: 'private visual context', images,
+    ai: {
+      async generateTextDetailed() { assert.fail('Vision must not use text-only inference'); },
+      async generateVisionDetailed(provider, model, prompt, frames) {
+        assert.equal(frames, images);
+        calls.push(provider);
+        if (provider === 'gemini') throw error(429);
+        return { output: '{"score":70}', usage };
+      }
+    }, validate: JSON.parse
+  });
+  assert.deepEqual(calls, ['gemini', 'openrouter']);
+  assert.equal(generated.output.score, 70);
+  assert.deepEqual(events.map(item => item.status), ['failed', 'success']);
+  assert.ok(!JSON.stringify(events).includes('PRIVATE_FRAME'));
+  assert.ok(!JSON.stringify(events).includes('private visual context'));
+});

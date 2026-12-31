@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/require-auth.js';
 import { readCookie } from '../utils/cookies.js';
 import prisma from '../config/prisma.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
+import { approvedVisionChain, rankedClips } from '../services/ranking-analysis.js';
 import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { retryStudioJob } from '../services/studio-jobs.js';
@@ -182,7 +183,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const { kind, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain, consent, rightsConfirmed, transcribeCaptions } = req.body || {};
     const doc = item.document;
     const duration = validateDocument(doc);
-    if (!['render', 'transcription', 'extract', 'scenes', 'voiceover', 'moments', 'ranking-commentary', 'proxy'].includes(kind)) fail(400, 'Unsupported job.');
+    if (!['render', 'transcription', 'extract', 'scenes', 'voiceover', 'moments', 'ranking-commentary', 'ranking-analysis', 'proxy'].includes(kind)) fail(400, 'Unsupported job.');
     if (!['scenes', 'voiceover', 'moments','proxy'].includes(kind) && !duration) fail(400, 'Add a video or image before processing.');
     if (kind === 'proxy') {
       const source=doc.assets.find(a=>a.id===sourceId && a.kind==='video');
@@ -214,6 +215,15 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
         if (!approvedChain.length || JSON.stringify(approvedChain) !== JSON.stringify(policy.chain)) fail(409, 'Refresh and review the saved AI chain.');
       }
     }
+    if (kind === 'ranking-analysis') {
+      const ranked = rankedClips(doc);
+      if (doc.mode !== 'Ranking Videos' || !ranked.length || ranked.length > 20) fail(400, 'Add 1–20 ranked clips in Ranking Studio.');
+      if (rightsConfirmed !== true || consent !== true) fail(400, 'Confirm footage rights and consent to sending sampled images to the selected free providers.');
+      if (ranked.some(clip => !item.assets.some(asset => asset.id === clip.assetId && asset.ready !== false))) {
+        fail(409, 'Upload every ranked source before analysis.');
+      }
+      approvedChain = approvedVisionChain(validateChain(chain), await getRoutingPolicy(db));
+    }
     if (kind === 'ranking-commentary') {
       if (doc.mode !== 'Ranking Videos') fail(400, 'Switch this project to Ranking Videos first.');
       const ranked = doc.clips.filter(clip => !clip.role || clip.role === 'rank');
@@ -239,7 +249,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       if (await tx.studioJob.count({ where: { projectId: item.id, kind: { notIn: ['workflow-template','daily-production','project-version','design-preset'] } } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
-    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText, ...(transcribeCaptions === true && kind === 'voiceover' ? { transcribeCaptions: true } : {}), ...(['moments', 'ranking-commentary'].includes(kind) ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
+    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText, ...(transcribeCaptions === true && kind === 'voiceover' ? { transcribeCaptions: true } : {}), ...(['moments', 'ranking-commentary', 'ranking-analysis'].includes(kind) ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
     catch { await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { stage: 'Queue submission', code: 'QUEUE_UNAVAILABLE', detail: 'Queue unavailable. Check Redis and worker configuration.' } } } }); fail(503, 'Queue unavailable. Try again later.'); }
     res.json({ id });
   }));

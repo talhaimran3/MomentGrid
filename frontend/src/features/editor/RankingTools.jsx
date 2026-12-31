@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import RankingAnalysis from './RankingAnalysis.jsx';
 import { getAIUsage } from '../../api/ai.js';
 import { clipDuration, rankingDefaults, rankingListBounds, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
 
-export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, onGenerateVoiceover, voiceoverBusy, script = '', setScript = () => {} }) {
+export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, analysisJob, onAnalyze, onApplyRecommendations, onGenerateVoiceover, voiceoverBusy, script = '', setScript = () => {} }) {
   const [dragId, setDragId] = useState(null);
   const [target, setTarget] = useState(60);
   const [chain, setChain] = useState([]);
@@ -77,6 +78,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
       <input className="studio-input" aria-label="Clip caption" placeholder="Clip caption" maxLength={180} value={clip.caption || ''} onChange={e => onPatch(clip.id, { caption: e.target.value })}/>
       {clip.commentary && <p className="studio-small"><strong>AI commentary:</strong> {clip.commentary}</p>}
     </div>)}
+    <RankingAnalysis clips={clips} job={analysisJob} busy={busy} onAnalyze={onAnalyze} onApply={onApplyRecommendations}/>
     <h3>AI hook and clip commentary</h3>
     <p className="studio-muted studio-small">Uses locally transcribed speech plus your clip labels and captions. It does not visually understand the footage or predict virality.</p>
     <button className="studio-button" disabled={busy || chainLoading} onClick={loadApprovedChain}>{chainLoading ? 'Loading approved AI chain…' : 'Load approved free AI chain'}</button>

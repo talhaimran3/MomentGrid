@@ -137,7 +137,7 @@ async function exhausted(db, entry, policy) {
 // One bounded pass. Every candidate must still pass the original live free-only adapter checks.
 // No prompts, responses, keys or raw upstream errors are stored in the usage ledger.
 export async function runTextTask({ chain, task, prompt, maxTokens = 768, runId = randomUUID(),
-  db = prisma, ai = createAIService(), onAttempt = async () => {}, validate = output => output }) {
+  db = prisma, ai = createAIService(), onAttempt = async () => {}, validate = output => output, images = null }) {
   const candidates = validateChain(chain);
   if (!candidates.length) throw fail(400, 'Configure at least one free model in AI Models → Usage & fallback.');
   const policy = await getRoutingPolicy(db);
@@ -161,7 +161,9 @@ export async function runTextTask({ chain, task, prompt, maxTokens = 768, runId 
     let error;
     const startedAt = Date.now();
     try {
-      response = await ai.generateTextDetailed(provider, model, prompt, maxTokens);
+      response = images === null
+        ? await ai.generateTextDetailed(provider, model, prompt, maxTokens)
+        : await ai.generateVisionDetailed(provider, model, prompt, images, maxTokens);
       try { value = validate(response.output); }
       catch { throw fail(502, 'Model returned an unusable response.'); }
     } catch (caught) { error = caught; }

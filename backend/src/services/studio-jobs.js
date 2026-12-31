@@ -13,8 +13,8 @@ export async function inspectRetryableStudioJob({ owner, projectId, jobId, db, q
     where: { id: jobId, projectId }
   });
   if (!previousRecord || previousRecord.kind === 'workflow' || previousRecord.state !== 'failed' ||
-      previousRecord.kind === 'moments' || previousRecord.result?.leftovers?.length) {
-    fail(409, 'Only failed Studio jobs without leftover outputs can be retried. Start moment analysis again to reconfirm consent.');
+      ['moments', 'ranking-analysis'].includes(previousRecord.kind) || previousRecord.result?.leftovers?.length) {
+    fail(409, 'Only failed Studio jobs without leftover outputs can be retried. Start moment or ranking analysis again to reconfirm consent.');
   }
 
   const previousJob = await queue.getJob(previousRecord.id);

@@ -78,3 +78,13 @@ test('retry rejects a project that already has an active job', async () => {
   );
   assert.equal(state.queued.length, 0);
 });
+
+test('ranking visual analysis cannot retry without fresh approval', async () => {
+  const state = fixture();
+  state.original.kind = 'ranking-analysis';
+  await assert.rejects(retryStudioJob({
+    owner: 'owner@example.com', projectId: 'project-1', jobId: 'job-old',
+    db: state.db, queue: state.queue
+  }), error => error.status === 409 && /reconfirm consent/.test(error.message));
+  assert.equal(state.queued.length, 0);
+});
