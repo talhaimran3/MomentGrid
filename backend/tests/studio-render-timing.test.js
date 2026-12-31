@@ -255,3 +255,25 @@ test('dragged title and list positions are used by the export worker', options, 
     assert.ok(list.y/list.count>185 && list.y/list.count<250);
   } finally { await rm(cwd,{recursive:true,force:true}); }
 });
+
+test('automatic highlight mix normalizes a quiet source while preserving manual volume when disabled', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-quiet-highlight-'));
+  try {
+    ffmpeg(cwd, ['-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=30:duration=4',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-af', 'volume=0.1',
+      '-c:v', 'libx264', '-threads', '1', '-c:a', 'aac', '-f', 'mp4', 'media-0']);
+    const doc = document([4]);
+    doc.mode = 'AI Clipping';
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
+    render(cwd);
+    const original = JSON.parse(await readFile(join(cwd, 'quality.json'), 'utf8'));
+    assert.ok(original.lufs < -25, JSON.stringify(original));
+    doc.design.autoMix = true;
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
+    render(cwd);
+    const normalized = JSON.parse(await readFile(join(cwd, 'quality.json'), 'utf8'));
+    assert.ok(Math.abs(normalized.lufs + 14) <= 3, JSON.stringify(normalized));
+    assert.ok(normalized.truePeak < 0);
+    assert.ok(!normalized.warnings.includes('Loudness is outside −14 ±3 LUFS.'));
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+});

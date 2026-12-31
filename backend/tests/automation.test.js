@@ -56,6 +56,7 @@ test('one worker claims the run and a transient render retry reuses the timed ed
     assert.equal(validateDocument(doc),23);
     assert.equal(doc.clips[0].start,6);
     assert.equal(doc.tracks[0].start,0);
+    assert.equal(doc.design.autoMix,true);
     if (calls.length === 2) throw Object.assign(new Error(),{code:'ETIMEDOUT'});
     return output;
   }
@@ -171,4 +172,33 @@ test('workflow runs the real Studio renderer and stores QC before review',{skip:
   assert.equal(row.result.size,uploaded);
   assert.ok(uploaded > 1000);
   assert.equal(row.result.quality.version,2);
+});
+
+test('persisted ranking chain ignores JSON key order but blocks changed models and limits', async () => {
+  for (const changed of [false, true]) {
+    const { row, job, db, project, input, output } = fixture();
+    const saved = { provider: 'gemini', model: 'gemini-3.1-flash-lite', dailyTokenLimit: null, dailyRequestLimit: 5 };
+    const persisted = { dailyRequestLimit: changed ? 6 : 5, model: saved.model, provider: saved.provider, dailyTokenLimit: null };
+    db.aiRoutingPolicy = { findUnique: async () => ({ chain: [saved], providerLimits: {} }) };
+    row.result = prepareRun(project, {
+      ...input, mode: 'ranking', ranges: [{ sourceId: input.sourceId, start: 0, end: 45 }],
+      targetSeconds: 16, rankCount: 2, analysis: 'scenes', useAI: true, chain: [persisted]
+    });
+    job.data.ticket = row.result.ticket;
+    const calls = [];
+    await processAutomation(job, db, null, async (stage, child) => {
+      calls.push(stage);
+      if (stage === 'scenes') return { scenes: [{ start: 0, end: 8 }, { start: 10, end: 18 }] };
+      assert.equal(child.data.doc.design.autoMix, true);
+      return output;
+    });
+    if (changed) {
+      assert.equal(row.state, 'failed');
+      assert.match(row.result.history.at(-1).error, /Free AI chain changed/);
+      assert.deepEqual(calls, []);
+    } else {
+      assert.equal(row.state, 'awaiting_approval', JSON.stringify(row.result.history));
+      assert.deepEqual(calls, ['scenes', 'render']);
+    }
+  }
 });

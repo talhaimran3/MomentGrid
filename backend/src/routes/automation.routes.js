@@ -10,6 +10,7 @@ import { prepareRun, busyStates, taskName } from '../services/automation.js';
 import { checkReport } from '../services/quality-control.js';
 import { fail } from '../services/publishing.js';
 import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
+import { sameAIChain } from '../services/ai-chain-match.js';
 import { searchVideos } from '../services/research.js';
 
 function summary(row) {
@@ -60,7 +61,7 @@ export function createAutomationRouter(db = prisma, queue = getMediaQueue, stora
   async function confirmChain(input) {
     if (!input.useAI) return;
     const chain=validateChain(input.chain);
-    if (!chain.length || JSON.stringify(chain)!==JSON.stringify((await getRoutingPolicy(db)).chain)) fail(409,'Review the current free-model chain before allowing transcript sharing.');
+    if (!chain.length || !sameAIChain(chain, (await getRoutingPolicy(db)).chain)) fail(409,'Review the current free-model chain before allowing transcript sharing.');
     input.chain=chain;
   }
   async function start(req,res) {

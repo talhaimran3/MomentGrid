@@ -6,6 +6,7 @@ import { suggestMoments } from './moments.js';
 import { runStudioStage } from './studio-worker.js';
 import { checkReport, checkRankingReport } from './quality-control.js';
 import { getRoutingPolicy, runTextTask } from './ai-routing.js';
+import { sameAIChain } from './ai-chain-match.js';
 import { buildRankingCommentaryPrompt, parseRankingCommentary } from './ranking-commentary.js';
 import { fail } from './publishing.js';
 
@@ -79,7 +80,7 @@ export function buildHighlight(run) {
         text: word.text.trim().slice(0,180), sourceStart: a, sourceEnd: b, start: a - from, end: b - from });
     }
   }
-  const design = { ...run.doc.design, ratio: '9:16', title: '', caption: '' };
+  const design = { ...run.doc.design, ratio: '9:16', autoMix: true, title: '', caption: '' };
   return { ...run.doc, mode: 'AI Clipping', design, clips: [clip], tracks };
 }
 
@@ -168,11 +169,11 @@ export async function processAutomation(job, db = prisma, storage = createR2Stor
       run.candidates ||= [];
       run.scanned ||= 0;
       const chain = config.useAI ? config.chain : [];
-      if(config.useAI && (!chain?.length || JSON.stringify(chain)!==JSON.stringify((await getRoutingPolicy(db)).chain))) fail(409,'Free AI chain changed. Review and create a new run.');
+      if(config.useAI && (!chain?.length || !sameAIChain(chain, (await getRoutingPolicy(db)).chain))) fail(409,'Free AI chain changed. Review and create a new run.');
       const previousRuns = await jobs.findMany({where:{projectId:row.projectId,kind:'workflow',id:{not:id}},select:{result:true}});
       const reusable = previousRuns.map(item=>item.result).find(old=>old?.scanned===config.ranges.length &&
         old.config?.analysis===config.analysis && JSON.stringify(old.config.ranges)===JSON.stringify(config.ranges) &&
-        JSON.stringify(old.config.chain || [])===JSON.stringify(chain) && Array.isArray(old.candidates));
+        sameAIChain(old.config.chain || [], chain) && Array.isArray(old.candidates));
       if (!run.scanned && reusable) {run.candidates=reusable.candidates;run.scanned=config.ranges.length;}
       while (run.scanned < config.ranges.length) {
         if (!await checkpoint('analyzing source ' + (run.scanned+1),10+Math.floor(25*run.scanned/config.ranges.length))) return;
@@ -216,7 +217,7 @@ export async function processAutomation(job, db = prisma, storage = createR2Stor
           label:clip.label,transcript:run.selections[index]?.text || ''}));
         if (config.useAI) {
           const chain = config.chain;
-          if(!chain?.length || JSON.stringify(chain)!==JSON.stringify((await getRoutingPolicy(db)).chain)) fail(409,'Free AI chain changed. Review and create a new run.');
+          if(!chain?.length || !sameAIChain(chain, (await getRoutingPolicy(db)).chain)) fail(409,'Free AI chain changed. Review and create a new run.');
           const result = await runTextTask({chain,task:'ranking-commentary',prompt:buildRankingCommentaryPrompt(evidence),
             runId:id,db,validate:output=>parseRankingCommentary(output,evidence)});
           run.narrationScript = [result.output.hook,...result.output.clips.map(c=>'Number '+c.rank+'. '+c.commentary)].join(' ');
