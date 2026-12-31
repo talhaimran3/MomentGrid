@@ -191,3 +191,33 @@ test('position, rotation, flip and opacity render into the exported video', opti
     assert.ok(right[0]>65 && right[2]>65, 'opacity mixes red footage with blue background');
   } finally { await rm(cwd,{recursive:true,force:true}); }
 });
+
+test('ranking outline and alignment are burned into the exported video', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-rank-style-'));
+  try {
+    ffmpeg(cwd, ['-f', 'lavfi', '-i', 'color=white:size=180x320:rate=30:duration=1.2',
+      '-c:v', 'libx264', '-threads', '1', '-f', 'mp4', 'media-0']);
+    const doc = document([1]);
+    doc.mode = 'Ranking Videos';
+    doc.clips[0].rank = 1;
+    doc.clips[0].label = 'Test';
+    doc.design.ranking = { listPosition:'over-video', videoTop:0, videoHeight:100,
+      fontSize:60, activeColor:'#ff0000', outlineWidth:12, outlineColor:'#0000ff',
+      outlineOpacity:100, listAlign:'right' };
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
+    execFileSync('python', [renderer, '540'], { cwd, stdio:'pipe' });
+    const pixels = execFileSync('ffmpeg', ['-v','error','-i','output.mp4','-frames:v','1',
+      '-f','rawvideo','-pix_fmt','rgb24','-'], { cwd, maxBuffer: 4 * 1024 * 1024 });
+    let red = 0, blue = 0, totalX = 0;
+    for (let i = 0; i < pixels.length; i += 3) {
+      const [r,g,b] = pixels.subarray(i,i+3);
+      if (r > 125 && r > g * 1.5 && r > b * 1.5) { red++; totalX += (i / 3) % 540; }
+      if (b > 125 && b > r * 1.5 && b > g * 1.5) blue++;
+    }
+    assert.ok(red > 5, 'red rank text exists');
+    assert.ok(blue > 5, 'blue outline exists');
+    assert.ok(totalX / red > 270, 'right-aligned rank is on right side of video');
+  } finally {
+    await rm(cwd, { recursive:true, force:true });
+  }
+});

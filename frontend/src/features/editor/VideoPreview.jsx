@@ -1,7 +1,7 @@
 import { captionDefaults, groupWords } from './caption-timing.js';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { TitleText } from './Typography.jsx';
-import { rankingDefaults, rankingListBounds } from './studio-tools.js';
+import { rankingDefaults, rankingRows, rankingRowFont } from './studio-tools.js';
 
 function clock(seconds) {
   const time = Math.max(0, Math.floor(seconds || 0));
@@ -146,12 +146,10 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
   const mediaStyle = { objectFit: isRank && settings.videoFit ? settings.videoFit : clip?.fit || design.fit, objectPosition: crop,
     transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: crop, opacity,
     filter:'brightness('+(1+(clip?.brightness || 0)/200)+') contrast('+(1+(clip?.contrast || 0)/200)+') saturate('+(1+(clip?.saturation || 0)/100)+')' };
-  const listBounds = rankingListBounds(design.ranking || {});
-  const listSpace = Math.max(0, listBounds.bottom - listBounds.top);
-  const aspectHeight = design.ratio === '9:16' ? 16/9 : design.ratio === '16:9' ? 9/16 : 1;
-  const rowGap = settings.listSpacing * aspectHeight;
-  const rowSpace = Math.max(0, (listSpace - settings.listSpacing * Math.max(0, ranked.length - 1)) / Math.max(1, ranked.length));
-  const fontSize = Math.min(settings.fontSize / 1080 * 100, rowSpace * aspectHeight * 0.85);
+  const listBounds = rankingRows(design.ranking || {}, design.ratio, ranked.length);
+  const rankStroke = settings.outlineWidth * listBounds.pixelScale;
+  const outlineAlpha = Math.round(settings.outlineOpacity * 255 / 100).toString(16).padStart(2, '0');
+  const rankOutline = settings.outlineColor + outlineAlpha;
   return (
     <section className="studio-preview studio-panel" aria-label="Video preview">
       <div className="studio-panel-heading"><span className="studio-panel-mark">◫</span><h2>Preview</h2><div className="studio-preview-quick">
@@ -184,12 +182,18 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
           {asset && isRank && <>
             {design.typography ? <TitleText design={design} top={2.5}/> : <div className="studio-ranked-title" style={{ color: design.textColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{design.title}</div>}
             <div className="studio-ranked-highlight" style={{ color: settings.activeColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{settings.highlight}</div>
-            <div className="studio-ranking-list" style={{ top: listBounds.top + '%', bottom: (100 - listBounds.bottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: settings.font, fontSize: fontSize + 'cqw' }}>
+            <div className="studio-ranking-list" style={{ top: listBounds.top + '%', bottom: (100 - listBounds.bottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: settings.font, textAlign: settings.listAlign }}>
               {ranked.map(item => {
                 const visible = !settings.reveal || revealed.has(item.id);
-                return <div key={item.id} style={{ color: item.id === clip.id ? settings.activeColor : visible ? settings.listColor : settings.hiddenColor, marginBottom: rowGap + 'cqw' }}>
-                  #{item.rank}{visible ? '  ' + (item.label || assets.find(a => a.id === item.assetId)?.name || 'Clip') : ''}
-                </div>;
+                const name = item.label || assets.find(a => a.id === item.assetId)?.name || 'Clip';
+                const text = '#' + item.rank + (visible ? '  ' + name.replace(/\n/g, ' ') : '');
+                const fontSize = rankingRowFont(listBounds.fontSize, Math.max(0, 100 - settings.listLeft - settings.listRight - rankStroke * 2), text);
+                return <div key={item.id} style={{
+                  color: item.id === clip.id ? settings.activeColor : visible ? settings.listColor : settings.hiddenColor,
+                  height: listBounds.rowHeight + 'cqw', marginBottom: listBounds.gap + 'cqw',
+                  fontSize: fontSize + 'cqw', WebkitTextStroke: rankStroke * 2 + 'cqw ' + rankOutline,
+                  paintOrder: 'stroke fill', textShadow: 'none', overflow: 'visible', whiteSpace: 'pre'
+                }}>{text}</div>;
               })}
             </div>
           </>}

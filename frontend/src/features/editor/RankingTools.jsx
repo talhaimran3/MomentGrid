@@ -116,6 +116,11 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <label>Font<select className="studio-input" value={ranking.font} onChange={e => change('font', e.target.value)}><option>sans-serif</option><option>serif</option><option>monospace</option></select></label>
     <label>Rank font size<input type="range" min="20" max="64" value={ranking.fontSize} onChange={e => change('fontSize', Number(e.target.value))}/></label>
     {['activeColor','hiddenColor','listColor'].map(key => <label className="studio-tool-row" key={key}>{key === 'activeColor' ? 'Active rank' : key === 'hiddenColor' ? 'Unrevealed rank' : 'Revealed rank'}<input type="color" value={ranking[key]} onChange={e => change(key, e.target.value)}/></label>)}
+    <h4>Caption list</h4>
+    <label>Outline width ({ranking.outlineWidth}px)<input aria-label="Rank outline width" type="range" min="0" max="12" step="1" value={ranking.outlineWidth} onChange={e => change('outlineWidth', Number(e.target.value))}/></label>
+    <label className="studio-tool-row">Outline color<input aria-label="Rank outline color" type="color" value={ranking.outlineColor} onChange={e => change('outlineColor', e.target.value)}/></label>
+    <label>Outline opacity ({ranking.outlineOpacity}%)<input aria-label="Rank outline opacity" type="range" min="0" max="100" step="5" value={ranking.outlineOpacity} onChange={e => change('outlineOpacity', Number(e.target.value))}/></label>
+    <label>Text alignment<select aria-label="Rank text alignment" className="studio-input" value={ranking.listAlign} onChange={e => change('listAlign', e.target.value)}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
     <h4>Rank list layout</h4>
     <label>Rank list position<select aria-label="Rank list position" className="studio-input" value={listBounds.position} onChange={event => {
       const listPosition = event.target.value;

@@ -192,6 +192,7 @@ def render(doc, resolution, output_format="mp4"):
               "videoHeight": 54, "videoLeft": 0, "videoRight": 0, "videoFit": "",
               "listPosition": "above-video", "listTop": 13, "listBottom": None,
               "listLeft": 5, "listRight": 5, "listSpacing": 0, "reveal": True,
+              "outlineWidth": 4, "outlineColor": "#000000", "outlineOpacity": 85, "listAlign": "left",
               **legacy_ranking}
     if "listPosition" not in legacy_ranking:
         config["listPosition"] = "custom" if legacy_ranking.get("listBottom") is not None else "above-video"
@@ -281,15 +282,19 @@ def render(doc, resolution, output_format="mp4"):
             revealed.add(clip["id"])
         text_count = 0
 
-        def label(text, y_pos, font_color, font_size, x_pos="w*0.05", font="sans-serif"):
+        def label(text, y_pos, font_color, font_size, x_pos="w*0.05", font="sans-serif", border=None):
             nonlocal text_count
             if not text:
                 return ""
             name = f"segment-text-{index}-{text_count}.txt"
             text_count += 1
             Path(name).write_text(text.replace("\n", " "), encoding="utf-8")
+            effects = ":shadowcolor=black@0.65:shadowx=1:shadowy=1"
+            if border is not None:
+                thickness, color, opacity = border
+                effects = f":borderw={max(0, round(thickness))}:bordercolor=0x{color[1:]}@{opacity / 100}"
             return (f",drawtext=textfile={name}:expansion=none:font={font}:fontcolor=0x{font_color[1:]}:"
-                    f"fontsize={max(8, round(font_size))}:x={x_pos}:y={y_pos}:shadowcolor=black@0.65:shadowx=1:shadowy=1")
+                    f"fontsize={max(1 if border is not None else 8, round(font_size))}:x={x_pos}:y={y_pos}{effects}")
 
         if is_rank:
             scale += (',' + title_filter(f'title-{index}.ass', 0.025, length) if typography and design['title'] else label(design['title'], 'h*0.025', design['textColor'], design['fontSize'] * resolution / 1080, '(w-tw)/2', config['font']))
@@ -312,13 +317,19 @@ def render(doc, resolution, output_format="mp4"):
                 list_bottom_percent = video_top_percent
             list_top = height * list_top_percent / 100
             list_bottom = height * list_bottom_percent / 100
-            available = max(20, list_bottom - list_top)
+            available = max(0, list_bottom - list_top)
             row_gap = height * config["listSpacing"] / 100
             row_height = min(config["fontSize"] * resolution / 1080 * 1.18,
-                             max(1, (available - row_gap * max(0, len(ranked) - 1)) / max(1, len(ranked))))
-            font_size = min(config["fontSize"] * resolution / 1080, row_height * 0.85)
+                             max(0, (available - row_gap * max(0, len(ranked) - 1)) / max(1, len(ranked))))
+            font_size = min(config["fontSize"] * resolution / 1080, row_height / 1.18)
             list_left = width * config["listLeft"] / 100
             list_width = width * (100 - config["listLeft"] - config["listRight"]) / 100
+            border = config["outlineWidth"] * resolution / 1080
+            x_pos = str(round(list_left))
+            if config["listAlign"] == "center":
+                x_pos = f"{list_left}+({list_width}-tw)/2"
+            elif config["listAlign"] == "right":
+                x_pos = f"{list_left + list_width}-tw"
             for row, item in enumerate(ranked):
                 active = item["id"] == clip["id"]
                 visible = item["id"] in revealed or not config["reveal"]
@@ -326,9 +337,12 @@ def render(doc, resolution, output_format="mp4"):
                 if visible:
                     rank_text += "  " + (item.get("label") or assets[item["assetId"]]["name"])
                 color = config["activeColor"] if active else config["listColor"] if visible else config["hiddenColor"]
-                item_font = min(font_size, max(8, list_width / max(1, len(rank_text) * 0.62)))
+                item_font = min(font_size, max(0, list_width - border * 2) / max(1, len(rank_text) * 0.68))
+                if item_font < 1:
+                    continue
                 scale += label(rank_text, round(list_top + row * (row_height + row_gap)), color, item_font,
-                               x_pos=f"w*{config['listLeft'] / 100}", font=config["font"])
+                               x_pos=x_pos, font=config["font"],
+                               border=(border, config["outlineColor"], config["outlineOpacity"]))
         if ranking and clip.get("role") == "intro":
             scale += (',' + title_filter(f'title-{index}.ass', 0.30, length) if typography and design['title'] else label(design['title'], 'h*0.30', design['textColor'], design['fontSize'] * resolution / 1080, '(w-tw)/2', config['font']))
             scale += label(config["highlight"], "h*0.43", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])

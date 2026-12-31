@@ -9,7 +9,8 @@ export const rankingDefaults = {
   highlight: '', font: 'sans-serif', fontSize: 42, videoTop: 43,
   videoHeight: 54, videoLeft: 0, videoRight: 0, videoFit: '',
   listPosition: 'above-video', listTop: 13, listBottom: null,
-  listLeft: 5, listRight: 5, listSpacing: 0, reveal: true
+  listLeft: 5, listRight: 5, listSpacing: 0, reveal: true,
+  outlineWidth: 4, outlineColor: '#000000', outlineOpacity: 85, listAlign: 'left'
 };
 
 // Resolve the rank list against the video frame so preview and export share the
@@ -39,6 +40,25 @@ export function rankingListBounds(settings = {}) {
   // Keep the list in the gap above the video, even when the video is moved up.
   const top = Math.min(config.listTop, Math.max(0, videoTop - 1));
   return { position: 'above-video', top, bottom: videoTop };
+}
+
+// Positions are percentages of the canvas; font sizes use its shorter edge.
+export function rankingRows(settings, ratio, rows) {
+  const config = { ...rankingDefaults, ...settings };
+  const bounds = rankingListBounds(settings);
+  const aspectHeight = ratio === '9:16' ? 16 / 9 : ratio === '16:9' ? 9 / 16 : 1;
+  const pixelScale = Math.min(1, aspectHeight) / 1080 * 100;
+  const available = Math.max(0, bounds.bottom - bounds.top) * aspectHeight;
+  const gap = config.listSpacing * aspectHeight;
+  const rowHeight = Math.min(config.fontSize * pixelScale * 1.18,
+    Math.max(0, (available - gap * Math.max(0, rows - 1)) / Math.max(1, rows)));
+  return { ...bounds, rowHeight, gap, pixelScale,
+    fontSize: Math.min(config.fontSize * pixelScale, rowHeight / 1.18) };
+}
+
+export function rankingRowFont(fontSize, width, text) {
+  // Conservative width estimate, identical to the worker; long names shrink.
+  return Math.min(fontSize, width / Math.max(1, Array.from(text).length * 0.68));
 }
 
 export function normalizeRanks(clips) {

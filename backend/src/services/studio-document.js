@@ -131,7 +131,11 @@ export function validateDocument(doc) {
       (r.listPosition === undefined || ['above-video', 'below-video', 'over-video', 'custom'].includes(r.listPosition)) &&
       number(r.listTop, 0, 99) && number(listBottom, r.listTop + 1, 100) &&
       number(listLeft, 0, 90 - listRight) && number(listRight, 0, 90 - listLeft) &&
-      number(r.listSpacing ?? 0, 0, 2) && typeof r.reveal === 'boolean');
+      number(r.listSpacing ?? 0, 0, 2) && typeof r.reveal === 'boolean' &&
+      (r.outlineWidth === undefined || number(r.outlineWidth, 0, 12)) &&
+      (r.outlineColor === undefined || color(r.outlineColor)) &&
+      (r.outlineOpacity === undefined || number(r.outlineOpacity, 0, 100)) &&
+      (r.listAlign === undefined || ['left', 'center', 'right'].includes(r.listAlign)));
   }
   return duration;
 }
