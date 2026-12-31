@@ -542,12 +542,14 @@ export default function Studio() {
 
   function addRanges(id, ranges, label) {
     const source = assets.find(a => a.id === id && a.kind === 'video');
-    if (!source || !ranges.length || ranges.some(r => !Number.isFinite(r.start) || !Number.isFinite(r.end) || r.start < 0 || r.end > source.duration + 0.001 || r.end-r.start < 0.1)) { setError('Invalid source range.'); return; }
+    if (!source || !ranges.length || ranges.some(r => !Number.isFinite(r.start) || !Number.isFinite(r.end) || r.start < 0 || r.end > source.duration + 0.001 || r.end-r.start < 0.1)) { setError('Invalid source range.'); return false; }
     const added = ranges.map((range, i) => ({ ...newClip(source), start: range.start, end: Math.min(range.end, source.duration), ...(Number.isFinite(range.cropX) && Number.isFinite(range.cropY) ? { fit: 'cover', cropX: range.cropX, cropY: range.cropY } : {}), label: label ? (ranges.length === 1 ? label : label.slice(0, 55) + ' ' + (i+1)) : 'Clip ' + (clips.length+i+1) }));
-    if (clips.length + added.length > 100 || duration + timelineDuration(added) > MAX_TIMELINE_SECONDS) { setError('Timeline limit: 100 clips and 10 minutes. Select shorter ranges.'); return; }
+    if (mode === 'Ranking Videos' && clips.length + added.length > MAX_RANKS) { setError('Ranking Studio supports up to 20 clips.'); return false; }
+    if (clips.length + added.length > 100 || duration + timelineDuration(added) > MAX_TIMELINE_SECONDS) { setError('Timeline limit: 100 clips and 10 minutes. Select shorter ranges.'); return false; }
     editClips(previous => [...previous, ...added]);
     selectClip(added[0].id);
     setError('');
+    return true;
   }
 
   function reorder(fromId, toId) {
@@ -651,7 +653,7 @@ export default function Studio() {
       library={tool => <MediaPanel requestedTool={tool} assets={assets} onProxy={sourceId=>submit('proxy',{sourceId})} proxyBusy={busy} onAssetMetadata={(id,patch)=>setAssets(previous=>previous.map(asset=>asset.id===id?{...asset,...patch}:asset))} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
-        clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} onError={setError}/>}
+        clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} jobs={jobs} onCancel={cancel} onError={setError}/>}
         rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
       preview={<VideoPreview patchClip={patchClip} clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
         onPrevious={() => clips[selectedIndex - 1] && selectClip(clips[selectedIndex - 1].id)}
