@@ -136,6 +136,7 @@ export default function ResearchPage() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [routingError, setRoutingError] = useState('');
+  const [historyError, setHistoryError] = useState('');
 
   async function refreshLibrary() {
     const { records: saved } = await getResearchLibrary();
@@ -191,7 +192,8 @@ export default function ResearchPage() {
       const data = await getResearchRuns();
       setRuns(data.runs || []);
       setRunId(previous => previous || data.runs?.[0]?.id || '');
-    } catch (err) { setRoutingError(err.message); }
+      setHistoryError('');
+    } catch (err) { setHistoryError(err.message); }
   }
 
   useEffect(() => {
@@ -211,6 +213,7 @@ export default function ResearchPage() {
         const data = await getResearchRun(runId);
         if (alive) {
           setRun(data);
+          setHistoryError('');
           if (!active(data)) {
             setRuns(previous => previous.map(item => item.id === data.id ? data : item));
             setFilteredRuns(previous => previous.map(item => item.id === data.id ? data : item));
@@ -219,7 +222,7 @@ export default function ResearchPage() {
         }
       } catch (err) {
         if (alive) {
-          setRoutingError(err.message);
+          setHistoryError(err.message);
           timer = setTimeout(poll, 10000);
         }
       }
@@ -365,7 +368,8 @@ export default function ResearchPage() {
     </nav>
 
     {error && <p className="mg-ai-error" role="alert">{error}</p>}
-    {routingError && <p className="mg-ai-error" role="alert">{routingError}</p>}
+    {routingError && <p className="mg-ai-error" role="alert">AI routing: {routingError}</p>}
+    {historyError && <p className="mg-ai-error" role="alert">Research history: {historyError}</p>}
 
     {tab === 'discover' && <>
       <form className="mg-ai-panel mg-research-search-panel" onSubmit={search}>
