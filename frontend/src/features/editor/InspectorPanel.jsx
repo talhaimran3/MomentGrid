@@ -206,7 +206,7 @@ export default function InspectorPanel({ requestedProperty, projectId, asset, cl
         </PropertySection>
 
         <PropertySection title="Titles & captions" {...section('Project', 'text')}>
-          <Typography design={design} setDesign={setDesign}/>
+          <Typography design={design} setDesign={setDesign} mode={mode}/>
           <label>Caption<textarea className="studio-input" value={design.caption} maxLength={180} rows={3} placeholder="Enter caption" onChange={e => change('caption', e.target.value)}/></label>
         </PropertySection>
 
@@ -266,3 +266,4 @@ export default function InspectorPanel({ requestedProperty, projectId, asset, cl
     </button>}
   </aside>;
 }
+

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getAIUsage } from '../../api/ai.js';
-import { clipDuration, rankingDefaults, rankingListBounds } from './studio-tools.js';
+import { clipDuration, rankingDefaults, rankingListBounds, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
 
 export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, onGenerateVoiceover, voiceoverBusy, script = '', setScript = () => {} }) {
   const [dragId, setDragId] = useState(null);
@@ -17,6 +17,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
   const listBounds = rankingListBounds(design.ranking || {});
   const listTop = listBounds.top;
   const listBottom = listBounds.bottom;
+  const titlePosition = rankingTitlePosition(design, clips.find(c => c.id === selectedId)?.role === 'intro');
   const videoBottom = Math.max(0, 100 - ranking.videoTop - ranking.videoHeight);
   function change(key, value) {
     setDesign(previous => ({ ...previous, ranking: { ...rankingDefaults, ...previous.ranking, [key]: value } }));
@@ -112,6 +113,10 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <p className="studio-small">Current: {duration.toFixed(1)}s · Suggested per ranked clip: {ranked.length && Number.isFinite(target) ? Math.max(0, (target - clips.filter(c => !c.rank).reduce((sum,c) => sum+clipDuration(c),0))/ranked.length).toFixed(1) + 's' : '—'}</p>
     <h3>Ranking appearance</h3>
     <label>Title<input className="studio-input" maxLength={100} value={design.title} onChange={e => setDesign(previous => ({ ...previous, title: e.target.value }))}/></label>
+    <p className="studio-muted studio-small">Drag the title or a rank label directly in the preview. The new position is saved for export.</p>
+    <label>Title horizontal position ({titlePosition.x}%)<input aria-label="Ranking title horizontal position" type="range" min="0" max="100" step="0.1" value={titlePosition.x} onChange={e => setDesign(previous => applyRankingDrag(previous, 'title', { x: Number(e.target.value) }))}/></label>
+    <label>Title vertical position ({titlePosition.y}%)<input aria-label="Ranking title vertical position" type="range" min="0" max="90" step="0.1" value={titlePosition.y} onChange={e => setDesign(previous => applyRankingDrag(previous, 'title', { y: Number(e.target.value) }))}/></label>
+    <button type="button" className="studio-button" onClick={() => setDesign(previous => applyRankingDrag(previous, 'title', { x:50, y:null }))}>Reset title position</button>
     <label>Highlighted title line<input className="studio-input" maxLength={60} value={ranking.highlight} onChange={e => change('highlight', e.target.value)}/></label>
     <label>Font<select className="studio-input" value={ranking.font} onChange={e => change('font', e.target.value)}><option>sans-serif</option><option>serif</option><option>monospace</option></select></label>
     <label>Rank font size<input type="range" min="20" max="64" value={ranking.fontSize} onChange={e => change('fontSize', Number(e.target.value))}/></label>
@@ -141,11 +146,11 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     </select></label>
     <p className="studio-muted studio-small">Choose where the rank names appear relative to the video. Custom lets you set an exact vertical area.</p>
     {listBounds.position === 'custom' && <>
-      <label>Rank list top ({listTop}%)<input aria-label="Rank list top" className="studio-input" type="range" min="0" max={Math.max(0, listBottom - 1)} value={listTop} onChange={e => change('listTop', Number(e.target.value))}/></label>
-      <label>Rank list bottom ({listBottom}%)<input aria-label="Rank list bottom" className="studio-input" type="range" min={listTop + 1} max="100" value={listBottom} onChange={e => change('listBottom', Number(e.target.value))}/></label>
+      <label>Rank list top ({listTop}%)<input aria-label="Rank list top" className="studio-input" type="range" step="0.1" min="0" max={Math.max(0, listBottom - 1)} value={listTop} onChange={e => change('listTop', Number(e.target.value))}/></label>
+      <label>Rank list bottom ({listBottom}%)<input aria-label="Rank list bottom" className="studio-input" type="range" step="0.1" min={listTop + 1} max="100" value={listBottom} onChange={e => change('listBottom', Number(e.target.value))}/></label>
     </>}
-    <label>Rank list left ({ranking.listLeft}%)<input aria-label="Rank list left" className="studio-input" type="range" min="0" max={90 - ranking.listRight} value={ranking.listLeft} onChange={e => change('listLeft', Number(e.target.value))}/></label>
-    <label>Rank list right ({ranking.listRight}%)<input aria-label="Rank list right" className="studio-input" type="range" min="0" max={90 - ranking.listLeft} value={ranking.listRight} onChange={e => change('listRight', Number(e.target.value))}/></label>
+    <label>Rank list left ({ranking.listLeft}%)<input aria-label="Rank list left" className="studio-input" type="range" step="0.1" min="0" max={90 - ranking.listRight} value={ranking.listLeft} onChange={e => change('listLeft', Number(e.target.value))}/></label>
+    <label>Rank list right ({ranking.listRight}%)<input aria-label="Rank list right" className="studio-input" type="range" step="0.1" min="0" max={90 - ranking.listLeft} value={ranking.listRight} onChange={e => change('listRight', Number(e.target.value))}/></label>
     <label>Rank list spacing ({ranking.listSpacing.toFixed(1)}%)<input aria-label="Rank list spacing" className="studio-input" type="range" min="0" max="2" step="0.1" value={ranking.listSpacing} onChange={e => change('listSpacing', Number(e.target.value))}/></label>
     <h4>Video layout</h4>
     <label>Video top ({ranking.videoTop}%)<input aria-label="Video top" className="studio-input" type="range" min="0" max={100 - ranking.videoHeight} value={ranking.videoTop} onChange={e => change('videoTop', Number(e.target.value))}/></label>

@@ -193,6 +193,7 @@ def render(doc, resolution, output_format="mp4"):
               "listPosition": "above-video", "listTop": 13, "listBottom": None,
               "listLeft": 5, "listRight": 5, "listSpacing": 0, "reveal": True,
               "outlineWidth": 4, "outlineColor": "#000000", "outlineOpacity": 85, "listAlign": "left",
+              "titleX": 50, "titleY": None,
               **legacy_ranking}
     if "listPosition" not in legacy_ranking:
         config["listPosition"] = "custom" if legacy_ranking.get("listBottom") is not None else "above-video"
@@ -296,8 +297,10 @@ def render(doc, resolution, output_format="mp4"):
             return (f",drawtext=textfile={name}:expansion=none:font={font}:fontcolor=0x{font_color[1:]}:"
                     f"fontsize={max(1 if border is not None else 8, round(font_size))}:x={x_pos}:y={y_pos}{effects}")
 
+        title_x = f"w*{config['titleX'] / 100}-tw/2"
+        title_y = config["titleY"]
         if is_rank:
-            scale += (',' + title_filter(f'title-{index}.ass', 0.025, length) if typography and design['title'] else label(design['title'], 'h*0.025', design['textColor'], design['fontSize'] * resolution / 1080, '(w-tw)/2', config['font']))
+            scale += (',' + title_filter(f'title-{index}.ass', 0.025, length) if typography and design['title'] else label(design['title'], f'h*{0.025 if title_y is None else title_y / 100}', design['textColor'], design['fontSize'] * resolution / 1080, title_x, config['font']))
             scale += label(config["highlight"], "h*0.075", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
             video_top_percent = config["videoTop"]
             video_bottom_percent = min(100, video_top_percent + config["videoHeight"])
@@ -344,7 +347,7 @@ def render(doc, resolution, output_format="mp4"):
                                x_pos=x_pos, font=config["font"],
                                border=(border, config["outlineColor"], config["outlineOpacity"]))
         if ranking and clip.get("role") == "intro":
-            scale += (',' + title_filter(f'title-{index}.ass', 0.30, length) if typography and design['title'] else label(design['title'], 'h*0.30', design['textColor'], design['fontSize'] * resolution / 1080, '(w-tw)/2', config['font']))
+            scale += (',' + title_filter(f'title-{index}.ass', 0.30, length) if typography and design['title'] else label(design['title'], f'h*{0.30 if title_y is None else title_y / 100}', design['textColor'], design['fontSize'] * resolution / 1080, title_x, config['font']))
             scale += label(config["highlight"], "h*0.43", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
         scale += label(clip.get("caption", ""), "h*0.85", design["textColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2")
         output = f"segment-{index}.mp4"

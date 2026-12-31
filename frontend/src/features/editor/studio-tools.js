@@ -10,7 +10,8 @@ export const rankingDefaults = {
   videoHeight: 54, videoLeft: 0, videoRight: 0, videoFit: '',
   listPosition: 'above-video', listTop: 13, listBottom: null,
   listLeft: 5, listRight: 5, listSpacing: 0, reveal: true,
-  outlineWidth: 4, outlineColor: '#000000', outlineOpacity: 85, listAlign: 'left'
+  outlineWidth: 4, outlineColor: '#000000', outlineOpacity: 85, listAlign: 'left',
+  titleX: 50, titleY: null
 };
 
 // Resolve the rank list against the video frame so preview and export share the
@@ -40,6 +41,50 @@ export function rankingListBounds(settings = {}) {
   // Keep the list in the gap above the video, even when the video is moved up.
   const top = Math.min(config.listTop, Math.max(0, videoTop - 1));
   return { position: 'above-video', top, bottom: videoTop };
+}
+
+function clampPosition(value, min, max) {
+  return Math.max(min, Math.min(max, Math.round(value * 10) / 10));
+}
+
+// Dragging a list makes it a custom layout. Preserve its height and keep
+// both horizontal margins, shrinking the available width only at an edge.
+export function moveRankingList(settings, dx, dy) {
+  const config = { ...rankingDefaults, ...settings };
+  const bounds = rankingListBounds(settings);
+  const height = Math.max(1, bounds.bottom - bounds.top);
+  const top = clampPosition(bounds.top + dy, 0, 100 - height);
+  const left = clampPosition(config.listLeft + dx, 0, 90);
+  const right = clampPosition(config.listRight - dx, 0, 90 - left);
+  return { listPosition: 'custom', listTop: top, listBottom: Math.min(100, top + height),
+    listLeft: left, listRight: right };
+}
+
+export function rankingTitlePosition(design, intro = false) {
+  const config = design.typography || { x: design.ranking?.titleX, y: design.ranking?.titleY };
+  return { x: config.x ?? 50, y: config.y ?? (intro ? 30 : 2.5) };
+}
+
+export function moveRankingTitle(design, intro, dx, dy) {
+  const position = rankingTitlePosition(design, intro);
+  return { x: clampPosition(position.x + dx, 0, 100),
+    y: clampPosition(position.y + dy, 0, 90) };
+}
+
+// Persist changes in the existing document fields, without converting a legacy
+// title into a different typography style or resetting any other settings.
+export function applyRankingDrag(design, kind, patch) {
+  if (kind === 'title' && design.typography) {
+    return { ...design, typography: { ...design.typography, ...patch } };
+  }
+  const changes = kind === 'title' ? {} : patch;
+  if (kind === 'title') {
+    if ('x' in patch) changes.titleX = patch.x;
+    if ('y' in patch) changes.titleY = patch.y;
+  }
+  return { ...design, ranking: { ...rankingDefaults,
+    ...(design.ranking?.listBottom != null && !design.ranking.listPosition ? { listPosition: 'custom' } : {}),
+    ...design.ranking, ...changes } };
 }
 
 // Positions are percentages of the canvas; font sizes use its shorter edge.

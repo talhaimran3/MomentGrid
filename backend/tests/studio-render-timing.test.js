@@ -221,3 +221,37 @@ test('ranking outline and alignment are burned into the exported video', options
     await rm(cwd, { recursive:true, force:true });
   }
 });
+
+test('dragged title and list positions are used by the export worker', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-ranking-drag-'));
+  try {
+    ffmpeg(cwd, ['-f','lavfi','-i','color=white:size=180x320:rate=30:duration=1.2',
+      '-c:v','libx264','-threads','1','-f','mp4','media-0']);
+    const doc = document([1]);
+    doc.mode = 'Ranking Videos';
+    doc.clips[0].rank = 1;
+    doc.clips[0].label = 'Rank';
+    doc.design.title = 'Title';
+    doc.design.fontSize = 80;
+    doc.design.textColor = '#ff0000';
+    doc.design.ranking = {videoTop:0,videoHeight:100,listPosition:'custom',listTop:20,listBottom:45,
+      listLeft:30,listRight:5,titleX:65,titleY:60,activeColor:'#0000ff',outlineWidth:0,fontSize:64};
+    await writeFile(join(cwd,'document.json'),JSON.stringify(doc));
+    execFileSync('python',[renderer,'540'],{cwd,stdio:'pipe'});
+    const pixels = execFileSync('ffmpeg',['-v','error','-i','output.mp4','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-'],
+      {cwd,maxBuffer:4*1024*1024});
+    const title = { count:0,x:0,y:0 }, list = {count:0,x:0,y:0};
+    for (let i=0;i<pixels.length;i+=3) {
+      const [r,g,b] = pixels.subarray(i,i+3);
+      let match;
+      if (r>125 && r>g*1.5 && r>b*1.5) match=title;
+      if (b>125 && b>r*1.5 && b>g*1.5) match=list;
+      if (match) { match.count++; match.x+=(i/3)%540; match.y+=Math.floor(i/3/540); }
+    }
+    assert.ok(title.count>5 && list.count>5);
+    assert.ok(title.x/title.count>300 && title.x/title.count<400);
+    assert.ok(title.y/title.count>570 && title.y/title.count<635);
+    assert.ok(list.x/list.count>160 && list.x/list.count<270);
+    assert.ok(list.y/list.count>185 && list.y/list.count<250);
+  } finally { await rm(cwd,{recursive:true,force:true}); }
+});

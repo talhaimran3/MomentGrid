@@ -1,7 +1,7 @@
 import { captionDefaults, groupWords } from './caption-timing.js';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { TitleText } from './Typography.jsx';
-import { rankingDefaults, rankingRows, rankingRowFont } from './studio-tools.js';
+import { rankingDefaults, rankingRows, rankingRowFont, moveRankingList, moveRankingTitle, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
 
 function clock(seconds) {
   const time = Math.max(0, Math.floor(seconds || 0));
@@ -34,6 +34,46 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
     setDragPosition(null);
     if (d && patch && clip?.id === d.id && (patch.positionX !== d.positionX || patch.positionY !== d.positionY)) patchClip(d.id, patch);
   }
+  const canvas = useRef(null);
+  const overlayDrag = useRef(null);
+  const [overlayPatch, setOverlayPatch] = useState(null);
+  function beginOverlayDrag(event, kind) {
+    if (event.button !== 0 || !canvas.current || !setDesign) return;
+    const rect = canvas.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    event.stopPropagation();
+    event.preventDefault();
+    overlayDrag.current = { kind, design, intro: clip?.role === 'intro',
+      pointerId: event.pointerId, x: event.clientX, y: event.clientY, width: rect.width, height: rect.height };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function getOverlayPatch(event) {
+    const d = overlayDrag.current;
+    if (!d || d.pointerId !== event.pointerId) return null;
+    if (Math.abs(event.clientX - d.x) + Math.abs(event.clientY - d.y) < 3) return null;
+    const dx = (event.clientX - d.x) / d.width * 100;
+    const dy = (event.clientY - d.y) / d.height * 100;
+    const patch = d.kind === 'title' ? moveRankingTitle(d.design, d.intro, dx, dy)
+      : moveRankingList(d.design.ranking || {}, dx, dy);
+    return { kind: d.kind, patch };
+  }
+  function cancelOverlayDrag() {
+    overlayDrag.current = null;
+    setOverlayPatch(null);
+  }
+  function finishOverlayDrag(event) {
+    const result = getOverlayPatch(event);
+    cancelOverlayDrag();
+    if (result) setDesign(previous => applyRankingDrag(previous, result.kind, result.patch));
+  }
+  function overlayDragProps(kind) {
+    return { className: 'studio-draggable-text', title: 'Drag to reposition ' + (kind === 'title' ? 'title' : 'caption list'),
+      onPointerDown: event => beginOverlayDrag(event, kind),
+      onPointerMove: event => { if (overlayDrag.current) setOverlayPatch(getOverlayPatch(event)); },
+      onPointerUp: finishOverlayDrag, onPointerCancel: cancelOverlayDrag,
+      onLostPointerCapture: cancelOverlayDrag };
+  }
+  const previewDesign = overlayPatch ? applyRankingDrag(design, overlayPatch.kind, overlayPatch.patch) : design;
   const nextClip = clips[rank + 1];
   const nextAsset = assets.find(item => item.id === nextClip?.assetId);
   const [buffering, setBuffering] = useState(false);
@@ -128,7 +168,7 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
   }
 
   const isRank = mode === 'Ranking Videos' && clip && (!clip.role || clip.role === 'rank');
-  const settings = { ...rankingDefaults, ...design.ranking };
+  const settings = { ...rankingDefaults, ...previewDesign.ranking };
   const ranked = clips.filter(c => c.rank).slice().sort((a,b) => a.rank-b.rank);
   const revealed = new Set(clips.slice(0, rank + 1).map(c => c.id));
   const frameStyle = isRank ? { top: settings.videoTop + '%', bottom: 'auto', left: settings.videoLeft + '%', right: settings.videoRight + '%', height: settings.videoHeight + '%' } : {};
@@ -146,7 +186,9 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
   const mediaStyle = { objectFit: isRank && settings.videoFit ? settings.videoFit : clip?.fit || design.fit, objectPosition: crop,
     transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: crop, opacity,
     filter:'brightness('+(1+(clip?.brightness || 0)/200)+') contrast('+(1+(clip?.contrast || 0)/200)+') saturate('+(1+(clip?.saturation || 0)/100)+')' };
-  const listBounds = rankingRows(design.ranking || {}, design.ratio, ranked.length);
+  const listBounds = rankingRows(previewDesign.ranking || {}, design.ratio, ranked.length);
+  const titlePosition = rankingTitlePosition(previewDesign, clip?.role === 'intro');
+  const legacyTitleStyle = { left: titlePosition.x + '%', right: 'auto', width: '92%', transform: 'translateX(-50%)', top: titlePosition.y + '%', color: design.textColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' };
   const rankStroke = settings.outlineWidth * listBounds.pixelScale;
   const outlineAlpha = Math.round(settings.outlineOpacity * 255 / 100).toString(16).padStart(2, '0');
   const rankOutline = settings.outlineColor + outlineAlpha;
@@ -157,7 +199,7 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
         <button className="studio-button" disabled={!clip} onClick={() => patchClip(clip.id,{zoom:1,positionX:0,positionY:0,cropX:50,cropY:50,cropEndX:undefined,cropEndY:undefined})}>Reset view</button>
       </div></div>
       <div className="studio-viewport">
-        <div className={'studio-canvas ratio-' + design.ratio.replace(':', '-')} style={{ background: design.background }}>
+        <div ref={canvas} className={'studio-canvas ratio-' + design.ratio.replace(':', '-')} style={{ background: design.background }}>
           {asset && <div className="studio-media-frame is-transformable" style={frameStyle} title="Drag to reposition selected clip"
             onPointerDown={startDrag} onPointerMove={event => { if (drag.current) setDragPosition(dragPatch(event)); }}
             onPointerUp={endDrag} onPointerCancel={() => { drag.current = null; setDragPosition(null); }}
@@ -180,15 +222,15 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
           </div></div>}
           {!asset && <div className="studio-preview-empty"><span className="studio-empty-symbol">▷</span><strong>Start with media</strong><small>Import a video or image to preview your clip.</small></div>}
           {asset && isRank && <>
-            {design.typography ? <TitleText design={design} top={2.5}/> : <div className="studio-ranked-title" style={{ color: design.textColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{design.title}</div>}
+            {design.title && (previewDesign.typography ? <TitleText design={previewDesign} top={2.5} dragProps={overlayDragProps('title')}/> : <div {...overlayDragProps('title')} className="studio-ranked-title studio-draggable-text" style={legacyTitleStyle}>{design.title}</div>)}
             <div className="studio-ranked-highlight" style={{ color: settings.activeColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{settings.highlight}</div>
-            <div className="studio-ranking-list" style={{ top: listBounds.top + '%', bottom: (100 - listBounds.bottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: settings.font, textAlign: settings.listAlign }}>
+            <div className="studio-ranking-list" data-align={settings.listAlign} style={{ top: listBounds.top + '%', bottom: (100 - listBounds.bottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: settings.font, textAlign: settings.listAlign }}>
               {ranked.map(item => {
                 const visible = !settings.reveal || revealed.has(item.id);
                 const name = item.label || assets.find(a => a.id === item.assetId)?.name || 'Clip';
                 const text = '#' + item.rank + (visible ? '  ' + name.replace(/\n/g, ' ') : '');
                 const fontSize = rankingRowFont(listBounds.fontSize, Math.max(0, 100 - settings.listLeft - settings.listRight - rankStroke * 2), text);
-                return <div key={item.id} style={{
+                return <div key={item.id} {...overlayDragProps('list')} style={{
                   color: item.id === clip.id ? settings.activeColor : visible ? settings.listColor : settings.hiddenColor,
                   height: listBounds.rowHeight + 'cqw', marginBottom: listBounds.gap + 'cqw',
                   fontSize: fontSize + 'cqw', WebkitTextStroke: rankStroke * 2 + 'cqw ' + rankOutline,
@@ -198,7 +240,7 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
             </div>
           </>}
           {asset && mode === 'Ranking Videos' && clip?.role === 'intro' && <>
-            {design.typography ? <TitleText design={design} top={30}/> : <div className="studio-ranked-title" style={{ top:'30%', color:design.textColor, fontFamily:settings.font, fontSize:design.fontSize/1080*100+'cqw' }}>{design.title}</div>}
+            {design.title && (previewDesign.typography ? <TitleText design={previewDesign} top={30} dragProps={overlayDragProps('title')}/> : <div {...overlayDragProps('title')} className="studio-ranked-title studio-draggable-text" style={legacyTitleStyle}>{design.title}</div>)}
             <div className="studio-ranked-highlight" style={{ top:'43%', color:settings.activeColor, fontFamily:settings.font, fontSize:design.fontSize/1080*100+'cqw' }}>{settings.highlight}</div>
           </>}
           {asset && mode !== 'Ranking Videos' && design.title && (design.typography ? <TitleText design={design}/> : <div className="studio-overlay-title" style={{ color: design.textColor, fontSize: design.fontSize / 3 }}>{design.title}</div>)}

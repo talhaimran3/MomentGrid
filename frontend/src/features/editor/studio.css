@@ -379,3 +379,10 @@
 .studio-v3 .studio-range-label > span { grid-column:1; }
 .studio-v3 .studio-tool-rail button { font-size:14px; }
 .studio-v3 .studio-layout-actions .studio-button { white-space:nowrap; }
+
+/* Independent overlay drag targets: do not intercept the empty list area or the video. */
+.studio-canvas .studio-draggable-text { pointer-events:auto; cursor:move; touch-action:none; user-select:none; }
+.studio-canvas .studio-draggable-text:hover { outline:1px dashed var(--studio-accent, #8ab4f8); }
+.studio-ranking-list > .studio-draggable-text { width:fit-content; max-width:100%; margin-inline:auto; }
+.studio-ranking-list[data-align="left"] > .studio-draggable-text { margin-left:0; }
+.studio-ranking-list[data-align="right"] > .studio-draggable-text { margin-right:0; }

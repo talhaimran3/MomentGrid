@@ -135,7 +135,9 @@ export function validateDocument(doc) {
       (r.outlineWidth === undefined || number(r.outlineWidth, 0, 12)) &&
       (r.outlineColor === undefined || color(r.outlineColor)) &&
       (r.outlineOpacity === undefined || number(r.outlineOpacity, 0, 100)) &&
-      (r.listAlign === undefined || ['left', 'center', 'right'].includes(r.listAlign)));
+      (r.listAlign === undefined || ['left', 'center', 'right'].includes(r.listAlign)) &&
+      (r.titleX === undefined || number(r.titleX, 0, 100)) &&
+      (r.titleY === undefined || r.titleY === null || number(r.titleY, 0, 90)));
   }
   return duration;
 }
