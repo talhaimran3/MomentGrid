@@ -315,6 +315,7 @@ model ResearchRecord {
   videoId String
   video Json
   shortlisted Boolean @default(false)
+  observations Json?
   updatedAt DateTime @updatedAt
   @@id([owner, videoId])
   @@index([updatedAt])
