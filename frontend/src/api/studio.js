@@ -13,10 +13,13 @@ async function mutation(path, method, body) {
   if (!csrfToken) await listProjects();
   return request(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
-export async function listProjects() {
+export async function listProjectWorkspace() {
   const data = await request('');
   csrfToken = data.csrfToken;
-  return data.projects;
+  return data;
+}
+export async function listProjects() {
+  return (await listProjectWorkspace()).projects;
 }
 export const createProject = doc => mutation('', 'POST', doc);
 export const loadProject = id => request('/' + id);
