@@ -14,6 +14,7 @@ function fixture({ projectExists = true, changedProject = false, activeJobs = 0 
   const queued = [];
   const db = {
     studioProject: {
+      findMany: async () => [{...project, assets: [], jobs: [original, ...created]}],
       findFirst: async ({ where }) => where.id === project.id && where.owner === project.owner && projectExists ? project : null
     },
     studioJob: {
