@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import prisma from '../config/prisma.js';
 import { getMediaQueue } from '../queues/media.queue.js';
+import { reserveWorkspaceStorage, jobStorageAllowance } from './studio-storage.js';
 import { prepareRun, busyStates, taskName } from './automation.js';
 import { searchVideos } from './research.js';
 import { saveDiscoverySnapshots } from './discovery.js';
@@ -33,6 +34,7 @@ export async function tickDailyProduction(db = prisma, queue = getMediaQueue, no
         const project = await tx.studioProject.findUnique({where:{id:current.projectId},include:{assets:true}});
         const result = prepareRun(project,{...plan.config,rightsConfirmed:true});
         result.dailyScheduleId = current.id;
+        await reserveWorkspaceStorage(tx, jobStorageAllowance('workflow'));
         const row = await tx.studioJob.create({data:{id:randomUUID(),projectId:project.id,kind:'workflow',state:'waiting',result}});
         await tx.studioJob.update({where:{id:current.id},data:{result:{...plan,window,createdToday:count+1,nextAt:now+60000,message:''}}});
         return {row,owner:project.owner,discover:count === 0 ? plan.discoverQuery : ''};
