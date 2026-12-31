@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAIService, reportedTokenUsage } from '../src/services/ai.js';
-import { getAIUsage, runTextTask, saveRoutingPolicy, summarizeModelHealth, validateChain } from '../src/services/ai-routing.js';
+import { getAIUsage, getRoutingPolicy, runTextTask, saveRoutingPolicy, summarizeModelHealth, validateChain } from '../src/services/ai-routing.js';
 
 const gemini = { provider: 'gemini', model: 'gemini-3.1-flash-lite' };
 const groq = { provider: 'groq', model: 'openai/gpt-oss-20b' };
@@ -90,7 +90,7 @@ test('per-model daily request thresholds skip a model after the tracked request 
 test('fallback is bounded, rejects duplicates and disabled providers, and never retries invalid input', async () => {
   assert.throws(() => validateChain([gemini, gemini]), /Duplicate/);
   assert.throws(() => validateChain([{ provider: 'openai', model: 'paid' }]), /Invalid/);
-  assert.throws(() => validateChain(Array(6).fill(gemini)), /five/);
+  assert.throws(() => validateChain(Array(17).fill(gemini)), /16/);
   assert.throws(() => validateChain([{ ...gemini, dailyRequestLimit: 0 }]), /threshold/);
   const { db, events } = fixture();
   await assert.rejects(runTextTask({ db, chain: [gemini, groq], task: 'research', prompt: 'topic',
@@ -278,4 +278,13 @@ test('visual requests use the existing free usage ledger and never fall back to 
   assert.deepEqual(events.map(item => item.status), ['failed', 'success']);
   assert.ok(!JSON.stringify(events).includes('PRIVATE_FRAME'));
   assert.ok(!JSON.stringify(events).includes('private visual context'));
+});
+
+test('saved task overrides survive legacy pool edits with canonical thresholds', async () => {
+  const { db } = fixture();
+  await saveRoutingPolicy({ chain: [gemini, groq], providerLimits: {}, taskChains: { publishing: [groq, gemini] } }, db);
+  await saveRoutingPolicy({ chain: [{ ...gemini, dailyRequestLimit: 4 }, groq], providerLimits: {} }, db);
+  const policy = await getRoutingPolicy(db);
+  assert.equal(policy.taskChains.publishing[0].provider, 'groq');
+  assert.equal(policy.taskChains.publishing[1].dailyRequestLimit, 4);
 });

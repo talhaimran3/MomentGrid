@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getAIProviders, getAIUsage, searchResearchVideos, startResearchRun, getResearchRuns, getResearchRun } from '../../api/ai.js';
+import { getAIProviders, getAIUsage, approvedTaskChain, searchResearchVideos, startResearchRun, getResearchRuns, getResearchRun } from '../../api/ai.js';
 import { AttemptHistory } from '../settings/AIUsageView.jsx';
 import '../settings/ai-models.css';
 import './research.css';
@@ -48,7 +48,7 @@ export default function ResearchPage() {
   const [routingError, setRoutingError] = useState('');
   async function loadChain() {
     setConsent(false);
-    try { const data = await getAIUsage(); setChain(data.policy.chain); setRoutingError(''); }
+    try { const data = await getAIUsage(); setChain(approvedTaskChain(data.policy, 'research')); setRoutingError(''); }
     catch (err) { setRoutingError(err.message); }
   }
   async function refreshRuns() {

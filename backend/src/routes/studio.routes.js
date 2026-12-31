@@ -5,6 +5,8 @@ import { readCookie } from '../utils/cookies.js';
 import prisma from '../config/prisma.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { approvedVisionChain, rankedClips } from '../services/ranking-analysis.js';
+import { taskChain } from '../services/ai-task-routing.js';
+import { sameAIChain } from '../services/ai-chain-match.js';
 import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { retryStudioJob } from '../services/studio-jobs.js';
@@ -212,7 +214,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       if (consent === true) {
         approvedChain = validateChain(chain);
         const policy = await getRoutingPolicy(db);
-        if (!approvedChain.length || JSON.stringify(approvedChain) !== JSON.stringify(policy.chain)) fail(409, 'Refresh and review the saved AI chain.');
+        if (!approvedChain.length || !sameAIChain(approvedChain, taskChain(policy, kind))) fail(409, 'Refresh and review the saved AI chain.');
       }
     }
     if (kind === 'ranking-analysis') {
@@ -239,7 +241,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       })) fail(400, 'Add a label or caption to each image clip before generating commentary.');
       approvedChain = validateChain(chain);
       const policy = await getRoutingPolicy(db);
-      if (!approvedChain.length || JSON.stringify(approvedChain) !== JSON.stringify(policy.chain)) {
+      if (!approvedChain.length || !sameAIChain(approvedChain, taskChain(policy, kind))) {
         fail(409, 'Refresh and review the saved free AI chain in AI Models → Usage & fallback.');
       }
     }

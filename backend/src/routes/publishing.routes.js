@@ -8,6 +8,8 @@ import { createR2Storage } from '../integrations/storage/r2.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { resolveAIEnvironment } from '../services/ai-configuration.js';
 import { aiProviders } from '../services/ai.js';
+import { MAX_CHAIN_MODELS, taskChain } from '../services/ai-task-routing.js';
+import { sameAIChain } from '../services/ai-chain-match.js';
 import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { validId } from '../services/studio-document.js';
 import { exportFiles, thumbnailFiles, validateMetadata, fail } from '../services/publishing.js';
@@ -98,13 +100,23 @@ export function createPublishingRouter(db = prisma, storage = createR2Storage, q
     const job = await draft(req);
     if (job.status !== 'DRAFT' || ['queued','running'].includes(job.analysisState)) fail(409, 'Draft is not available for analysis.');
     const { provider, model, context = '', consent, fallbackChain } = req.body;
-    if (consent !== true || typeof context !== 'string' || context.length > 2000 || typeof model !== 'string' || model.length > 200 || !aiProviders(await resolveAIEnvironment(process.env, db, provider)).some(p => p.id === provider && p.ready)) fail(400, 'Choose a configured free model and confirm transcript sharing.');
+    if (consent !== true || typeof context !== 'string' || context.length > 2000 || typeof model !== 'string' || model.length > 200) fail(400, 'Choose a configured free model and confirm transcript sharing.');
     let chain;
+    const primary = validateChain([{ provider, model }])[0];
     if (fallbackChain !== undefined) {
       const approved = validateChain(fallbackChain);
-      const current = (await getRoutingPolicy(db)).chain;
-      if (JSON.stringify(approved) !== JSON.stringify(current)) fail(409, 'Fallback chain changed. Refresh and consent to the current models.');
-      chain = validateChain([{ provider, model }, ...approved.filter(item => item.provider !== provider || item.model !== model).slice(0, 4)]);
+      const current = taskChain(await getRoutingPolicy(db), 'publishing');
+      if (!sameAIChain(approved, current)) fail(409, 'Fallback chain changed. Refresh and consent to the current models.');
+      if (!approved.length) fail(400, 'Choose a nonempty approved fallback chain.');
+      const selected = approved.find(item => item.provider === provider && item.model === model);
+      if (selected) {
+        chain = [selected, ...approved.filter(item => item !== selected)];
+      } else {
+        if (!aiProviders(await resolveAIEnvironment(process.env, db, provider)).some(p => p.id === provider && p.ready)) fail(400, 'Choose a configured free model.');
+        chain = [primary, ...approved.slice(0, MAX_CHAIN_MODELS - 1)];
+      }
+    } else if (!aiProviders(await resolveAIEnvironment(process.env, db, provider)).some(p => p.id === provider && p.ready)) {
+      fail(400, 'Choose a configured free model.');
     }
     const queueId = 'analysis-' + randomUUID();
     const claimed = await db.publishingJob.updateMany({ where: { id: job.id, status: 'DRAFT', analysisState: { notIn: ['queued','running'] } }, data: { analysisState: 'queued', analysisError: null, analysisAttempts: [], analysisQueueId: queueId } });

@@ -106,3 +106,21 @@ test('real FFmpeg extracts actual JPEG frames from video and image sources', { s
     assert.equal(still.images[0][0], 255);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('Groq accepts supported free Qwen vision with at most three sampled JPEGs', async () => {
+  const posts = [];
+  const config = { GROQ_API_KEY: 'test', GROQ_FREE_TIER_CONFIRMED: 'true', GROQ_FREE_TIER_CONFIRMED_ON: today };
+  const ai = createAIService(config, async (url, options) => {
+    if (url.endsWith('/models')) return Response.json({ data: [{ id: 'qwen/qwen3.8-27b' }, { id: 'openai/gpt-oss-20b' }] });
+    posts.push(JSON.parse(options.body));
+    return Response.json({ choices: [{ message: { content: 'observed' } }] });
+  });
+  assert.deepEqual((await ai.listModels('groq', 'vision')).map(model => model.id), ['qwen/qwen3.8-27b']);
+  assert.equal(sampleTimes(clip, 'video', 3).length, 3);
+  await assert.rejects(ai.generateVisionDetailed('groq', 'qwen/qwen3.8-27b', 'review', Array(4).fill(image), 768));
+  await assert.rejects(ai.generateVisionDetailed('groq', 'openai/gpt-oss-20b', 'review', [image], 768));
+  assert.equal(posts.length, 0);
+  await ai.generateVisionDetailed('groq', 'qwen/qwen3.8-27b', 'review', Array(3).fill(image), 768);
+  assert.equal(posts[0].messages[0].content.length, 4);
+  assert.equal(posts[0].messages[0].content[1].image_url.url, 'data:image/jpeg;base64,' + image.toString('base64'));
+});

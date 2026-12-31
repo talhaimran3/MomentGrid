@@ -203,7 +203,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
       for (const [index, item] of ranked.entries()) {
         const asset = doc.assets.find(candidate => candidate.id === item.assetId);
         stage = 'Sample ranking clip ' + (index + 1);
-        const { times, images } = await extractRankingFrames(item, asset, directory, ffmpeg);
+        const { times, images } = await extractRankingFrames(item, asset, directory, ffmpeg, candidates.some(entry => entry.provider === 'groq') ? 3 : 5);
         stage = 'Visually analyze ranking clip ' + (index + 1);
         const generated = await runTextTask({
           chain: await approved(), task: 'ranking-analysis', prompt: buildClipAnalysisPrompt(item, asset.kind, times),

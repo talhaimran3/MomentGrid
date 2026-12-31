@@ -29,6 +29,11 @@ const post = (path, body, csrfToken) => request(path, {
   method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MomentGrid-AI': csrfToken },
   body: JSON.stringify(body)
 });
+// Keep the explicitly approved snapshot per workflow; never silently swap a
+// provider after the user consents.
+export function approvedTaskChain(policy, task) {
+  return policy?.taskChains?.[task] ?? policy?.chain ?? [];
+}
 export const getAIUsage = (refreshProviders = false, modelDiagnostics = false) => {
   const query = new URLSearchParams();
   if (refreshProviders) query.set('refreshProviders', '1');

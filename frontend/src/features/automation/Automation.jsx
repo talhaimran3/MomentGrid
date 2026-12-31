@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getAIUsage } from '../../api/ai.js';
+import { getAIUsage, approvedTaskChain } from '../../api/ai.js';
 import { createDraft, getPublishing } from '../../api/publishing.js';
 import { Link, useNavigate } from 'react-router-dom';
 import { listProjects, loadProject } from '../../api/studio.js';
@@ -92,7 +92,7 @@ export default function Automation() {
   const multiple = ['clipping','ranking'].includes(form.mode);
   const [daily,setDaily] = useState([]);
   const [freeChain,setFreeChain] = useState([]);
-  useEffect(()=>{getAIUsage().then(data=>setFreeChain(data.policy?.chain || [])).catch(()=>{});},[]);
+  useEffect(()=>{getAIUsage().then(data=>setFreeChain(approvedTaskChain(data.policy, 'automation'))).catch(()=>{});},[]);
   const [research,setResearch] = useState({query:'',results:[],error:''});
   const [dailyCadence,setDailyCadence] = useState(false);
   const [dailyTarget,setDailyTarget] = useState(3);

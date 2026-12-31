@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { getAIUsage, saveAIRouting } from '../../api/ai.js';
+import { getAIModels, getAIUsage, saveAIRouting } from '../../api/ai.js';
+
+import { addProviderModels, executionTasks, MAX_CHAIN_MODELS, pruneTaskChains, visionProvider } from './task-routing.js';
 
 const fmt = value => Number(value || 0).toLocaleString();
 const same = (a, b) => a.provider === b.provider && a.model === b.model;
@@ -73,6 +75,9 @@ export function ProviderQuota({ event }) {
 export default function AIUsageView({ providers, entries, onLoad, csrfToken, busy }) {
   const [data, setData] = useState(null);
   const [chain, setChain] = useState([]);
+  const [taskChains, setTaskChains] = useState({});
+  const [routingTask, setRoutingTask] = useState('moments');
+  const [bulkLoading, setBulkLoading] = useState(false);
   const [limits, setLimits] = useState({});
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
@@ -88,7 +93,7 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
         ? { ...next, liveQuotaSnapshots: previous.liveQuotaSnapshots, quotaRefreshWarnings: previous.quotaRefreshWarnings }
         : next);
       setError('');
-      if (restore) { setChain(next.policy.chain); setLimits(next.policy.providerLimits); setDirty(false); }
+      if (restore) { setChain(next.policy.chain); setTaskChains(next.policy.taskChains || {}); setLimits(next.policy.providerLimits); setDirty(false); }
     } catch (err) { setError(err.message); }
   }
   useEffect(() => {
@@ -99,18 +104,50 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
   const adapterProviders = providers.filter(p => p.hasAdapter);
   const available = entries.filter(e => e.providerId === provider && e.testable && e.providerReady);
   const choose = (id) => { setProvider(id); setModel(''); };
-  const change = next => { setChain(next); setDirty(true); setNotice(''); };
+  const change = next => { setChain(next); setTaskChains(previous => pruneTaskChains(previous, next)); setDirty(true); setNotice(''); };
   const update = (index, field) => change(chain.map((item, i) => i === index ? { ...item, ...field } : item));
   function move(index, direction) {
     const next = [...chain]; const target = index + direction;
     [next[index], next[target]] = [next[target], next[index]]; change(next);
   }
+  const compatible = chain.filter(item => routingTask !== 'vision' || visionProvider(item));
+  const custom = taskChains[routingTask];
+  function changeTask(next) {
+    const updated = { ...taskChains };
+    if (next?.length) updated[routingTask] = next;
+    else delete updated[routingTask];
+    setTaskChains(updated);
+    setDirty(true);
+    setNotice('');
+  }
+  function moveTask(index, direction) {
+    const next = [...custom];
+    const target = index + direction;
+    [next[index], next[target]] = [next[target], next[index]];
+    changeTask(next);
+  }
+  async function addAll(kind) {
+    setBulkLoading(true);
+    setError('');
+    try {
+      const candidates = adapterProviders.filter(p => p.ready && p.liveCapabilities?.includes(kind));
+      const catalogues = await Promise.all(candidates.map(async p => {
+        try { return { provider: p.id, models: (await getAIModels(p.id, kind)).models }; }
+        catch { return { provider: p.id, models: [] }; }
+      }));
+      const result = addProviderModels(chain, catalogues, data?.modelHealth, kind);
+      if (result.added.length) change(result.chain);
+      setNotice('Added ' + result.added.length + ' eligible models. ' +
+        (result.skipped.length ? 'No eligible model or catalogue unavailable: ' + result.skipped.join(', ') + '. ' : '') +
+        'Review and save to approve the new pool.');
+    } finally { setBulkLoading(false); }
+  }
   async function save() {
     setSaving(true); setNotice(''); setError('');
     try {
-      const policy = await saveAIRouting({ chain, providerLimits: limits }, csrfToken);
-      setChain(policy.chain); setLimits(policy.providerLimits); setDirty(false);
-      setNotice('Fallback order and tracked thresholds saved.'); await refresh();
+      const policy = await saveAIRouting({ chain, providerLimits: limits, taskChains }, csrfToken);
+      setChain(policy.chain); setTaskChains(policy.taskChains || {}); setLimits(policy.providerLimits); setDirty(false);
+      setNotice('Fallback pool, task orders and tracked thresholds saved.'); await refresh();
     } catch (err) { setError(err.message); }
     finally { setSaving(false); }
   }
@@ -174,24 +211,47 @@ export default function AIUsageView({ providers, entries, onLoad, csrfToken, bus
       </div>)}</div>}
     </section>
     <section className="mg-ai-panel">
-      <div className="mg-ai-section-heading"><div><h2>Free-only fallback chain</h2><p>Models are tried in order, once per task. Quota exhaustion, unavailable models and timeouts move to the next approved model. Diagnostics remain single-model.</p></div><span className="mg-ai-badge">£0 paid API budget</span></div>
+      <div className="mg-ai-section-heading"><div><h2>Free-only fallback pool</h2><p>The default chain is tried in order, once per task. Customize individual tasks below. Quota exhaustion, unavailable models and timeouts move to the next approved model. Diagnostics remain single-model.</p></div><span className="mg-ai-badge">£0 paid API budget</span></div>
       <p>For Gemini, copy the exact request limit for each model from <a href="https://aistudio.google.com/rate-limit?timeRange=last-28-days" target="_blank" rel="noreferrer">Google AI Studio ↗</a> into that model's daily request threshold. MomentGrid's threshold counts only calls made through MomentGrid and resets at midnight UTC; Google's daily quota resets at midnight Pacific.</p>
+      <div className="mg-ai-actions">
+        <button className="mg-secondary-button" disabled={!data || bulkLoading || saving || chain.length >= MAX_CHAIN_MODELS} onClick={() => addAll('text')}>{bulkLoading ? 'Loading catalogues…' : 'Add all configured providers'}</button>
+        <button className="mg-secondary-button" disabled={!data || bulkLoading || saving || chain.length >= MAX_CHAIN_MODELS} onClick={() => addAll('vision')}>Add vision providers</button>
+      </div>
+      <p>Add one eligible model per configured provider, preferring recent successful tests. Existing models stay in place. Catalogue-only, paid and unverified candidate models are not enabled. Pool limit: {MAX_CHAIN_MODELS} models.</p>
       <label className="mg-ai-field">Provider<select value={provider} onChange={e => choose(e.target.value)}><option value="">Select configured provider</option>{adapterProviders.filter(p => p.ready).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       <div className="mg-ai-actions"><button className="mg-secondary-button" disabled={!provider || !!busy} onClick={() => onLoad(provider, 'text')}>Load available models</button></div>
       <label className="mg-ai-field">Model<select value={model} onChange={e => setModel(e.target.value)}><option value="">Select loaded free text model</option>{available.map(e => <option key={e.id} value={e.id}>{e.name || e.id}</option>)}</select></label>
-      <button className="mg-secondary-button" disabled={chain.length >= 5 || !available.some(e => e.id === model) || chain.some(c => same(c, { provider, model }))} onClick={() => change([...chain, { provider, model, dailyTokenLimit: null }])}>Add to fallback chain</button>
+      <button className="mg-secondary-button" disabled={bulkLoading || saving || chain.length >= MAX_CHAIN_MODELS || !available.some(e => e.id === model) || chain.some(c => same(c, { provider, model }))} onClick={() => change([...chain, { provider, model, dailyTokenLimit: null }])}>Add to fallback chain</button>
       {!chain.length && <p className="mg-ai-empty">Choose and add a primary model and optional alternatives. No AI is called until you authorize a task.</p>}
       {chain.map((item, i) => <div className="mg-ai-chain-row" key={item.provider + ':' + item.model}>
         <div><small>{i === 0 ? 'Primary' : 'Fallback ' + i}</small><strong>{item.provider} · {item.model}</strong></div>
         <div className="mg-ai-model-thresholds">
-          <label className="mg-ai-field">Daily model token threshold<input type="number" min="1" max="100000000" placeholder="None" value={item.dailyTokenLimit || ''} onChange={e => update(i, { dailyTokenLimit: e.target.value ? Number(e.target.value) : null })}/></label>
-          <label className="mg-ai-field">Daily model request threshold<input type="number" min="1" max="100000000" placeholder="None" value={item.dailyRequestLimit || ''} onChange={e => update(i, { dailyRequestLimit: e.target.value ? Number(e.target.value) : null })}/></label>
+          <label className="mg-ai-field">Daily model token threshold<input type="number" min="1" max="100000000" placeholder="None" disabled={bulkLoading || saving} value={item.dailyTokenLimit || ''} onChange={e => update(i, { dailyTokenLimit: e.target.value ? Number(e.target.value) : null })}/></label>
+          <label className="mg-ai-field">Daily model request threshold<input type="number" min="1" max="100000000" placeholder="None" disabled={bulkLoading || saving} value={item.dailyRequestLimit || ''} onChange={e => update(i, { dailyRequestLimit: e.target.value ? Number(e.target.value) : null })}/></label>
         </div>
-        <div className="mg-ai-actions"><button className="mg-secondary-button" disabled={!i} onClick={() => move(i, -1)} aria-label="Move model up">↑</button><button className="mg-secondary-button" disabled={i === chain.length - 1} onClick={() => move(i, 1)} aria-label="Move model down">↓</button><button className="mg-secondary-button" onClick={() => change(chain.filter((_, index) => index !== i))}>Remove</button></div>
+        <div className="mg-ai-actions"><button className="mg-secondary-button" disabled={!i || bulkLoading || saving} onClick={() => move(i, -1)} aria-label="Move model up">↑</button><button className="mg-secondary-button" disabled={i === chain.length - 1 || bulkLoading || saving} onClick={() => move(i, 1)} aria-label="Move model down">↓</button><button className="mg-secondary-button" disabled={bulkLoading || saving} onClick={() => change(chain.filter((_, index) => index !== i))}>Remove</button></div>
       </div>)}
       <p>MomentGrid's tracked thresholds reset at midnight UTC and skip a model after its recorded token or request threshold is reached. They are local safeguards, not provider account balances: other apps may use the same account quota, and some providers omit usage data. Provider-reported limits take precedence when available.</p>
+      <h2>Task fallback order</h2>
+      <label className="mg-ai-field">Task<select value={routingTask} onChange={e => setRoutingTask(e.target.value)}>{executionTasks.map(task => <option key={task.id} value={task.id}>{task.label}</option>)}</select></label>
+      {routingTask === 'vision' && <p>Only image-capable models are usable. Ranking Studio verifies live model access before sending frames.</p>}
+      {!custom ? <><p>Using the compatible default pool order.</p>
+        <button className="mg-secondary-button" disabled={!compatible.length || saving || bulkLoading} onClick={() => changeTask(compatible)}>Customize task order</button>
+      </> : <><button className="mg-secondary-button" disabled={saving || bulkLoading} onClick={() => changeTask(null)}>Reset to default order</button>
+        {custom.map((item, i) => <div className="mg-ai-chain-row" key={item.provider + ':' + item.model}>
+          <div><small>{i === 0 ? 'Primary' : 'Fallback ' + i}</small><strong>{item.provider} · {item.model}</strong></div>
+          <div className="mg-ai-actions">
+            <button className="mg-secondary-button" disabled={!i || saving || bulkLoading} onClick={() => moveTask(i, -1)} aria-label="Move task model up">↑</button>
+            <button className="mg-secondary-button" disabled={i === custom.length - 1 || saving || bulkLoading} onClick={() => moveTask(i, 1)} aria-label="Move task model down">↓</button>
+            <button className="mg-secondary-button" disabled={custom.length === 1 || saving || bulkLoading} onClick={() => changeTask(custom.filter((_, index) => index !== i))}>Remove</button>
+          </div>
+        </div>)}
+        <label className="mg-ai-field">Add pool model<select value="" disabled={saving || bulkLoading} onChange={e => { const entry = compatible.find(item => item.provider + ':' + item.model === e.target.value); if (entry) changeTask([...custom, entry]); }}>
+          <option value="">Select model</option>{compatible.filter(item => !custom.some(entry => same(entry, item))).map(item => <option key={item.provider + ':' + item.model} value={item.provider + ':' + item.model}>{item.provider} · {item.model}</option>)}
+        </select></label>
+      </>}
       {dirty && <p role="status">Unsaved settings: rings preview the edited thresholds. Save to apply them.</p>}
-      <div className="mg-ai-actions"><button className="mg-primary-button" disabled={!data || !csrfToken || saving || !dirty} onClick={save}>{saving ? 'Saving…' : 'Save chain and thresholds'}</button><button className="mg-secondary-button" disabled={saving} onClick={() => refresh(true)}>Discard edits</button></div>
+      <div className="mg-ai-actions"><button className="mg-primary-button" disabled={!data || !csrfToken || saving || bulkLoading || !dirty} onClick={save}>{saving ? 'Saving…' : 'Save chains and thresholds'}</button><button className="mg-secondary-button" disabled={saving || bulkLoading} onClick={() => refresh(true)}>Discard edits</button></div>
     </section>
     <section className="mg-ai-panel"><h2>Recent model activity</h2>
       {data && !data.recent.length && <p>No recorded inference attempts yet.</p>}

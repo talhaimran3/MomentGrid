@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import RankingAnalysis from './RankingAnalysis.jsx';
-import { getAIUsage } from '../../api/ai.js';
+import { getAIUsage, approvedTaskChain } from '../../api/ai.js';
 import { clipDuration, rankingDefaults, rankingListBounds, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
 
 export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, analysisJob, onAnalyze, onApplyRecommendations, onGenerateVoiceover, voiceoverBusy, script = '', setScript = () => {} }) {
@@ -29,8 +29,8 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     setTranscriptConsent(false);
     try {
       const usage = await getAIUsage();
-      setChain(usage.policy?.chain || []);
-      if (!usage.policy?.chain?.length) setChainError('No free AI models are configured. Add them in AI Models → Usage & fallback.');
+      setChain(approvedTaskChain(usage.policy, 'ranking-commentary'));
+      if (!approvedTaskChain(usage.policy, 'ranking-commentary').length) setChainError('No free AI models are configured. Add them in AI Models → Usage & fallback.');
     } catch (error) {
       setChain([]);
       setChainError(error.message || 'Could not load the approved free AI chain.');

@@ -1,5 +1,6 @@
 import { resolveAIEnvironment } from './ai-configuration.js';
 import { describeAIModel } from './ai-model-catalog.js';
+import { supportsVisionEntry } from './ai-task-routing.js';
 
 // Free-tier inference only. Routing between explicitly approved models is handled separately.
 const geminiModels = ['gemini-3.1-flash-lite', 'gemma-4-26b-a4b-it', 'gemma-4-31b-it'];
@@ -91,7 +92,7 @@ export function aiProviders(env = process.env) {
     ['openai', 'OpenAI', 'Disabled in free-only mode', [], false]
   ];
   return providers.map(([id, name, plan, settings, ready]) => ({
-    id, name, plan, settings, ready, capabilities: id === 'agnes' ? ['text', 'image', 'video'] : ['gemini', 'openrouter'].includes(id) ? ['text', 'vision'] : ['text'],
+    id, name, plan, settings, ready, capabilities: id === 'agnes' ? ['text', 'image', 'video'] : ['gemini', 'openrouter', 'groq'].includes(id) ? ['text', 'vision'] : ['text'],
     detail: ready ? 'Configured; inference not automatically tested.' :
       id === 'openai' ? 'Direct OpenAI API is not enabled. Open-weight GPT-OSS may be available through Groq or OpenRouter.' :
       id === 'freellmapi' ? gatewaySetupDetail(env) :
@@ -191,8 +192,8 @@ function createAIServiceForEnvironment(env, fetcher) {
   async function listModels(id, kind = 'text') {
     const provider = requireProvider(id);
     if (kind === 'vision') {
-      if (!['gemini', 'openrouter'].includes(id)) throw new AIError(400, 'Provider does not support visual analysis in MomentGrid.');
-      return (await listModels(id, 'text')).filter(model => model.inputs.includes('image') && model.outputs.includes('text'))
+      if (!['gemini', 'openrouter', 'groq'].includes(id)) throw new AIError(400, 'Provider does not support visual analysis in MomentGrid.');
+      return (await listModels(id, 'text')).filter(model => supportsVisionEntry({ provider: id, model: model.id }) && model.inputs.includes('image') && model.outputs.includes('text'))
         .map(model => ({ ...model, integration: 'Ranking Studio sampled-frame analysis; text diagnostic only.' }));
     }
     if (!['text', 'image', 'video'].includes(kind)) throw new AIError(400, 'Unknown model capability.');
@@ -253,7 +254,7 @@ function createAIServiceForEnvironment(env, fetcher) {
   }
 
   async function generateText(id, model, prompt, maxTokens = 256, images = null) {
-    if (![256, 768].includes(maxTokens)) throw new AIError(400, 'Invalid output limit.');
+    if (![256, 768, 1536].includes(maxTokens)) throw new AIError(400, 'Invalid output limit.');
     if (typeof model !== 'string' || model.length > 200 || typeof prompt !== 'string' || !prompt.length || prompt.length > 12000) {
       throw new AIError(400, 'Invalid model or text.');
     }
@@ -261,13 +262,12 @@ function createAIServiceForEnvironment(env, fetcher) {
     requireProvider(id);
     if (!models.some(item => item.id === model)) throw new AIError(409, 'Model is not in the permitted free model list.');
     if (images !== null) {
-      if (!Array.isArray(images) || !images.length || images.length > 5 ||
+      if (!Array.isArray(images) || !images.length || images.length > (id === 'groq' ? 3 : 5) ||
           images.some(image => !Buffer.isBuffer(image) || !image.length || image.length > 512 * 1024 ||
             image[0] !== 255 || image[1] !== 216)) throw new AIError(400, 'Invalid bounded JPEG image inputs.');
       const selected = models.find(item => item.id === model);
       // Only direct, explicitly supported vision adapters. Never send images to a text-only gateway.
-      if (!(id === 'gemini' && selected.inputs?.includes('image') ||
-          id === 'openrouter' && selected.inputs?.includes('image'))) {
+      if (!supportsVisionEntry({ provider: id, model }) || !selected.inputs?.includes('image')) {
         throw new AIError(409, 'This approved model does not support image input.');
       }
     }
@@ -288,9 +288,9 @@ function createAIServiceForEnvironment(env, fetcher) {
     } else {
       const isRouter = id === 'openrouter';
       const body = { model, messages: [{ role: 'user', content: prompt }], stream: false };
+      if (images) body.messages[0].content = [{ type: 'text', text: prompt },
+        ...images.map(image => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + image.toString('base64') } }))];
       if (isRouter) {
-        if (images) body.messages[0].content = [{ type: 'text', text: prompt },
-          ...images.map(image => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + image.toString('base64') } }))];
         // OpenRouter keys can also use paid routes. Reject funded or unknown account status.
         const account = await request(openRouterBase + '/key', bearer(env.OPENROUTER_API_KEY));
         if (account.data?.is_free_tier !== true) {

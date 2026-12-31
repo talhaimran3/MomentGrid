@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getAIUsage } from '../../api/ai.js';
+import { getAIUsage, approvedTaskChain } from '../../api/ai.js';
 import { rangesForInterval } from './studio-tools.js';
 
 export default function ClippingTools({ assets, clips, selectedId, onSelect, onAddRanges, onExport, onScenes, onMoments, onRankSelected, busy, job, onError }) {
@@ -26,7 +26,7 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
   useEffect(() => { setRights(false); setConsent(false); }, [source?.id,start,end]);
   async function loadChain() {
     setConsent(false);
-    try { setChain((await getAIUsage()).policy.chain); }
+    try { setChain(approvedTaskChain((await getAIUsage()).policy, 'moments')); }
     catch(e) { onError(e.message); }
   }
   const validRange = source && Number.isFinite(start) && Number.isFinite(end) &&

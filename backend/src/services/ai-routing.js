@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma.js';
 import { aiProviders, createAIService } from './ai.js';
+import { MAX_CHAIN_MODELS, resolveTaskChains, unpackRoutingChain, packRoutingChain } from './ai-task-routing.js';
 
 const allowed = new Set(aiProviders({}).filter(p => p.id !== 'openai').map(p => p.id));
 const emptyPolicy = { chain: [], providerLimits: {} };
@@ -12,7 +13,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 const limit = value => Number.isInteger(value) && value > 0 && value <= 100000000;
 
 export function validateChain(entries) {
-  if (!Array.isArray(entries) || entries.length > 5) throw fail(400, 'Choose up to five free text models.');
+  if (!Array.isArray(entries) || entries.length > MAX_CHAIN_MODELS) throw fail(400, 'Choose up to 16 approved free models.');
   const seen = new Set();
   return entries.map(entry => {
     if (!entry || !allowed.has(entry.provider) || typeof entry.model !== 'string' ||
@@ -33,7 +34,11 @@ export function validateChain(entries) {
 
 export async function getRoutingPolicy(db = prisma) {
   const row = await db.aiRoutingPolicy.findUnique({ where: { id: 'workspace' } });
-  return row ? { chain: validateChain(row.chain), providerLimits: row.providerLimits } : emptyPolicy;
+  if (!row) return emptyPolicy;
+  const stored = unpackRoutingChain(row.chain);
+  const chain = validateChain(stored.chain);
+  const taskChains = resolveTaskChains(stored.taskChains, chain);
+  return { chain, providerLimits: row.providerLimits, ...(Object.keys(taskChains).length ? { taskChains } : {}) };
 }
 
 const modelHealthWindowMs = 24 * 60 * 60 * 1000;
@@ -78,9 +83,14 @@ export async function saveRoutingPolicy(body, db = prisma) {
     if (!allowed.has(provider) || !limit(value)) throw fail(400, 'Invalid provider threshold.');
     providerLimits[provider] = value;
   }
-  const data = { chain, providerLimits };
+  // Old clients that only edit the pool keep compatible task overrides.
+  const previous = body.taskChains === undefined ? (await getRoutingPolicy(db)).taskChains || {} : null;
+  const taskInput = body.taskChains !== undefined ? body.taskChains : Object.fromEntries(Object.entries(previous || {}).map(([task, entries]) =>
+    [task, entries.filter(entry => chain.some(item => key(item) === key(entry)))]).filter(([, entries]) => entries.length));
+  const taskChains = resolveTaskChains(taskInput, chain);
+  const data = { chain: packRoutingChain(chain, taskChains), providerLimits };
   await db.aiRoutingPolicy.upsert({ where: { id: 'workspace' }, create: { id: 'workspace', ...data }, update: data });
-  return data;
+  return { chain, providerLimits, ...(Object.keys(taskChains).length ? { taskChains } : {}) };
 }
 
 export async function getAIUsage(db = prisma, includeDiagnostics = false) {

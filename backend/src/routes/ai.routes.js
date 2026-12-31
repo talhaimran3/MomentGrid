@@ -6,6 +6,8 @@ import { getAIProviderDirectory, accessLabels, checkedOn } from '../services/ai-
 import { getAIConfiguration, updateAIConfiguration, resolveAIEnvironment } from '../services/ai-configuration.js';
 import { aiProviders, aiTasks, createAIService } from '../services/ai.js';
 import prisma from '../config/prisma.js';
+import { taskChain } from '../services/ai-task-routing.js';
+import { sameAIChain } from '../services/ai-chain-match.js';
 import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateChain, summarizeModelHealth } from '../services/ai-routing.js';
 import { searchVideos } from '../services/research.js';
 import { runAssistantTurn } from '../services/ai-chat.js';
@@ -324,7 +326,7 @@ export function createAIRouter(env = process.env, service, db) {
     try {
       const entries = validateChain(chain);
       const policy = await getRoutingPolicy(store);
-      if (!entries.length || JSON.stringify(entries) !== JSON.stringify(policy.chain)) return res.status(409).json({ error: 'Refresh the saved fallback chain and review the approved models.' });
+      if (!entries.length || !sameAIChain(entries, taskChain(policy, 'research'))) return res.status(409).json({ error: 'Refresh the saved fallback chain and review the approved models.' });
       const owner = req.user.email.toLowerCase();
       const active = await store.researchRun.findFirst({ where: { owner, status: { in: ['queued', 'running'] } } });
       if (active) return res.status(409).json({ error: 'A research analysis is already queued or running. Check its status.' });

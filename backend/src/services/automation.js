@@ -6,6 +6,7 @@ import { suggestMoments } from './moments.js';
 import { runStudioStage } from './studio-worker.js';
 import { checkReport, checkRankingReport } from './quality-control.js';
 import { getRoutingPolicy, runTextTask } from './ai-routing.js';
+import { taskChain } from './ai-task-routing.js';
 import { sameAIChain } from './ai-chain-match.js';
 import { buildRankingCommentaryPrompt, parseRankingCommentary } from './ranking-commentary.js';
 import { fail } from './publishing.js';
@@ -169,7 +170,7 @@ export async function processAutomation(job, db = prisma, storage = createR2Stor
       run.candidates ||= [];
       run.scanned ||= 0;
       const chain = config.useAI ? config.chain : [];
-      if(config.useAI && (!chain?.length || !sameAIChain(chain, (await getRoutingPolicy(db)).chain))) fail(409,'Free AI chain changed. Review and create a new run.');
+      if(config.useAI && (!chain?.length || !sameAIChain(chain, taskChain(await getRoutingPolicy(db), 'automation')))) fail(409,'Free AI chain changed. Review and create a new run.');
       const previousRuns = await jobs.findMany({where:{projectId:row.projectId,kind:'workflow',id:{not:id}},select:{result:true}});
       const reusable = previousRuns.map(item=>item.result).find(old=>old?.scanned===config.ranges.length &&
         old.config?.analysis===config.analysis && JSON.stringify(old.config.ranges)===JSON.stringify(config.ranges) &&
@@ -217,7 +218,7 @@ export async function processAutomation(job, db = prisma, storage = createR2Stor
           label:clip.label,transcript:run.selections[index]?.text || ''}));
         if (config.useAI) {
           const chain = config.chain;
-          if(!chain?.length || !sameAIChain(chain, (await getRoutingPolicy(db)).chain)) fail(409,'Free AI chain changed. Review and create a new run.');
+          if(!chain?.length || !sameAIChain(chain, taskChain(await getRoutingPolicy(db), 'automation'))) fail(409,'Free AI chain changed. Review and create a new run.');
           const result = await runTextTask({chain,task:'ranking-commentary',prompt:buildRankingCommentaryPrompt(evidence),
             runId:id,db,validate:output=>parseRankingCommentary(output,evidence)});
           run.narrationScript = [result.output.hook,...result.output.clips.map(c=>'Number '+c.rank+'. '+c.commentary)].join(' ');

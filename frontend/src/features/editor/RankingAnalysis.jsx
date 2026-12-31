@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getAIUsage, getAIModels } from '../../api/ai.js';
+import { getAIUsage, approvedTaskChain, getAIModels } from '../../api/ai.js';
 import { rankingResultMatches } from './ranking-recommendations.js';
 
 export default function RankingAnalysis({ clips, job, busy, onAnalyze, onApply }) {
@@ -23,7 +23,7 @@ export default function RankingAnalysis({ clips, job, busy, onAnalyze, onApply }
     setModels([]);
     try {
       const usage = await getAIUsage();
-      const chain = (usage.policy?.chain || []).filter(item => ['gemini', 'openrouter'].includes(item.provider));
+      const chain = approvedTaskChain(usage.policy, 'vision').filter(item => ['gemini', 'openrouter', 'groq'].includes(item.provider));
       const providers = [...new Set(chain.map(item => item.provider))];
       const catalog = new Map(await Promise.all(providers.map(async provider => {
         try { return [provider, await getAIModels(provider, 'vision')]; }
@@ -36,7 +36,7 @@ export default function RankingAnalysis({ clips, job, busy, onAnalyze, onApply }
       });
       setModels(available);
       setModelIndex('all');
-      if (!available.length) setError('No available approved vision models. Configure a free Gemini or OpenRouter image-understanding model in AI Models → Usage & fallback, confirm its free plan, and reload.');
+      if (!available.length) setError('No available approved vision models. Configure a free Gemini, OpenRouter or Groq image-understanding model in AI Models → Usage & fallback, confirm its free plan, and reload.');
     } catch (error) { setError(error.message); }
     finally { setLoading(false); }
   }
@@ -50,13 +50,13 @@ export default function RankingAnalysis({ clips, job, busy, onAnalyze, onApply }
   const apply = selection => onApply(draft, selection);
   return <>
     <h3>AI ranking analysis</h3>
-    <p className="studio-muted studio-small">Analyze up to five sampled frames per video clip (one per image). Get editable titles, rank labels, captions, scores and source trim suggestions. No full video or audio is sent.</p>
+    <p className="studio-muted studio-small">Analyze up to five sampled frames per video clip (three when Groq is in the selected chain, one per still image). Get editable titles, rank labels, captions, scores and source trim suggestions. No full video or audio is sent.</p>
     <button className="studio-button" disabled={busy || loading} onClick={loadModels}>{loading ? 'Checking approved models…' : 'Load approved free vision models'}</button>
     {models.length > 0 && <label>Vision model<select className="studio-input" value={modelIndex} onChange={e => { setModelIndex(e.target.value); setConsent(false); }}>
       <option value="all">Approved free vision fallback chain</option>
       {models.map((item, index) => <option key={item.provider + ':' + item.model} value={index}>{item.provider} · {item.model}</option>)}
     </select></label>}
-    {chain.map(item => <small key={item.provider + ':' + item.model}>{item.provider} · {item.model}</small>)}
+    {modelIndex === 'all' && chain.length > 1 && <small>Fallback order: {chain.map(item => item.provider + ' · ' + item.model).join(' → ')}</small>}
     {error && <p className="studio-error" role="alert">{error}</p>}
     <label className="studio-check"><input type="checkbox" checked={rights} onChange={e => setRights(e.target.checked)}/> I have permission to analyze every ranked clip.</label>
     <label className="studio-check"><input type="checkbox" checked={consent} disabled={!chain.length} onChange={e => setConsent(e.target.checked)}/> I consent to sending sampled images and ranking context to the selected free providers.</label>

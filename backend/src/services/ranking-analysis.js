@@ -2,26 +2,29 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { supportsVisionEntry, taskChain } from './ai-task-routing.js';
+import { sameAIChain } from './ai-chain-match.js';
 
 const run = promisify(execFile);
-export const isRankingVisionProvider = entry => ['gemini', 'openrouter'].includes(entry.provider);
+export const isRankingVisionProvider = supportsVisionEntry;
 export function approvedVisionChain(requested, policy) {
   if (!requested.length || requested.some(entry => !isRankingVisionProvider(entry) ||
-      !policy.chain.some(saved => JSON.stringify(saved) === JSON.stringify(entry)))) {
+      !taskChain(policy, 'vision').some(saved => sameAIChain([saved], [entry])))) {
     throw Object.assign(new Error('Refresh and select a saved free vision model in AI Models → Usage & fallback.'), { status: 409 });
   }
   return requested;
 }
 export const rankedClips = doc => doc.clips.filter(clip => !clip.role || clip.role === 'rank');
 
-export function sampleTimes(clip, kind) {
+export function sampleTimes(clip, kind, maxFrames = 5) {
   if (kind === 'image' || clip.end - clip.start < 0.25) return [clip.start];
   // Sample inside the source range, not at its potentially undecodable end.
-  return [0.05, 0.25, 0.5, 0.75, 0.95].map(fraction => clip.start + (clip.end - clip.start) * fraction);
+  const fractions = maxFrames === 3 ? [0.05, 0.5, 0.95] : [0.05, 0.25, 0.5, 0.75, 0.95];
+  return fractions.map(fraction => clip.start + (clip.end - clip.start) * fraction);
 }
 
-export async function extractRankingFrames(clip, asset, directory, ffmpeg = 'ffmpeg') {
-  const times = sampleTimes(clip, asset.kind);
+export async function extractRankingFrames(clip, asset, directory, ffmpeg = 'ffmpeg', maxFrames = 5) {
+  const times = sampleTimes(clip, asset.kind, maxFrames);
   const images = [];
   for (const [index, time] of times.entries()) {
     const output = join(directory, 'rank-frame-' + index + '.jpg');
