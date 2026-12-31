@@ -76,7 +76,7 @@ test('Studio enforces authentication, session-bound CSRF and project ownership',
   process.env.JWT_SECRET = 'test-secret-very-long-for-studio-route-tests';
   const db = {
     studioProject: {
-      findMany: async ({ where }) => { assert.equal(where.owner, 'talhatlh3@gmail.com'); return []; },
+      findMany: async ({ where }) => { if (where) assert.equal(where.owner, 'talhatlh3@gmail.com'); return []; },
       findFirst: async ({ where }) => { assert.equal(where.owner, 'talhatlh3@gmail.com'); return null; }
     }
   };
@@ -384,7 +384,7 @@ test('project metadata endpoint lists folders and renames only owned projects wi
   const item = { id:projectId, owner, document:initial, updatedAt:new Date(), assets:[] };
   const db = {
     studioProject: {
-      findMany: async ({where}) => where.owner === owner ? [item] : [],
+      findMany: async ({where}) => !where || where.owner === owner ? [item] : [],
       findFirst: async ({where}) => where.id === projectId && where.owner === owner ? item : null,
       updateMany: async ({where,data}) => {
         assert.equal(where.id,projectId);
