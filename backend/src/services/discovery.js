@@ -125,6 +125,23 @@ export async function purgeDiscovery(db, now = new Date()) {
   const cutoff = new Date(now.getTime() - RETENTION_DAYS * DAY);
   await db.discoverySnapshot.deleteMany({ where: { checkedAt: { lte: cutoff } } });
   await db.discoveryQuota.deleteMany({ where: { day: { lt: discoveryDay(cutoff) } } });
+  // Retain saved reference IDs and user-authored observations, not stale API metadata.
+  if (db.researchRecord) {
+    const records = await db.researchRecord.findMany({
+      where: { video: { path: ['platform'], equals: 'youtube' } },
+      select: { owner: true, videoId: true, video: true, updatedAt: true }
+    });
+    for (const record of records) {
+      const video = record.video;
+      if (video.verification === 'expired') continue;
+      const checked = Date.parse(video.checkedAt);
+      if (Number.isFinite(checked) && checked > cutoff.getTime() && checked <= now.getTime()) continue;
+      await db.researchRecord.updateMany({
+        where: { owner: record.owner, videoId: record.videoId, video: { equals: video } },
+        data: { video: { id: record.videoId, platform: 'youtube', verification: 'expired' }, updatedAt: record.updatedAt }
+      });
+    }
+  }
 }
 
 export async function discoveryDiagnostics(db, env = process.env, now = new Date()) {
@@ -137,8 +154,8 @@ export async function discoveryDiagnostics(db, env = process.env, now = new Date
     providers: [
       { id: 'youtube', name: 'YouTube', enabled: true, configured, status: !configured ? 'not-configured' : quota?.lastStatus || 'not-tested',
         detail: 'Official Data API; raw public statistics only.', checkedAt: quota?.checkedAt ?? null },
-      { id: 'instagram', name: 'Instagram', enabled: settings.unofficialEnabled && settings.instagramConfigured, status: settings.instagramConfigured ? 'ready-for-manual-review' : 'not-configured', detail: 'Authenticated session is optional and unofficial. Original-post statistics must be manually verified.' },
-      { id: 'tiktok', name: 'TikTok', enabled: false, status: settings.apifyConfigured ? 'configured-not-validated' : 'not-configured', detail: 'Apify is third-party. Results must be checked against the original post; no paid run is allowed.' }
+      { id: 'instagram', name: 'Instagram', enabled: false, status: 'manual-review', detail: 'Manual original-post review is available. Automated providers are not validated.' },
+      { id: 'tiktok', name: 'TikTok', enabled: false, status: settings.apifyConfigured ? 'configured-not-validated' : 'not-configured', detail: 'Apify actor execution is blocked until authorization, billing safeguards and statistics are validated. Existing JSON exports can be reviewed locally.' }
     ],
     requests: quota?.requests ?? 0, limit: DISCOVERY_LIMIT, retentionDays: RETENTION_DAYS
   };
