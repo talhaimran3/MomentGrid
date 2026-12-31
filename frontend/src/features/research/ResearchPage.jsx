@@ -6,6 +6,7 @@ import {
 } from '../../api/ai.js';
 import CreativePatterns, { observationBrief } from './CreativePatterns.jsx';
 import ApifyReview from './ApifyReview.jsx';
+import ShortlistAnalysis, { ShortlistResult } from './ShortlistAnalysis.jsx';
 import { AttemptHistory } from '../settings/AIUsageView.jsx';
 import '../settings/ai-models.css';
 import './research.css';
@@ -25,7 +26,7 @@ function durationLabel(duration) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 
-function VideoCard({ video, selected, disabled, onToggle }) {
+function VideoCard({ video, selected, disabled, onToggle, analysisActions }) {
   const [snapshots, setSnapshots] = useState(null);
   const [historyError, setHistoryError] = useState('');
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -62,6 +63,7 @@ function VideoCard({ video, selected, disabled, onToggle }) {
       <button type="button" className="mg-secondary-button" onClick={showHistory} disabled={historyBusy}>
         {historyBusy ? 'Loading…' : snapshots ? 'Hide statistics history' : 'Statistics history'}
       </button>
+      {analysisActions}
       {historyError && <small role="alert">{historyError}</small>}
       {snapshots && <div className="mg-discovery-history">
         <small>Recorded snapshots · last 7 days</small>
@@ -117,6 +119,10 @@ export default function ResearchPage() {
   const [checkedAt, setCheckedAt] = useState('');
   const [resultQuery, setResultQuery] = useState('');
   const [shortlist, setShortlist] = useState([]);
+  const [selectedReferences, setSelectedReferences] = useState([]);
+  const [analysisReferences, setAnalysisReferences] = useState([]);
+  const [historyFilter, setHistoryFilter] = useState('');
+  const [filteredRuns, setFilteredRuns] = useState([]);
   const [tab, setTab] = useState('discover');
   const [csrf, setCsrf] = useState('');
   const [chain, setChain] = useState([]);
@@ -135,7 +141,10 @@ export default function ResearchPage() {
     const { records: saved } = await getResearchLibrary();
     setRecords(saved);
     setManualVideos(saved.map(record => record.video));
-    setShortlist(saved.filter(record => record.shortlisted).map(record => record.video));
+    const selected = saved.filter(record => record.shortlisted).map(record => record.video);
+    setShortlist(selected);
+    setSelectedReferences(previous => previous.filter(id => selected.some(video => video.id === id)));
+    setAnalysisReferences(previous => previous.filter(id => selected.some(video => video.id === id)));
   }
 
   async function saveObservations(videoId, observations) {
@@ -202,7 +211,10 @@ export default function ResearchPage() {
         const data = await getResearchRun(runId);
         if (alive) {
           setRun(data);
-          if (!active(data)) setRuns(previous => previous.map(item => item.id === data.id ? data : item));
+          if (!active(data)) {
+            setRuns(previous => previous.map(item => item.id === data.id ? data : item));
+            setFilteredRuns(previous => previous.map(item => item.id === data.id ? data : item));
+          }
           else timer = setTimeout(poll, 5000);
         }
       } catch (err) {
@@ -258,6 +270,38 @@ export default function ResearchPage() {
     } catch (err) { setError(err.message); }
   }
 
+  function openAnalysis(ids) {
+    setAnalysisReferences(ids);
+    setError('');
+  }
+
+  async function startShortlistAnalysis(input) {
+    if (busy) return;
+    setBusy('shortlist-analysis');
+    setError('');
+    try {
+      const result = await startResearchRun({ ...input, chain, consent: true, mode: 'shortlist' }, csrf);
+      setAnalysisReferences([]);
+      setHistoryFilter('');
+      setRun(null);
+      setRunId(result.id);
+      await refreshRuns();
+      setTab('history');
+    } catch (err) { setError(err.message); }
+    finally { setBusy(''); }
+  }
+
+  async function viewReferenceHistory(videoId) {
+    setError('');
+    try {
+      const data = await getResearchRuns(videoId);
+      setFilteredRuns(data.runs || []);
+      setHistoryFilter(videoId);
+      setRunId(data.runs?.[0]?.id || '');
+      setTab('history');
+    } catch (err) { setError(err.message); }
+  }
+
   async function analyze(event) {
     event.preventDefault();
     if (busy || !consent) return;
@@ -267,6 +311,7 @@ export default function ResearchPage() {
       const result = await startResearchRun({
         topic: topic.trim(), notes, chain, consent, mode
       }, csrf);
+      setHistoryFilter('');
       setRun(null);
       setRunId(result.id);
       setConsent(false);
@@ -281,6 +326,9 @@ export default function ResearchPage() {
   );
   const discoveredCount = submitted?.type === 'channel' ? channels.length : videos.length;
   const activeRuns = runs.filter(active).length;
+  const analysisRecords = analysisReferences.map(id => records.find(row => row.videoId === id)).filter(Boolean);
+  const historyRuns = historyFilter ? filteredRuns : runs;
+  const analysisDisabled = !csrf || !!busy || active(run) || runs.some(active);
   const tabs = [
     { id: 'discover', label: 'Discover', detail: 'Find videos and channels', count: discoveredCount || null },
     { id: 'library', label: 'Library', detail: 'Saved references', count: records.length },
@@ -293,9 +341,8 @@ export default function ResearchPage() {
   return <div className="mg-ai mg-research">
     <header className="mg-ai-heading mg-research-heading">
       <div>
-        <span className="mg-research-eyebrow">IDEA DISCOVERY / CONTENT DEVELOPMENT</span>
         <h1>Research</h1>
-        <p>Discover public videos across YouTube, Instagram and TikTok, review performance evidence and prepare original content.</p>
+        <p>Find public videos, evaluate creative patterns and develop original content.</p>
       </div>
       <Link className="mg-secondary-button" to="/ai-models?tab=usage">AI models & usage ↗</Link>
     </header>
@@ -308,12 +355,11 @@ export default function ResearchPage() {
     </section>
 
     <nav className="mg-research-workflow" aria-label="Research workflow">
-      {tabs.map((item, index) => <button type="button" key={item.id}
+      {tabs.map(item => <button type="button" key={item.id}
         className={'mg-research-workflow-step' + (tab === item.id ? ' is-active' : '')}
-        aria-current={tab === item.id ? 'step' : undefined}
+        aria-current={tab === item.id ? 'page' : undefined}
         onClick={() => setTab(item.id)}>
-        <span className="mg-research-step-number">0{index + 1}</span>
-        <span className="mg-research-step-copy"><strong>{item.label}</strong><small>{item.detail}</small></span>
+        <span className="mg-research-step-copy"><strong>{item.label}</strong></span>
         {item.count !== undefined && item.count !== null && <span className="mg-research-step-count">{item.count}</span>}
       </button>)}
     </nav>
@@ -369,6 +415,7 @@ export default function ResearchPage() {
         </div>
       </form>
 
+      <details className="mg-ai-panel mg-research-manual-tools"><summary>Instagram & TikTok · manual post review / Apify import</summary>
       <ApifyReview onReview={url => { setManual({ url, title: '', author: '', views: '', likes: '', comments: '', publishedAt: '' }); setReviewed(false); document.getElementById('manual-research')?.scrollIntoView({ behavior: 'smooth' }); }}/>
       <form id="manual-research" className="mg-ai-panel" onSubmit={addManual}>
         <h2>Add Instagram or TikTok post</h2>
@@ -379,6 +426,7 @@ export default function ResearchPage() {
         <label className="mg-ai-check"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)}/> I checked the original public post and entered its visible whole-number statistics.</label>
         <button className="mg-primary-button" disabled={!csrf || !reviewed}>Add research result</button>
       </form>
+      </details>
       <section className="mg-ai-panel mg-research-results-panel">
         <div className="mg-ai-section-heading">
           <div><span className="mg-research-panel-kicker">RESULTS</span><h2>{submitted ? 'Search results' : 'Start with a topic'}</h2>
@@ -421,26 +469,34 @@ export default function ResearchPage() {
 
     {tab === 'shortlist' && <section className="mg-ai-panel mg-research-results-panel">
       <div className="mg-ai-section-heading">
-        <div><span className="mg-research-panel-kicker">STEP 02 / REVIEW</span><h2>Your shortlist</h2>
-          <p>{shortlist.length} of 25 ideas selected. Review the public sources and write your own observations before preparing content.</p>
-        </div>
+        <div><h2>Shortlist</h2><p>{shortlist.length} saved references · {selectedReferences.length} selected for analysis</p></div>
         <div className="mg-ai-actions">
-          <button type="button" className="mg-secondary-button" onClick={() => setTab('discover')}>← Back to discovery</button>
-          <button type="button" className="mg-primary-button" disabled={!shortlist.length} onClick={() => { setTab('patterns'); }}>Review creative patterns →</button>
+          <button type="button" className="mg-secondary-button" onClick={() => setTab('patterns')}>Creative observations</button>
+          <button type="button" className="mg-secondary-button" disabled={!shortlist.length} onClick={() => setSelectedReferences(selectedReferences.length === shortlist.length ? [] : shortlist.map(video => video.id))}>{selectedReferences.length === shortlist.length && shortlist.length ? 'Clear selection' : 'Select all'}</button>
+          <button type="button" className="mg-primary-button" disabled={!selectedReferences.length || analysisDisabled} onClick={() => openAnalysis(selectedReferences)}>Analyze selected</button>
+          <button type="button" className="mg-secondary-button" disabled={!shortlist.length || analysisDisabled} onClick={() => openAnalysis(shortlist.map(video => video.id))}>Analyze all</button>
         </div>
       </div>
-      {shortlist.length > 0 ? <div className="mg-research-videos">{visible.map(video =>
-        <VideoCard key={video.id} video={video} selected disabled={false} onToggle={toggle}/>
-      )}</div> : <div className="mg-research-empty"><span>＋</span><strong>Your shortlist is empty</strong>
-        <p>Return to Discover and add videos that are useful references for your research.</p>
+      {(active(run) || runs.some(active)) && <p role="status">An AI research run is already queued or running. Open History to view it.</p>}
+      {shortlist.length ? <div className={'mg-shortlist-workspace' + (analysisRecords.length ? ' has-analysis' : '')}>
+        <div className="mg-shortlist-list">{shortlist.map(video => <VideoCard key={video.id} video={video} selected disabled={false} onToggle={toggle}
+          analysisActions={<div className="mg-shortlist-card-actions">
+            <label className="mg-ai-check"><input type="checkbox" checked={selectedReferences.includes(video.id)} onChange={event => setSelectedReferences(old => event.target.checked ? [...old, video.id] : old.filter(id => id !== video.id))}/> Select for analysis</label>
+            <button type="button" className="mg-primary-button" disabled={analysisDisabled} onClick={() => openAnalysis([video.id])}>Analyze with AI</button>
+            <button type="button" className="mg-secondary-button" onClick={() => viewReferenceHistory(video.id)}>Saved analyses</button>
+          </div>}/>
+        )}</div>
+        {analysisRecords.length > 0 && <ShortlistAnalysis key={analysisReferences.join('|')} records={analysisRecords} initialTopic={topic || resultQuery} chain={chain}
+          disabled={analysisDisabled} busy={busy === 'shortlist-analysis'} onSubmit={startShortlistAnalysis}
+          onCancel={() => setAnalysisReferences([])} onPatterns={() => setTab('patterns')}/>}
+      </div> : <div className="mg-research-empty"><strong>Your shortlist is empty</strong><p>Save videos from Discover or Library to compare their creative choices.</p>
         <button type="button" className="mg-primary-button" onClick={() => setTab('discover')}>Discover videos</button>
       </div>}
       {shortlist.length > 0 && <div className="mg-ai-actions">
-        <Link className="mg-secondary-button" to="/studio?mode=Ranking%20Videos" state={studioPlan()}>Open Ranking Studio ↗</Link>
-        <Link className="mg-secondary-button" to="/studio?mode=AI%20Clipping" state={studioPlan()}>Open Clipping Studio ↗</Link>
-        <small>Start a new project with your topic and original creative observations. Import footage you own or have permission to reuse.</small>
+        <Link className="mg-secondary-button" to="/studio?mode=Ranking%20Videos" state={studioPlan()}>Open Ranking Studio</Link>
+        <Link className="mg-secondary-button" to="/studio?mode=AI%20Clipping" state={studioPlan()}>Open Clipping Studio</Link>
+        <small>Analyze authorized footage and audio in Studio. Research AI uses your observations only.</small>
       </div>}
-      <p className="mg-research-disclaimer">Shortlist items are saved in your research library. They are reference material for your review; they are not automatically sent to AI, downloaded or reused.</p>
     </section>}
 
     {tab === 'create' && <div className="mg-research-create-layout">
@@ -496,14 +552,15 @@ export default function ResearchPage() {
     {tab === 'history' && <div className="mg-research-history-layout">
       <section className="mg-ai-panel mg-research-run-list">
         <div><span className="mg-research-panel-kicker">YOUR WORK</span><h2>Research history</h2><p>Open a previous analysis or check one that is still running.</p></div>
-        {runs.length ? runs.map(item => <button type="button" key={item.id}
+        {historyRuns.length ? historyRuns.map(item => <button type="button" key={item.id}
           className={'mg-research-run-item' + (runId === item.id ? ' is-selected' : '')}
           onClick={() => setRunId(item.id)}>
           <span className="mg-research-run-item-top"><RunStatus status={item.status}/><small>{new Date(item.createdAt).toLocaleDateString()}</small></span>
           <strong>{item.topic}</strong><small>{item.mode || 'Research analysis'}</small>
         </button>) : <div className="mg-research-empty"><strong>No research runs yet</strong><p>Generate your first original content draft to see it here.</p>
           <button type="button" className="mg-primary-button" onClick={() => setTab('create')}>Create with AI</button></div>}
-        <button type="button" className="mg-secondary-button" onClick={refreshRuns} disabled={!!busy}>Refresh history</button>
+        {historyFilter && <button type="button" className="mg-secondary-button" onClick={() => { setHistoryFilter(''); setRunId(runs[0]?.id || ''); }}>Show all research runs</button>}
+        <button type="button" className="mg-secondary-button" onClick={() => historyFilter ? viewReferenceHistory(historyFilter) : refreshRuns()} disabled={!!busy}>Refresh history</button>
       </section>
 
       <section className="mg-ai-panel mg-research-run-detail">
@@ -513,7 +570,8 @@ export default function ResearchPage() {
           {active(run) && <div className="mg-research-progress"><span/><span>AI analysis is running. This page checks for updates automatically.</span></div>}
           <AttemptHistory attempts={run.attempts || []}/>
           {run.error && <p className="mg-ai-error" role="alert">{run.error}</p>}
-          {run.result && <><div className="mg-research-output">{run.result}</div>
+          {run.result && run.mode === 'shortlist' && <ShortlistResult run={run} records={records}/>}
+          {run.result && run.mode !== 'shortlist' && <><div className="mg-research-output">{run.result}</div>
             <p className="mg-research-disclaimer">AI-generated suggestions, not verified performance data. Review facts and originality before production.</p>
             <div className="mg-ai-actions"><Link to="/planner" state={{ title: run.topic, draft: run.result }}>Review in Content Planner ↗</Link>
               <Link to="/studio?mode=Ranking%20Videos" state={studioPlan(run.result)}>Open Ranking Studio ↗</Link>
