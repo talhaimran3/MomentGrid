@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import prisma from '../config/prisma.js';
 import { runMediaPython } from '../config/media-python.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
+import { reserveWorkspaceStorage } from './studio-storage.js';
 import { suggestMoments, parseMomentOrder } from './moments.js';
 import { approvedVisionChain, rankedClips, extractRankingFrames, buildClipAnalysisPrompt, parseClipAnalysis, buildTitlePrompt, parseRankingTitle, rankAnalysis } from './ranking-analysis.js';
 import { getRoutingPolicy, validateChain, runTextTask } from './ai-routing.js';
@@ -174,7 +175,10 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
           if (!existing && (rows.length>=30 || rows.reduce((sum,a)=>sum+a.sizeBytes,0)+size>MAX_PROJECT_MEDIA)) {
             throw Object.assign(new Error('Project media allowance reached.'),{code:'QuotaExceeded'});
           }
-          if (!existing) await tx.studioAsset.create({data:{id:generatedAssetId,projectId,mimeType:'audio/wav',sizeBytes:size,ready:false}});
+          if (!existing) {
+            await reserveWorkspaceStorage(tx, size);
+            await tx.studioAsset.create({data:{id:generatedAssetId,projectId,mimeType:'audio/wav',sizeBytes:size,ready:false}});
+          }
           else if (existing.sizeBytes!==size) throw new Error('Generated asset changed; create a fresh run.');
         },{isolationLevel:'Serializable'});
       }
