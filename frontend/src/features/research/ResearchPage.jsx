@@ -120,6 +120,7 @@ export default function ResearchPage() {
 
   useEffect(() => {
     if (!runId) { setRun(null); return; }
+    setRun(null);
     let alive = true;
     let timer;
     async function poll() {
@@ -379,7 +380,7 @@ export default function ResearchPage() {
         <div><span className="mg-research-panel-kicker">YOUR WORK</span><h2>Research history</h2><p>Open a previous analysis or check one that is still running.</p></div>
         {runs.length ? runs.map(item => <button type="button" key={item.id}
           className={'mg-research-run-item' + (runId === item.id ? ' is-selected' : '')}
-          onClick={() => { setRun(null); setRunId(item.id); }}>
+          onClick={() => setRunId(item.id)}>
           <span className="mg-research-run-item-top"><RunStatus status={item.status}/><small>{new Date(item.createdAt).toLocaleDateString()}</small></span>
           <strong>{item.topic}</strong><small>{item.mode || 'Research analysis'}</small>
         </button>) : <div className="mg-research-empty"><strong>No research runs yet</strong><p>Generate your first original content draft to see it here.</p>
