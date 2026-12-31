@@ -71,3 +71,5 @@ export const getDiscoveryHistory = videoId => request('/research/history/' + enc
 
 export const getResearchLibrary = () => request('/research/library');
 export const saveResearchShortlist = (body, csrfToken) => post('/research/shortlist', body, csrfToken);
+
+export const saveResearchObservations = (body, csrfToken) => post('/research/observations', body, csrfToken);
