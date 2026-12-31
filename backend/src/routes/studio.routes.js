@@ -10,6 +10,7 @@ import { sameAIChain } from '../services/ai-chain-match.js';
 import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { retryStudioJob } from '../services/studio-jobs.js';
+import { PROJECT_RESERVE, workspaceStorage, reserveWorkspaceStorage, jobStorageAllowance } from '../services/studio-storage.js';
 import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection, updateProjectDetails } from '../services/studio-document.js';
 
 export function createStudioRouter(db = prisma, storage = createR2Storage, queue = getMediaQueue) {
@@ -36,14 +37,15 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
   }
   router.get('/', wrap(async (req, res) => {
     const projects = await db.studioProject.findMany({ where: { owner: req.user.email.toLowerCase() }, orderBy: { updatedAt: 'desc' }, select: { id: true, document: true, updatedAt: true } });
-    res.json({ csrfToken: token(req), projects: projects.map(p => ({ id: p.id, name: p.document.name, folder: p.document.folder || '', mode: p.document.mode, updatedAt: p.updatedAt })) });
+    const { summary, byProject } = await workspaceStorage(db);
+    res.json({ csrfToken: token(req), storage: summary, projects: projects.map(p => ({ id: p.id, name: p.document.name, folder: p.document.folder || '', mode: p.document.mode, updatedAt: p.updatedAt, storage: byProject.get(p.id) })) });
   }));
   router.post('/', wrap(async (req, res) => {
     validateDocument(req.body);
     if (req.body.assets.length) fail(400, 'Save an empty project before uploading media.');
     const owner = req.user.email.toLowerCase();
     const item = await db.$transaction(async tx => {
-      if (await tx.studioProject.count() >= 10) fail(409, 'Workspace project limit reached (10).');
+      await reserveWorkspaceStorage(tx, PROJECT_RESERVE);
       return tx.studioProject.create({ data: { id: randomUUID(), owner, document: req.body } });
     }, { isolationLevel: 'Serializable' });
     res.json({ id: item.id });
@@ -121,6 +123,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
         return tx.studioAsset.update({ where: { projectId_id: { projectId: item.id, id } }, data: { uploadExpiresAt: expires } });
       }
       if (rows.length >= 30 || rows.reduce((sum, a) => sum + a.sizeBytes, 0) + sizeBytes > MAX_PROJECT_MEDIA) fail(413, 'Project media limit reached (500 MB).');
+      await reserveWorkspaceStorage(tx, sizeBytes);
       return tx.studioAsset.create({ data: { id, projectId: item.id, mimeType, sizeBytes, ready: false, uploadExpiresAt: expires } });
     }, { isolationLevel: 'Serializable' });
     if (reservation.ready) return res.json({ ready: true });
@@ -158,6 +161,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
         return existing;
       }
       if (rows.length >= 30 || rows.reduce((sum, a) => sum + a.sizeBytes, 0) + req.body.length > MAX_PROJECT_MEDIA) fail(413, 'Project media limit reached (500 MB).');
+      await reserveWorkspaceStorage(tx, req.body.length);
       return tx.studioAsset.create({ data: { id, projectId: item.id, mimeType, sizeBytes: req.body.length, ready: false } });
     }, { isolationLevel: 'Serializable' });
     if (!reservation.ready) {
@@ -249,6 +253,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     await db.$transaction(async tx => {
       if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting', 'active', 'pausing', 'cancelling'] } } })) fail(409, 'A project job is already running.');
       if (await tx.studioJob.count({ where: { projectId: item.id, kind: { notIn: ['workflow-template','daily-production','project-version','design-preset'] } } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+      await reserveWorkspaceStorage(tx, jobStorageAllowance(kind));
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
     try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText, ...(transcribeCaptions === true && kind === 'voiceover' ? { transcribeCaptions: true } : {}), ...(['moments', 'ranking-commentary', 'ranking-analysis'].includes(kind) ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
@@ -315,7 +320,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const jobs = await db.studioJob.findMany({ where: { projectId: item.id } });
     if (jobs.some(j => ['waiting', 'active', 'pausing', 'cancelling'].includes(j.state))) fail(409, 'Wait for processing to finish before deleting.');
     if (item.assets.some(a => a.uploadExpiresAt && new Date(a.uploadExpiresAt).getTime() > Date.now())) fail(409, 'Wait for outstanding upload links to expire before deleting.');
-    if (item.assets.length || jobs.some(j => ['render', 'extract', 'voiceover', 'workflow'].includes(j.kind))) {
+    if (item.assets.length || jobs.some(j => ['render', 'extract', 'voiceover', 'workflow', 'proxy'].includes(j.kind))) {
       const r2 = storage();
       for (const a of item.assets) await r2.remove(assetKey(item.id, a.id));
       for (const j of jobs.filter(j => ['render','workflow'].includes(j.kind))) await r2.remove(outputKey(item.id, j.id));
