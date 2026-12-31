@@ -22,7 +22,7 @@ function fixture(mode = 'highlight') {
   const job = {data:{id:row.id,ticket:row.result.ticket},attemptsMade:0};
   const db = {
     async $transaction(fn) { return fn(db); },
-    studioProject:{async findFirst({where}) { if (where.id === project.id && where.owner === project.owner) return project; }},
+    studioProject:{async findMany(){return [{...project,jobs:[row]}];},async findFirst({where}) { if (where.id === project.id && where.owner === project.owner) return project; }},
     studioJob:{
       async findFirst({where}) {
         if (where.project && where.project.owner !== project.owner) return null;
