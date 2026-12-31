@@ -21,6 +21,7 @@ export async function listProjects() {
 export const createProject = doc => mutation('', 'POST', doc);
 export const loadProject = id => request('/' + id);
 export const saveProject = (id, doc) => mutation('/' + id, 'PUT', doc);
+export const updateProjectMetadata = (id, details) => mutation('/' + id + '/metadata', 'POST', details);
 export const deleteProject = id => mutation('/' + id, 'DELETE');
 export async function uploadAsset(id, asset) {
   if (!csrfToken) await listProjects();

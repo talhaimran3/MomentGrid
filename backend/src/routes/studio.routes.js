@@ -7,7 +7,7 @@ import { createR2Storage } from '../integrations/storage/r2.js';
 import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { retryStudioJob } from '../services/studio-jobs.js';
-import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection } from '../services/studio-document.js';
+import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection, updateProjectDetails } from '../services/studio-document.js';
 
 export function createStudioRouter(db = prisma, storage = createR2Storage, queue = getMediaQueue) {
   const router = Router();
@@ -33,7 +33,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
   }
   router.get('/', wrap(async (req, res) => {
     const projects = await db.studioProject.findMany({ where: { owner: req.user.email.toLowerCase() }, orderBy: { updatedAt: 'desc' }, select: { id: true, document: true, updatedAt: true } });
-    res.json({ csrfToken: token(req), projects: projects.map(p => ({ id: p.id, name: p.document.name, updatedAt: p.updatedAt })) });
+    res.json({ csrfToken: token(req), projects: projects.map(p => ({ id: p.id, name: p.document.name, folder: p.document.folder || '', mode: p.document.mode, updatedAt: p.updatedAt })) });
   }));
   router.post('/', wrap(async (req, res) => {
     validateDocument(req.body);
@@ -162,6 +162,11 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       await db.studioAsset.update({ where: { projectId_id: { projectId: item.id, id } }, data: { ready: true } });
     }
     res.json({ ok: true });
+  }));
+  router.post('/:id/metadata', wrap(async (req, res) => {
+    const item = await project(req);
+    const details = await updateProjectDetails(db, item, req.body?.name, req.body?.folder);
+    res.json(details);
   }));
   router.put('/:id', wrap(async (req, res) => {
     const item = await project(req);

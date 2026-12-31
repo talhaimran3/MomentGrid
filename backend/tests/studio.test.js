@@ -374,3 +374,55 @@ test('persistent clip transforms are bounded and preserve old documents', () => 
     doc.clips[0][key] = prior;
   }
 });
+
+test('project metadata endpoint lists folders and renames only owned projects with CSRF', async () => {
+  const previous = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-secret-very-long-for-studio-metadata-tests';
+  const owner = 'talhatlh3@gmail.com';
+  const projectId = randomUUID();
+  const initial = document();
+  const item = { id:projectId, owner, document:initial, updatedAt:new Date(), assets:[] };
+  const db = {
+    studioProject: {
+      findMany: async ({where}) => where.owner === owner ? [item] : [],
+      findFirst: async ({where}) => where.id === projectId && where.owner === owner ? item : null,
+      updateMany: async ({where,data}) => {
+        assert.equal(where.id,projectId);
+        assert.equal(where.owner,owner);
+        assert.equal(where.updatedAt,item.updatedAt);
+        item.document=data.document;
+        return {count:1};
+      }
+    }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use('/studio',createStudioRouter(db));
+  const server=app.listen(0,'127.0.0.1');
+  await new Promise(resolve=>server.once('listening',resolve));
+  const base='http://127.0.0.1:'+server.address().port+'/studio';
+  const cookieFor=email=>'mg_session='+jwt.sign({sub:'owner',email},process.env.JWT_SECRET,{issuer:'momentgrid',audience:'momentgrid-app'});
+  async function session(email) {
+    const cookie=cookieFor(email);
+    const list=await (await fetch(base,{headers:{cookie}})).json();
+    return {cookie,list,headers:{cookie,'Content-Type':'application/json','X-MomentGrid-Studio':list.csrfToken}};
+  }
+  try {
+    const mine=await session(owner);
+    assert.equal(mine.list.projects[0].folder,'');
+    const url=base+'/'+projectId+'/metadata';
+    const body=JSON.stringify({name:'Top 5',folder:'Ranking'});
+    assert.equal((await fetch(url,{method:'POST',headers:{cookie:mine.cookie,'Content-Type':'application/json'},body})).status,403);
+    const other=await session('talhaimran.cce@gmail.com');
+    assert.equal((await fetch(url,{method:'POST',headers:other.headers,body})).status,404);
+    assert.equal((await fetch(url,{method:'POST',headers:mine.headers,body:JSON.stringify({name:'Test',folder:'a/b'})})).status,400);
+    const response=await fetch(url,{method:'POST',headers:mine.headers,body});
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{name:'Top 5',folder:'Ranking'});
+    assert.deepEqual(item.document,{...initial,name:'Top 5',folder:'Ranking'});
+    assert.equal((await session(owner)).list.projects[0].folder,'Ranking');
+  } finally {
+    await new Promise(resolve=>server.close(resolve));
+    if(previous===undefined)delete process.env.JWT_SECRET;else process.env.JWT_SECRET=previous;
+  }
+});

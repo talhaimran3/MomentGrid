@@ -8,6 +8,7 @@ import VideoPreview from './VideoPreview.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
 import Timeline from './Timeline.jsx';
 import ClipDialog from './ClipDialog.jsx';
+import ProjectDetailsDialog from '../projects/ProjectDetailsDialog.jsx';
 import './studio.css';
 import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob, downloadVoiceover } from '../../api/studio.js';
 import ClippingTools from './ClippingTools.jsx';
@@ -49,6 +50,9 @@ export default function Studio() {
   const location = useLocation();
   const initialPlan = !params.get('project') ? location.state : null;
   const [name, setName] = useState(initialPlan?.name?.slice(0,80) || 'Untitled project');
+  const [folder, setFolder] = useState('');
+  const [projectDetailsDialog, setProjectDetailsDialog] = useState(null);
+  const detailsResolver = useRef(null);
   const [projectId, setProjectId] = useState(params.get('project'));
   const [loading, setLoading] = useState(Boolean(params.get('project')));
   const [loadFailed, setLoadFailed] = useState(false);
@@ -91,9 +95,9 @@ export default function Studio() {
   const selectedIndex = clips.findIndex(clip => clip.id === selected?.id);
   const duration = timelineDuration(clips);
   const absolutePosition = timelineDuration(clips.slice(0, Math.max(0, selectedIndex))) + position / (selected?.speed || 1);
-  const snapshot = { name, mode, script, design, clips, tracks, assets: assets.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) };
+  const snapshot = { name, folder, mode, script, design, clips, tracks, assets: assets.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) };
   const serialized = JSON.stringify(snapshot);
-  const hasDraft = savedSnapshot ? serialized !== savedSnapshot : tracks.length > 0 || assets.length > 0 || script !== '' || name !== 'Untitled project' ||
+  const hasDraft = savedSnapshot ? serialized !== savedSnapshot : tracks.length > 0 || assets.length > 0 || script !== '' || name !== 'Untitled project' || folder !== '' ||
     mode !== initialMode || Object.keys(initialDesign).some(key => design[key] !== initialDesign[key]);
 
   useEffect(() => {
@@ -102,11 +106,11 @@ export default function Studio() {
     loadProject(projectId).then(doc => {
       if (!active) return;
       const { assets: loaded, jobs, ...data } = doc;
-      setName(data.name); setMode(data.mode); setScript(data.script); setDesign(data.design);
+      setName(data.name); setFolder(data.folder || ''); setMode(data.mode); setScript(data.script); setDesign(data.design);
       const loadedClips = normalizeRanks(data.clips);
       setHistory({ past: [], present: { clips: loadedClips, tracks: data.tracks }, future: [] });
       setAssets(loaded);
-      setSavedSnapshot(JSON.stringify({ name: data.name, mode: data.mode, script: data.script,
+      setSavedSnapshot(JSON.stringify({ name: data.name, folder: data.folder || '', mode: data.mode, script: data.script,
         design: data.design, clips: loadedClips, tracks: data.tracks,
         assets: loaded.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) }));
       if (jobs?.length) { setJobs(jobs); setJob(jobs.find(j => ['waiting','active'].includes(j.state)) || jobs[0]); }
@@ -200,7 +204,23 @@ export default function Studio() {
     return () => clearInterval(timer);
   }, [projectId, loadFailed]);
 
-  async function persist() {
+  function finishProjectDetails(details) {
+    const resolve = detailsResolver.current;
+    detailsResolver.current = null;
+    setProjectDetailsDialog(null);
+    resolve?.(details);
+  }
+
+  function askProjectDetails() {
+    return new Promise(resolve => {
+      detailsResolver.current = resolve;
+      setProjectDetailsDialog({ name, folder });
+    });
+  }
+
+  useEffect(() => () => { detailsResolver.current?.(null); detailsResolver.current = null; }, []);
+
+  async function persist(explicitSave = false) {
     if (loadFailed) throw new Error('Reload the project before saving.');
     if (loading || saving || importing || saveLock.current) throw new Error('Wait for the current operation.');
     saveLock.current = true;
@@ -208,8 +228,16 @@ export default function Studio() {
     setError('');
     try {
       let id = projectId;
+      let nextSnapshot = snapshot;
+      if (explicitSave || !id) {
+        const details = await askProjectDetails();
+        if (!details) return null;
+        nextSnapshot = { ...snapshot, ...details };
+        setName(details.name);
+        setFolder(details.folder);
+      }
       if (!id) {
-        const created = await createProject({ ...snapshot, assets: [], clips: [], tracks: [] });
+        const created = await createProject({ ...nextSnapshot, assets: [], clips: [], tracks: [] });
         id = created.id;
         setProjectId(id);
         setParams(previous => { const next = new URLSearchParams(previous); next.set('project', id); return next; }, { replace: true });
@@ -218,8 +246,9 @@ export default function Studio() {
         await uploadAsset(id, asset);
         setAssets(previous => previous.map(a => a.id === asset.id ? { ...a, uploaded: true } : a));
       }
-      await saveProject(id, snapshot);
-      setSavedSnapshot(serialized);
+      await saveProject(id, nextSnapshot);
+      setSavedSnapshot(JSON.stringify(nextSnapshot));
+      if (explicitSave) setNotice('Project saved in Projects' + (nextSnapshot.folder ? ' / ' + nextSnapshot.folder : '') + '.');
       return id;
     } finally { saveLock.current = false; setSaving(false); }
   }
@@ -249,6 +278,7 @@ export default function Studio() {
     setProcessing(true);
     try {
       const id = await persist();
+      if (!id) return;
       const result = await startJob(id, { kind, clipId: selected?.id, resolution, ...settings });
       const next = { id: result.id, kind, state: 'waiting', progress: 0 };
       setJob(next); setJobs(previous => [next, ...previous]);
@@ -573,7 +603,7 @@ export default function Studio() {
         event.preventDefault();if(event.shiftKey)redo();else undo();
       }
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){
-        event.preventDefault();if(!busy)persist().catch(e=>setError(e.message));
+        event.preventDefault();if(!busy)persist(true).catch(e=>setError(e.message));
       }
       if(!event.ctrlKey&&!event.metaKey&&event.key.toLowerCase()==='s'&&canSplit){event.preventDefault();splitClip();}
     }
@@ -583,7 +613,7 @@ export default function Studio() {
   return (
     <StudioLayout
       toolbar={<><StudioToolbar name={name} setName={setName} mode={mode} setMode={setCreationMode} clipCount={clips.length} duration={duration}
-        canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={undo} onRedo={redo} onLeave={onLeave} saving={saving || loading || importing || loadFailed} saved={!hasDraft && Boolean(projectId)} onSave={() => persist().catch(e => setError(e.message))} onExport={exportCurrent} exportDisabled={!clips.length || busy}/>
+        canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={undo} onRedo={redo} onLeave={onLeave} saving={saving || loading || importing || loadFailed} saved={!hasDraft && Boolean(projectId)} onSave={() => persist(true).catch(e => setError(e.message))} onExport={exportCurrent} exportDisabled={!clips.length || busy}/>
         {(error || notice || importing || loading) && <div className="studio-notification" role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading project…' : importing ? 'Reading local media…' : notice)}{(error || notice) && <button className="studio-button studio-icon-button" onClick={() => { setError(''); setNotice(''); }} aria-label="Dismiss message">×</button>}</div>}</>}
       library={tool => <MediaPanel requestedTool={tool} assets={assets} onProxy={sourceId=>submit('proxy',{sourceId})} proxyBusy={busy} onAssetMetadata={(id,patch)=>setAssets(previous=>previous.map(asset=>asset.id===id?{...asset,...patch}:asset))} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
@@ -597,6 +627,8 @@ export default function Studio() {
         resolution={resolution} setResolution={setResolution} onExport={exportCurrent} onDownload={openDownload} onTranscribe={() => submit('transcription')}
         busy={busy} job={job} jobs={jobs} onJobSelect={setJob} onRefreshJob={refreshJob} onApply={applyTranscript} onCancel={cancel}/>}
       timeline={<div className="studio-timeline-area"><Timeline clips={clips} assets={assets} selectedId={selected?.id} onSelect={id => { if (id !== selected?.id) selectClip(id); }} onMove={moveClip} onReorder={reorder} onRemove={removeClip} onSplit={() => splitClip()} canSplit={canSplit} onDownload={openDownload} downloadDisabled={busy} position={absolutePosition} onSeek={seekTimeline} caption={design.caption} ranking={mode === "Ranking Videos"} tracks={tracks} setTracks={setTracks} design={design} setDesign={setDesign} onUndo={undo} onRedo={redo} canUndo={history.past.length>0} canRedo={history.future.length>0}/>
+        {projectDetailsDialog && <ProjectDetailsDialog initial={projectDetailsDialog}
+          onConfirm={finishProjectDetails} onCancel={() => finishProjectDetails(null)}/>}
         {dialog && <ClipDialog dialog={dialog} setDialog={setDialog} clip={clips.find(c => c.id === dialog.clipId)}
           asset={assets.find(a => a.id === clips.find(c => c.id === dialog.clipId)?.assetId)}
           job={job?.id === dialog.jobId ? job : null} busy={processing || saving} error={error}

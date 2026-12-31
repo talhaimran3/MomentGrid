@@ -22,8 +22,31 @@ const text = (value, max) => typeof value === 'string' && value.length <= max;
 const color = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 export const clipDuration = clip => (clip.end - clip.start) / (clip.speed || 1);
 
+function validFolder(value) {
+  return typeof value === 'string' && value.length <= 60 && !/[\\/\u0000-\u001F\u007F]/.test(value);
+}
+
+export function projectDetails(name, folder = '') {
+  check(typeof name === 'string' && typeof folder === 'string');
+  const details = { name: name.trim(), folder: folder.trim() };
+  check(details.name.length > 0 && details.name.length <= 80 && validFolder(details.folder));
+  return details;
+}
+
+// Change metadata without replacing clips, assets, tracks or job records.
+export async function updateProjectDetails(db, item, name, folder) {
+  const details = projectDetails(name, folder);
+  const changed = await db.studioProject.updateMany({
+    where: { id: item.id, owner: item.owner, updatedAt: item.updatedAt },
+    data: { document: { ...item.document, ...details } }
+  });
+  if (!changed.count) throw Object.assign(new Error('Project changed. Refresh and retry.'), { status: 409 });
+  return details;
+}
+
 export function validateDocument(doc) {
   check(doc && text(doc.name, 80) && modes.includes(doc.mode) && text(doc.script, 20000));
+  check(doc.folder === undefined || validFolder(doc.folder));
   const { assets, clips, tracks, design } = doc;
   check(Array.isArray(assets) && assets.length <= 30 && Array.isArray(clips) && clips.length <= 100);
   check(Array.isArray(tracks) && tracks.length <= 1000 && design);
