@@ -228,6 +228,8 @@ model ResearchRun {
   id        String   @id
   owner     String
   topic     String
+  mode      String   @default("strategy")
+  referenceIds String[] @default([])
   status    String
   result    String?  @db.Text
   error     String?
