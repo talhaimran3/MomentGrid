@@ -77,6 +77,7 @@ export default function Studio() {
   const [selectedId, setSelectedId] = useState(null);
   const [position, setPosition] = useState(0);
   const [seekRequest, setSeekRequest] = useState(null);
+  const [researchBrief, setResearchBrief] = useState(initialPlan?.researchBrief?.slice(0, 20000) || '');
   const [script, setScript] = useState(initialPlan?.script?.slice(0,20000) || '');
   const [designSettings, setDesignSettings] = useState(initialDesign);
   const design = useMemo(() => ({ ...designSettings, title: history.present.title }), [designSettings, history.present.title]);
@@ -111,9 +112,9 @@ export default function Studio() {
   const selectedIndex = clips.findIndex(clip => clip.id === selected?.id);
   const duration = timelineDuration(clips);
   const absolutePosition = timelineDuration(clips.slice(0, Math.max(0, selectedIndex))) + position / (selected?.speed || 1);
-  const snapshot = { name, folder, mode, script, design, clips, tracks, assets: assets.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) };
+  const snapshot = { name, folder, mode, script, researchBrief, design, clips, tracks, assets: assets.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) };
   const serialized = JSON.stringify(snapshot);
-  const hasDraft = savedSnapshot ? serialized !== savedSnapshot : tracks.length > 0 || assets.length > 0 || script !== '' || name !== 'Untitled project' || folder !== '' ||
+  const hasDraft = savedSnapshot ? serialized !== savedSnapshot : tracks.length > 0 || assets.length > 0 || script !== '' || researchBrief !== '' || name !== 'Untitled project' || folder !== '' ||
     mode !== initialMode || Object.keys(initialDesign).some(key => design[key] !== initialDesign[key]);
 
   useEffect(() => {
@@ -122,11 +123,11 @@ export default function Studio() {
     loadProject(projectId).then(doc => {
       if (!active) return;
       const { assets: loaded, jobs, ...data } = doc;
-      setName(data.name); setFolder(data.folder || ''); setMode(data.mode); setScript(data.script); setDesignSettings(data.design);
+      setName(data.name); setFolder(data.folder || ''); setMode(data.mode); setScript(data.script); setResearchBrief(data.researchBrief || ''); setDesignSettings(data.design);
       const loadedClips = normalizeRanks(data.clips);
       setHistory({ past: [], present: { clips: loadedClips, tracks: data.tracks, title: data.design.title }, future: [] });
       setAssets(loaded);
-      setSavedSnapshot(JSON.stringify({ name: data.name, folder: data.folder || '', mode: data.mode, script: data.script,
+      setSavedSnapshot(JSON.stringify({ name: data.name, folder: data.folder || '', mode: data.mode, script: data.script, researchBrief: data.researchBrief || '',
         design: data.design, clips: loadedClips, tracks: data.tracks,
         assets: loaded.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) }));
       if (jobs?.length) { setJobs(jobs); setJob(jobs.find(j => ['waiting','active'].includes(j.state)) || jobs[0]); }
@@ -641,6 +642,11 @@ export default function Studio() {
     <StudioLayout
       toolbar={<><StudioToolbar name={name} setName={setName} mode={mode} setMode={setCreationMode} clipCount={clips.length} duration={duration}
         canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={undo} onRedo={redo} onLeave={onLeave} saving={saving || loading || importing || loadFailed} saved={!hasDraft && Boolean(projectId)} onSave={() => persist(true).catch(e => setError(e.message))} onExport={exportCurrent} exportDisabled={!clips.length || busy}/>
+        {researchBrief && <details className="studio-notification" style={{ display: 'block' }}>
+          <summary>Research brief</summary>
+          <p>Reference only. Review originality and rights before importing media. This is not narration.</p>
+          <textarea className="studio-input" rows={5} maxLength={20000} value={researchBrief} onChange={event => setResearchBrief(event.target.value)} aria-label="Research brief"/>
+        </details>}
         {(error || notice || importing || loading) && <div className="studio-notification" role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading project…' : importing ? 'Reading local media…' : notice)}{(error || notice) && <button className="studio-button studio-icon-button" onClick={() => { setError(''); setNotice(''); }} aria-label="Dismiss message">×</button>}</div>}</>}
       library={tool => <MediaPanel requestedTool={tool} assets={assets} onProxy={sourceId=>submit('proxy',{sourceId})} proxyBusy={busy} onAssetMetadata={(id,patch)=>setAssets(previous=>previous.map(asset=>asset.id===id?{...asset,...patch}:asset))} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
