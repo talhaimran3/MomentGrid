@@ -55,7 +55,7 @@ export const deleteAIConversation = (id, csrfToken) => request('/conversations/'
 export const saveAIRouting = (body, csrfToken) => post('/routing', body, csrfToken);
 export const searchResearchVideos = (body, csrfToken) => post('/research/search', body, csrfToken);
 export const startResearchRun = (body, csrfToken) => post('/research/runs', body, csrfToken);
-export const getResearchRuns = () => request('/research/runs');
+export const getResearchRuns = videoId => request('/research/runs' + (videoId ? '?videoId=' + encodeURIComponent(videoId) : ''));
 export const getResearchRun = id => request('/research/runs/' + encodeURIComponent(id));
 
 export const getAIDashboard = () => request('/notifications');
