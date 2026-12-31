@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getAIProviders, getAIUsage, approvedTaskChain, searchResearchVideos,
-  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryHistory
+  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryHistory, addManualDiscovery
 } from '../../api/ai.js';
 import { AttemptHistory } from '../settings/AIUsageView.jsx';
 import '../settings/ai-models.css';
@@ -39,14 +39,14 @@ function VideoCard({ video, selected, disabled, onToggle }) {
     finally { setHistoryBusy(false); }
   }
   return <article className="mg-research-video">
-    <a className="mg-research-thumb" href={'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">
-      {video.thumbnail ? <img src={video.thumbnail} alt="" loading="lazy"/> : <span className="mg-research-thumb-fallback">YouTube video</span>}
+    <a className="mg-research-thumb" href={video.url || 'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">
+      {video.thumbnail ? <img src={video.thumbnail} alt="" loading="lazy"/> : <span className="mg-research-thumb-fallback">{video.platform || 'YouTube'} video</span>}
       <span>{durationLabel(video.duration)}</span>
     </a>
     <div className="mg-research-video-content">
-      <a className="mg-research-title" href={'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">{video.title}</a>
-      <small>{video.channel} · {video.publishedAt ? new Date(video.publishedAt).toLocaleDateString() : 'Date unavailable'}</small>
-      <small className="mg-discovery-provenance">{video.verification === 'official' ? 'Official API · views and date verified' : 'Official API · incomplete statistics'}
+      <a className="mg-research-title" href={video.url || 'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">{video.title}</a>
+      <small>{video.channel || video.author} · {video.publishedAt ? new Date(video.publishedAt).toLocaleDateString() : 'Date unavailable'}</small>
+      <small className="mg-discovery-provenance">{video.verification === 'manual-browser' ? 'User-entered · manual browser review' : video.verification === 'official' ? 'Official API · views and date verified' : 'Official API · incomplete statistics'}
         {video.checkedAt && ' · ' + new Date(video.checkedAt).toLocaleString()}</small>
       <div className="mg-research-metrics">
         <span><strong>{number(video.views)}</strong><small>Views</small></span>
@@ -57,7 +57,7 @@ function VideoCard({ video, selected, disabled, onToggle }) {
         onClick={() => onToggle(video)} disabled={disabled}>
         {selected ? 'Remove from shortlist' : '＋ Add to shortlist'}
       </button>
-      <button type="button" className="mg-secondary-button" onClick={showHistory} disabled={historyBusy}>
+      <button type="button" className="mg-secondary-button" onClick={showHistory} disabled={historyBusy || video.verification === 'manual-browser'}>
         {historyBusy ? 'Loading…' : snapshots ? 'Hide statistics history' : 'Statistics history'}
       </button>
       {historyError && <small role="alert">{historyError}</small>}
@@ -95,6 +95,9 @@ function RunStatus({ status }) {
 }
 
 export default function ResearchPage() {
+  const [manual, setManual] = useState({ url: '', title: '', author: '', views: '', likes: '', comments: '', publishedAt: '' });
+  const [manualVideos, setManualVideos] = useState([]);
+  const [platform, setPlatform] = useState('all');
   const [type, setType] = useState('video');
   const [channels, setChannels] = useState([]);
   const [page, setPage] = useState(null);
@@ -123,6 +126,15 @@ export default function ResearchPage() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [routingError, setRoutingError] = useState('');
+
+  async function addManual(event) {
+    event.preventDefault();
+    setError('');
+    try {
+      const { video } = await addManualDiscovery(manual, csrf);
+      setManualVideos(previous => [video, ...previous.filter(item => item.id !== video.id)]);
+    } catch (err) { setError(err.message); }
+  }
 
   async function loadChain() {
     setConsent(false);
@@ -227,7 +239,7 @@ export default function ResearchPage() {
     finally { setBusy(''); }
   }
 
-  const visible = (tab === 'shortlist' ? shortlist : videos).filter(video =>
+  const visible = (tab === 'shortlist' ? shortlist : [...manualVideos, ...videos]).filter(video => (platform === 'all' || (video.platform || 'youtube') === platform)).filter(video =>
     !shortOnly || (durationSeconds(video.duration) !== null && durationSeconds(video.duration) <= 180)
   );
   const discoveredCount = submitted?.type === 'channel' ? channels.length : videos.length;
@@ -318,6 +330,19 @@ export default function ResearchPage() {
         </div>
       </form>
 
+      <form className="mg-ai-panel" onSubmit={addManual}>
+        <h2>Add Instagram or TikTok post</h2>
+        <p>Review the original public post and enter its visible statistics. These are not API verified.</p>
+        {Object.keys(manual).map(key => <label className="mg-ai-field" key={key}>{key}
+          <input type={key === 'publishedAt' ? 'date' : key === 'url' ? 'url' : 'text'} required={key === 'url'} value={manual[key]} onChange={event => setManual(previous => ({ ...previous, [key]: event.target.value }))}/>
+        </label>)}
+        <button className="mg-primary-button" disabled={!csrf}>Add research result</button>
+      </form>
+      <label className="mg-ai-field">Platform
+        <select value={platform} onChange={event => setPlatform(event.target.value)}>
+          <option value="all">All platforms</option><option value="youtube">YouTube</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option>
+        </select>
+      </label>
       <section className="mg-ai-panel mg-research-results-panel">
         <div className="mg-ai-section-heading">
           <div><span className="mg-research-panel-kicker">RESULTS</span><h2>{submitted ? 'Search results' : 'Start with a topic'}</h2>
@@ -331,7 +356,7 @@ export default function ResearchPage() {
           <VideoCard key={video.id} video={video} selected={shortlist.some(item => item.id === video.id)}
             disabled={shortlist.length >= 25 && !shortlist.some(item => item.id === video.id)} onToggle={toggle}/>
         )}</div>}
-        {(!submitted || (submitted.type === 'channel' ? !channels.length : !visible.length)) &&
+        {(submitted?.type === 'channel' ? !channels.length : !visible.length) &&
           <div className="mg-research-empty"><span>⌕</span><strong>{submitted ? 'No results for these filters' : 'Your next idea starts here'}</strong>
             <p>{submitted ? 'Try a broader keyword, another upload window or a different region.' : 'Enter a keyword or hashtag above to discover public videos and channels.'}</p>
           </div>}
