@@ -46,6 +46,7 @@ export async function updateProjectDetails(db, item, name, folder) {
 
 export function validateDocument(doc) {
   check(doc && text(doc.name, 80) && modes.includes(doc.mode) && text(doc.script, 20000));
+  check(doc.researchBrief === undefined || text(doc.researchBrief, 20000));
   check(doc.folder === undefined || validFolder(doc.folder));
   const { assets, clips, tracks, design } = doc;
   check(Array.isArray(assets) && assets.length <= 30 && Array.isArray(clips) && clips.length <= 100);
