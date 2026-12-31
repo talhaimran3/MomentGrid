@@ -21,7 +21,7 @@ export async function getDiscoverySettings(db, env = process.env) {
     ? await db.discoverySettings.findUnique({ where: { id: 'owner' } })
     : null;
   return {
-    apifyEnabled: saved?.apifyEnabled ?? Boolean(env.APIFY_API_TOKEN?.trim()),
+    apifyEnabled: saved?.apifyEnabled ?? false,
     unofficialEnabled: saved?.unofficialEnabled ?? false,
     researchApiEnabled: saved?.researchApiEnabled ?? false,
     instagramSessionReady: saved?.instagramSessionReady ?? Boolean(env.INSTAGRAM_SESSION_FILE?.trim()),
@@ -113,7 +113,7 @@ export async function saveDiscoverySnapshots(db, owner, videos) {
 }
 
 export async function discoveryHistory(db, owner, videoId, now = new Date()) {
-  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw fail(400, 'Invalid YouTube video ID.');
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId) && !/^https:\/\/www\.(instagram\.com\/(p|reel|tv)\/[\w-]+|tiktok\.com\/@[^/]+\/video\/\d+)$/.test(videoId)) throw fail(400, 'Invalid research video ID.');
   return db.discoverySnapshot.findMany({
     where: { owner, videoId, checkedAt: { gt: new Date(now.getTime() - RETENTION_DAYS * DAY) } },
     orderBy: { checkedAt: 'desc' }, take: 50,
@@ -138,7 +138,7 @@ export async function discoveryDiagnostics(db, env = process.env, now = new Date
       { id: 'youtube', name: 'YouTube', enabled: true, configured, status: !configured ? 'not-configured' : quota?.lastStatus || 'not-tested',
         detail: 'Official Data API; raw public statistics only.', checkedAt: quota?.checkedAt ?? null },
       { id: 'instagram', name: 'Instagram', enabled: settings.unofficialEnabled && settings.instagramConfigured, status: settings.instagramConfigured ? 'ready-for-manual-review' : 'not-configured', detail: 'Authenticated session is optional and unofficial. Original-post statistics must be manually verified.' },
-      { id: 'tiktok', name: 'TikTok', enabled: settings.apifyEnabled && settings.apifyConfigured, status: settings.apifyConfigured ? 'ready-for-search' : 'not-configured', detail: 'Apify is third-party. Results must be checked against the original post; no paid run is allowed.' }
+      { id: 'tiktok', name: 'TikTok', enabled: false, status: settings.apifyConfigured ? 'configured-not-validated' : 'not-configured', detail: 'Apify is third-party. Results must be checked against the original post; no paid run is allowed.' }
     ],
     requests: quota?.requests ?? 0, limit: DISCOVERY_LIMIT, retentionDays: RETENTION_DAYS
   };
