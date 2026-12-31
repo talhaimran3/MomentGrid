@@ -4,6 +4,7 @@ import prisma from '../config/prisma.js';
 import { requireAuth } from '../middleware/require-auth.js';
 import { readCookie } from '../utils/cookies.js';
 import { getMediaQueue } from '../queues/media.queue.js';
+import { reserveWorkspaceStorage, jobStorageAllowance } from '../services/studio-storage.js';
 import { createR2Storage } from '../integrations/storage/r2.js';
 import { outputKey, validId } from '../services/studio-document.js';
 import { prepareRun, busyStates, taskName } from '../services/automation.js';
@@ -76,6 +77,7 @@ export function createAutomationRouter(db = prisma, queue = getMediaQueue, stora
       const result = prepareRun(project,input);
       await available(tx,project.id);
       if (await tx.studioJob.count({where:{projectId:project.id,kind:{notIn:['workflow-template','daily-production','project-version','design-preset']}}}) >= 20) fail(409,'Project processing limit reached.');
+      await reserveWorkspaceStorage(tx, jobStorageAllowance('workflow'));
       return tx.studioJob.create({data:{id:randomUUID(),projectId:project.id,kind:'workflow',state:'waiting',result}});
     },{isolationLevel:'Serializable'});
     await enqueue(row);
