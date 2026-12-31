@@ -319,6 +319,31 @@ export function createAIRouter(env = process.env, service, db) {
     try { res.json(await updateDiscoverySettings(store, req.body, env)); }
     catch (error) { safeError(res, error); }
   });
+  router.get('/research/library', async (req, res) => {
+    try {
+      const owner = req.user.email.toLowerCase();
+      const records = await store.researchRecord.findMany({ where: { owner }, orderBy: { updatedAt: 'desc' }, take: 200 });
+      res.json({ records });
+    } catch (error) { safeError(res, error); }
+  });
+  router.post('/research/shortlist', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid shortlist request.' });
+    const { videoId, shortlisted } = req.body || {};
+    if (typeof videoId !== 'string' || typeof shortlisted !== 'boolean') return res.status(400).json({ error: 'Invalid shortlist entry.' });
+    try {
+      const owner = req.user.email.toLowerCase();
+      const result = await store.researchRecord.updateMany({ where: { owner, videoId }, data: { shortlisted } });
+      if (!result.count) return res.status(404).json({ error: 'Research record not found.' });
+      res.json({ shortlisted });
+    } catch (error) { safeError(res, error); }
+  });
+  async function saveResearchRecord(owner, video) {
+    await store.researchRecord.upsert({
+      where: { owner_videoId: { owner, videoId: video.id } },
+      create: { owner, videoId: video.id, video },
+      update: { video }
+    });
+  }
   router.post('/research/manual', async (req, res) => {
     if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid manual research request.' });
     const { url, views, likes, comments, publishedAt, title = '', author = '' } = req.body || {};
@@ -338,6 +363,7 @@ export function createAIRouter(env = process.env, service, db) {
     const video = { id: canonical, url: canonical, platform: host === 'tiktok.com' || host.endsWith('.tiktok.com') ? 'tiktok' : 'instagram', title: String(title).slice(0, 200), author: String(author).slice(0, 100), views: checkedViews, likes: count(likes) || null, comments: count(comments) || null, publishedAt: publishedAt || null, checkedAt: new Date().toISOString(), verification: 'manual-browser', provider: 'Manual browser verification' };
     try {
       await store.discoverySnapshot.create({ data: { owner: req.user.email.toLowerCase(), videoId: video.id, views: video.views, likes: video.likes, comments: video.comments, checkedAt: new Date(video.checkedAt) } });
+      await saveResearchRecord(req.user.email.toLowerCase(), video);
       res.status(201).json({ video });
     } catch (error) { safeError(res, error); }
   });
@@ -353,6 +379,7 @@ export function createAIRouter(env = process.env, service, db) {
       const result = await searchVideos(req.body, store);
       await purgeDiscovery(store);
       await saveDiscoverySnapshots(store, req.user.email.toLowerCase(), result.videos || []);
+      for (const video of result.videos || []) await saveResearchRecord(req.user.email.toLowerCase(), video);
       res.json(result);
     }
     catch (error) {
