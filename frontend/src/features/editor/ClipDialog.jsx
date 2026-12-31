@@ -28,7 +28,11 @@ export default function ClipDialog({ dialog, setDialog, clip, asset, job, busy, 
       <p className="studio-muted studio-small">Choose a point inside the clip. Both parts remain on the timeline.</p>
       <button className="studio-button studio-primary" disabled={splitBoundary(clip, dialog.position) === null} onClick={onSplit}>Split clip</button>
     </> : <>
-      <p className="studio-muted studio-small">Exports only this clip with its edits and overlapping tracks, without ranking graphics.</p>
+      <label>Export style<select className="studio-input" value={dialog.exportStyle || 'styled'} disabled={Boolean(running || job?.state === 'completed') || busy} onChange={e => change('exportStyle', e.target.value)}>
+        <option value="styled">Edited clip (without ranking graphics)</option>
+        {asset?.kind === 'video' && <option value="original">Original framing & audio (trim only)</option>}
+      </select></label>
+      <p className="studio-muted studio-small">{dialog.exportStyle === 'original' ? 'Keeps the source aspect ratio and audio; ignores styling, speed and added tracks. Re-encoded at up to the selected resolution.' : 'Exports edits and overlapping tracks using the project canvas, without the ranking layout or graphics.'}</p>
       <div className="studio-field-row">
         <label>Format<select className="studio-input" value={dialog.format} disabled={Boolean(running || job?.state === 'completed') || busy} onChange={e => change('format', e.target.value)}>
           <option value="mp4">MP4 (H.264)</option><option value="webm">WebM (VP9)</option>

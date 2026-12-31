@@ -137,7 +137,26 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return "ass=captions.ass"
 
 
-def render(doc, resolution, output_format="mp4"):
+def original_dimensions(stream, resolution):
+    # FFmpeg autorotates decoded input. Respect display pixels (including SAR)
+    # while bounding the output to the same maximum frame size as normal exports.
+    width, height = stream["width"], stream["height"]
+    sar = stream.get("sample_aspect_ratio", "1:1")
+    try:
+        numerator, denominator = (int(value) for value in sar.split(":"))
+        if numerator > 0 and denominator > 0:
+            width *= numerator / denominator
+    except (ValueError, AttributeError):
+        pass
+    rotation = next((item["rotation"] for item in stream.get("side_data_list", [])
+                     if "rotation" in item), stream.get("tags", {}).get("rotate", 0))
+    if round(float(rotation)) % 180 == 90:
+        width, height = height, width
+    factor = min(1, resolution / min(width, height), (resolution * 16 / 9) / max(width, height))
+    return max(2, round(width * factor / 2) * 2), max(2, round(height * factor / 2) * 2)
+
+
+def render(doc, resolution, output_format="mp4", original=False):
     design = doc["design"]
     sources = inspect_sources(doc)
     automatic = design.get("autoMix", False)
@@ -146,6 +165,10 @@ def render(doc, resolution, output_format="mp4"):
     width, height = {"9:16": (resolution, resolution * 16 // 9),
                      "16:9": (resolution * 16 // 9, resolution),
                      "1:1": (resolution, resolution)}[design["ratio"]]
+    if original:
+        if len(doc["clips"]) != 1 or doc["tracks"]:
+            raise ValueError("Original extraction requires one video and no added tracks.")
+        width, height = original_dimensions(sources["media-" + doc["clips"][0]["assetId"]]["video"], resolution)
     width -= width % 2
     height -= height % 2
     typography = design.get("typography")
@@ -234,15 +257,24 @@ def render(doc, resolution, output_format="mp4"):
         fit = (config["videoFit"] or clip.get("fit", design["fit"])) if is_rank else clip.get("fit", design["fit"])
         x = clip.get("cropX", 50) / 100
         y = clip.get("cropY", 50) / 100
-        scale = f"trim=duration={source_length},setpts=(PTS-STARTPTS)/{speed},scale={band_width}:{band_height}:force_original_aspect_ratio="
-        if fit == "cover":
+        scale = f"trim=duration={source_length},setpts=(PTS-STARTPTS)/{speed}"
+        # Fit using display aspect ratio rather than encoded pixel aspect ratio,
+        # then normalize SAR before padding/cropping. Even dimensions avoid
+        # odd YUV chroma rounding and match the browser's object-fit.
+        if original:
+            scale += f",scale={band_width}:{band_height},setsar=1"
+        elif fit == "cover":
+            scale += (f",scale=w='max(2,ceil(max({band_width},{band_height}*dar)/2)*2)':"
+                      f"h='max(2,ceil(max({band_height},{band_width}/dar)/2)*2)',setsar=1")
             end_x = clip.get("cropEndX", x * 100) / 100
             end_y = clip.get("cropEndY", y * 100) / 100
             crop_x = f"(iw-ow)*({x}+({end_x}-{x})*min(1,t/{length}))"
             crop_y = f"(ih-oh)*({y}+({end_y}-{y})*min(1,t/{length}))"
-            scale += f"increase,crop={band_width}:{band_height}:'{crop_x}':'{crop_y}'"
+            scale += f",crop={band_width}:{band_height}:'{crop_x}':'{crop_y}'"
         else:
-            scale += f"decrease,pad={band_width}:{band_height}:(ow-iw)/2:(oh-ih)/2:color=0x{design['background'][1:]}"
+            scale += (f",scale=w='max(2,trunc(min({band_width},{band_height}*dar)/2)*2)':"
+                      f"h='max(2,trunc(min({band_height},{band_width}/dar)/2)*2)',setsar=1,"
+                      f"pad={band_width}:{band_height}:(ow-iw)/2:(oh-ih)/2:color=0x{design['background'][1:]}")
         zoom = clip.get("zoom", 1)
         if zoom > 1:
             zoom_width = round(band_width * zoom / 2) * 2
@@ -504,4 +536,5 @@ def render(doc, resolution, output_format="mp4"):
 if __name__ == "__main__":
     with open("document.json", encoding="utf-8") as file:
         document = json.load(file)
-    render(document, int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "mp4")
+    render(document, int(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "mp4",
+           len(sys.argv) > 3 and sys.argv[3] == "original")

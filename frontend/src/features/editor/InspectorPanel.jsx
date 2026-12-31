@@ -31,6 +31,12 @@ function Slider({ label, value, min = 0, max = 100, step = 1, unit = '%', onChan
   </label>;
 }
 
+function framingStatus(report) {
+  if (!report.samples) return 'No visible frame samples; review manually';
+  if (report.detected) return 'Possible borders in ' + report.affectedPercent + '% of sampled frames';
+  return 'No substantial borders detected in sampled frames';
+}
+
 function JobPanel({ job, jobs, busy, onJobSelect, onRefreshJob, onApply, onCancel }) {
   if (!jobs.length && !job) return <p className="studio-muted studio-small">No processing jobs yet.</p>;
   return <>
@@ -47,11 +53,14 @@ function JobPanel({ job, jobs, busy, onJobSelect, onRefreshJob, onApply, onCance
       {job.state === 'waiting' && <button className="studio-button" onClick={onCancel}>Cancel queued job</button>}
       {job.downloads?.map(file => <a className="studio-button studio-inspector-download" key={file.id} href={file.url} target="_blank" rel="noreferrer">Download {file.label}</a>)}
       {job.zipUrl && <a className="studio-button" href={job.zipUrl} target="_blank" rel="noreferrer">Download all clips (ZIP)</a>}
+      {job.kind === 'extract' && job.result?.exportStyle && <small>Export style: {job.result.exportStyle === 'original' ? 'Original framing' : 'Edited clip'}</small>}
       {job.kind === 'extract' && job.state === 'completed' && !job.zipUrl && job.downloads?.length > 1 && <small>ZIP skipped to stay within project storage allowance. Individual downloads are available.</small>}
       {job.kind === 'moments' && job.state === 'completed' && <p className="studio-muted studio-small">{job.result?.candidates?.length || 0} speech candidates. Open Clipping to review.</p>}
       {job.kind === 'scenes' && job.state === 'completed' && <p className="studio-muted studio-small">{job.result?.scenes?.length || 0} scenes detected. Open Clipping to review.</p>}
       {[job.result?.quality, ...(job.result?.files || []).map(file => file.quality)].filter(Boolean).map((report,i) =>
         <details key={i}><summary>Export {i+1} · {report.blockers?.length ? 'Publishing blocked' : report.warnings.length ? 'Review' : 'Technical checks passed'}</summary>
+          {report.framing && <p>Border check: {framingStatus(report.framing)}</p>}
+          {report.framing?.detected && <small>Estimated margins: L {report.framing.marginsPercent.left}% · R {report.framing.marginsPercent.right}% · T {report.framing.marginsPercent.top}% · B {report.framing.marginsPercent.bottom}%</small>}
           <p>Audio {report.lufs ?? '—'} LUFS · {report.truePeak ?? '—'} dBTP</p>
           {report.blockers?.map(message => <p key={message}>{message}</p>)}
           {report.narration && <p>Voiceover signal {report.narration.audible ? 'detected' : 'not detected'}</p>}
@@ -64,7 +73,7 @@ function JobPanel({ job, jobs, busy, onJobSelect, onRefreshJob, onApply, onCance
   </>;
 }
 
-export default function InspectorPanel({ requestedProperty, projectId, asset, clip, updateClip, patchClip, mode, design, setDesign, resolution, setResolution, onExport, onDownload, onTranscribe, busy, job, jobs = [], onJobSelect, onRefreshJob, onApply, onCancel }) {
+export default function InspectorPanel({ requestedProperty, projectId, onFillCanvas, onFillAllClips, asset, clip, updateClip, patchClip, mode, design, setDesign, resolution, setResolution, onExport, onDownload, onTranscribe, busy, job, jobs = [], onJobSelect, onRefreshJob, onApply, onCancel }) {
   const [view, setView] = useState('Clip');
   const [presets,setPresets] = useState([]);
   const [presetName,setPresetName] = useState('');
@@ -143,6 +152,7 @@ export default function InspectorPanel({ requestedProperty, projectId, asset, cl
           </PropertySection>
 
           <PropertySection title="Transform & crop" value={(clip.zoom || 1).toFixed(1) + '×'} {...section('Clip', 'transform')}>
+            <button className="studio-button" onClick={onFillCanvas}>Fill canvas</button>
             <label>Clip fit<select className="studio-input" value={clip.fit || ''} onChange={e => patch('fit', e.target.value || undefined)}>
               <option value="">Use canvas setting</option><option value="contain">Fit</option><option value="cover">Crop</option>
             </select></label>
@@ -199,6 +209,7 @@ export default function InspectorPanel({ requestedProperty, projectId, asset, cl
           <label>Aspect ratio<select className="studio-input" value={design.ratio} onChange={e => change('ratio', e.target.value)}>
             <option value="9:16">9:16 · Vertical</option><option value="16:9">16:9 · Landscape</option><option value="1:1">1:1 · Square</option>
           </select></label>
+          <button className="studio-button" disabled={!clip} onClick={onFillAllClips}>Fill all clips</button>
           <label>Video fit<select className="studio-input" value={design.fit} onChange={e => change('fit', e.target.value)}>
             <option value="contain">Fit entire image</option><option value="cover">Fill canvas / crop</option>
           </select></label>

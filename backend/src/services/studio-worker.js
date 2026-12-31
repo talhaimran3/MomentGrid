@@ -15,7 +15,7 @@ import { approvedVisionChain, rankedClips, extractRankingFrames, buildClipAnalys
 import { getRoutingPolicy, validateChain, runTextTask } from './ai-routing.js';
 import { buildRankingCommentaryPrompt, parseRankingCommentary } from './ranking-commentary.js';
 import { checkRankingReport } from './quality-control.js';
-import { validateDocument, validateSelection, documentForClip, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, MAX_PROJECT_MEDIA, voiceoverKey, proxyKey } from './studio-document.js';
+import { validateDocument, validateSelection, documentForClip, originalDocumentsForSelection, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, MAX_PROJECT_MEDIA, voiceoverKey, proxyKey } from './studio-document.js';
 
 const run = promisify(execFile);
 const worker = fileURLToPath(new URL('../../media-worker/', import.meta.url));
@@ -30,7 +30,7 @@ export async function processStudioJob(job, db = prisma, makeStorage = createR2S
 
 // Internal workflow stages share the Studio media path but checkpoint in their parent run.
 export async function runStudioStage(kind, job, db, makeStorage, workflow = false) {
-  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain = [], transcribeCaptions = false, generatedAssetId } = job.data;
+  const { id, projectId, doc, clipId, clipIds, resolution, format = 'mp4', exportStyle = 'styled', sourceId, scanStart, scanEnd, text: voiceoverText, chain = [], transcribeCaptions = false, generatedAssetId } = job.data;
   const record = { kind };
   let output;
   let stage = 'Validate project';
@@ -64,7 +64,9 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
     directory = await mkdtemp(join(root, 'momentgrid-studio-'));
     await update('active', 5);
     let inputs = [doc];
-    if (selection.length) inputs = selection.map(item => documentForClip(doc, item));
+    const originalExport = record.kind === 'extract' && exportStyle === 'original';
+    if (record.kind === 'extract' && !['styled', 'original'].includes(exportStyle)) throw new Error('Invalid export style.');
+    if (selection.length) inputs = originalExport ? originalDocumentsForSelection(doc, selection) : selection.map(item => documentForClip(doc, item));
     let ids = [...new Set(inputs.flatMap(input => [...input.clips, ...input.tracks].map(c => c.assetId).filter(Boolean)))];
     if (record.kind === 'transcription') ids = [clip.assetId];
     if (record.kind === 'voiceover') ids = [];
@@ -343,7 +345,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
         if (Date.now() >= deadline) throw new Error('Processing time limit reached.');
         stage = 'Render and verify clip ' + (i + 1) + ' of ' + inputs.length;
         await writeFile(join(directory, 'document.json'), JSON.stringify(inputs[i]));
-        await runMediaPython([join(worker, 'rendering/studio.py'), String(resolution), format], { ...options, timeout: Math.max(1, deadline - Date.now()) });
+        await runMediaPython([join(worker, 'rendering/studio.py'), String(resolution), format, ...(originalExport ? ['original'] : [])], { ...options, timeout: Math.max(1, deadline - Date.now()) });
         stage = 'Verify rendered output';
         const quality = JSON.parse(await readFile(join(directory, 'quality.json'), 'utf8'));
         if (record.kind === 'render' && inputs[i].mode === 'Ranking Videos') {
@@ -390,7 +392,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
           uploadedBytes += zipSize;
           await storage.put(key, createReadStream(zipPath), 'application/zip', zipSize);
         }
-        await update('completed', 100, { size: total - used + zipSize, zipSize, files: files.map(({ path, ...file }) => file) });
+        await update('completed', 100, { size: total - used + zipSize, zipSize, exportStyle, files: files.map(({ path, ...file }) => file) });
       }
     }
     return workflow ? output : { ok: true };

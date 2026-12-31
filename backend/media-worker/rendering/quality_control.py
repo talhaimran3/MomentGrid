@@ -2,6 +2,59 @@
 import json
 import math
 import subprocess
+from statistics import median
+
+
+def detect_borders(ffmpeg, path, background):
+    """Sample decoded edges, including dark-grey canvas padding, not just black frames.
+
+    Consistent near-background strips are a warning, never a publishing blocker.
+    A fully dark/title-card frame is ignored since it has no visible inner image.
+    """
+    size = 64
+    result = subprocess.run([
+        ffmpeg, "-nostdin", "-loglevel", "error", "-threads", "2", "-i", path, "-an",
+        "-filter_threads", "1", "-vf", f"fps=2,scale={size}:{size}:flags=area,format=rgb24",
+        "-f", "rawvideo", "-"
+    ], timeout=180, check=True, capture_output=True)
+    color = tuple(int(background[i:i+2], 16) for i in (1, 3, 5))
+    frame_bytes = size * size * 3
+    if len(result.stdout) % frame_bytes:
+        raise ValueError("Incomplete border sample")
+    samples = []
+    total = 0
+    for offset in range(0, len(result.stdout), frame_bytes):
+        pixels = result.stdout[offset:offset + frame_bytes]
+        # Match the configured canvas or black with compression tolerance.
+        mask = [max(pixels[i:i+3]) <= 20 or all(abs(pixels[i+j] - color[j]) <= 14 for j in range(3))
+                for i in range(0, frame_bytes, 3)]
+        if sum(mask) > size * size * 0.90:
+            continue
+        total += 1
+        rows = [sum(mask[y*size:(y+1)*size]) >= size * 0.94 for y in range(size)]
+        columns = [sum(mask[x::size]) >= size * 0.94 for x in range(size)]
+
+        def edge(flags):
+            count = 0
+            for flag in flags:
+                if not flag:
+                    break
+                count += 1
+            return count if count >= 2 else 0
+
+        margins = [edge(columns), edge(columns[::-1]), edge(rows), edge(rows[::-1])]
+        if any(margins) and (margins[0] + margins[1] < size * .85 and margins[2] + margins[3] < size * .85):
+            # Ignore isolated narrow natural-dark edges; require meaningful lost area.
+            coverage = (1 - (margins[0] + margins[1])/size) * (1 - (margins[2] + margins[3])/size)
+            if coverage <= .90:
+                samples.append(margins)
+    detected = len(samples) >= 2 or (total == 1 and len(samples) == 1)
+    return {
+        "detected": detected, "samples": total,
+        "affectedPercent": round(100 * len(samples) / max(1, total)),
+        "marginsPercent": {name: round(median([m[i] for m in samples]) * 100 / size, 1) if samples else 0
+                           for i, name in enumerate(("left", "right", "top", "bottom"))}
+    }
 
 
 def measure(ffmpeg, path, doc):
@@ -49,7 +102,15 @@ def measure(ffmpeg, path, doc):
             start = float(line.split("black_start:")[1].split()[0])
             if not any(a - 0.05 <= start < b for a, b in stills):
                 warnings.append(f"Check black footage at {start:.2f}s.")
-    return {"lufs": loudness, "truePeak": peak, "warnings": warnings[:20]}
+    framing = None
+    try:
+        framing = detect_borders(ffmpeg, path, doc["design"]["background"])
+        if framing["detected"]:
+            warnings.insert(0, f"Possible borders in {framing['affectedPercent']}% of sampled visible frames. "
+                             "Review canvas fit and position; intentional borders are allowed.")
+    except (subprocess.SubprocessError, ValueError, OSError):
+        warnings.insert(0, "Border check unavailable. Review the exported framing manually.")
+    return {"lufs": loudness, "truePeak": peak, "warnings": warnings[:20], "framing": framing}
 
 
 def fingerprint(frame):

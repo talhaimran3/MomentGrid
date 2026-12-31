@@ -56,6 +56,10 @@ export function validateDocument(doc) {
   for (const asset of assets) {
     check(asset && validId(asset.id) && !byId.has(asset.id) && text(asset.name, 255) &&
       ['video', 'image', 'audio'].includes(asset.kind) && number(asset.duration, 0.01, MAX_SOURCE_DURATION));
+    if (asset.width !== undefined || asset.height !== undefined) {
+      check(Number.isInteger(asset.width) && Number.isInteger(asset.height) &&
+        number(asset.width, 1, 32768) && number(asset.height, 1, 32768));
+    }
     if (asset.license !== undefined) check(['original','licensed','authorized','public-domain'].includes(asset.license));
     if (asset.sourceNote !== undefined) check(text(asset.sourceNote,500));
     byId.set(asset.id, asset);
@@ -189,4 +193,22 @@ export function documentForClip(doc, clip) {
     return [next];
   });
   return { ...doc, mode: 'AI Clipping', clips: [clip], tracks };
+}
+
+// Trim-only export is deliberately independent of canvas, ranking, timing effects and tracks.
+export function originalDocumentForClip(doc, clip) {
+  check(doc.assets.find(asset => asset.id === clip.assetId)?.kind === 'video');
+  check(clip.end - clip.start <= MAX_DURATION);
+  return {
+    ...doc, mode: 'AI Clipping',
+    clips: [{ id: clip.id, assetId: clip.assetId, start: clip.start, end: clip.end }],
+    tracks: [],
+    design: { ratio: '9:16', fit: 'cover', background: '#000000', title: '', caption: '',
+      watermark: '', fontSize: 48, textColor: '#ffffff', volume: 100, muted: false }
+  };
+}
+
+export function originalDocumentsForSelection(doc, selection) {
+  check(selection.reduce((total, clip) => total + clip.end - clip.start, 0) <= MAX_DURATION);
+  return selection.map(clip => originalDocumentForClip(doc, clip));
 }

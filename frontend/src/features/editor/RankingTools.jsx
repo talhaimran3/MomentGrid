@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import RankingAnalysis from './RankingAnalysis.jsx';
 import { getAIUsage, approvedTaskChain } from '../../api/ai.js';
-import { clipDuration, rankingDefaults, rankingListBounds, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
+import { clipDuration, fullScreenRanking, rankingDefaults, rankingListBounds, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
 
 export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, analysisJob, onAnalyze, onApplyRecommendations, onGenerateVoiceover, voiceoverBusy, script = '', setScript = () => {} }) {
   const [dragId, setDragId] = useState(null);
@@ -155,6 +155,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <label>Rank list right ({ranking.listRight}%)<input aria-label="Rank list right" className="studio-input" type="range" step="0.1" min="0" max={90 - ranking.listLeft} value={ranking.listRight} onChange={e => change('listRight', Number(e.target.value))}/></label>
     <label>Rank list spacing ({ranking.listSpacing.toFixed(1)}%)<input aria-label="Rank list spacing" className="studio-input" type="range" min="0" max="2" step="0.1" value={ranking.listSpacing} onChange={e => change('listSpacing', Number(e.target.value))}/></label>
     <h4>Video layout</h4>
+    <button className="studio-button" onClick={() => setDesign(previous => ({ ...previous, ranking: fullScreenRanking(previous.ranking) }))}>Full-screen ranking preset</button>
     <label>Video top ({ranking.videoTop}%)<input aria-label="Video top" className="studio-input" type="range" min="0" max={100 - ranking.videoHeight} value={ranking.videoTop} onChange={e => change('videoTop', Number(e.target.value))}/></label>
     <label>Video bottom ({videoBottom}%)<input aria-label="Video bottom" className="studio-input" type="range" min="0" max={100 - ranking.videoHeight} value={videoBottom} onChange={e => change('videoTop', 100 - Number(e.target.value) - ranking.videoHeight)}/></label>
     <label>Video left ({ranking.videoLeft}%)<input aria-label="Video left" className="studio-input" type="range" min="0" max={90 - ranking.videoRight} value={ranking.videoLeft} onChange={e => change('videoLeft', Number(e.target.value))}/></label>

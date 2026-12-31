@@ -11,6 +11,7 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
   const [label, setLabel] = useState('');
   const [length, setLength] = useState(30);
   const [checked, setChecked] = useState([]);
+  const [exportStyle, setExportStyle] = useState('styled');
   const [rights,setRights] = useState(false);
   const [chain,setChain] = useState([]);
   const [consent,setConsent] = useState(false);
@@ -151,9 +152,12 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
         <button className="studio-button" onClick={() => setChecked(clips.slice(0,20).map(c => c.id))}>Select up to 20</button>
         <button className="studio-button" onClick={() => setChecked([])}>Clear</button>
       </div>
-      <button className="studio-button studio-primary" disabled={busy || !chosen.length || chosen.length > 20} onClick={() => onExport(chosen)}>Export selected ({chosen.length})</button>
+      <label>Export style<select className="studio-input" value={exportStyle} onChange={e => setExportStyle(e.target.value)}>
+        <option value="styled">Edited clips</option><option value="original">Original framing & audio (trim only)</option>
+      </select></label>
+      <button className="studio-button studio-primary" disabled={busy || !chosen.length || chosen.length > 20 || (exportStyle === 'original' && chosen.some(id => assets.find(a => a.id === clips.find(c => c.id === id)?.assetId)?.kind !== 'video'))} onClick={() => onExport(chosen, exportStyle)}>Export selected ({chosen.length})</button>
       <button className="studio-button" disabled={busy || !chosen.length || chosen.length > 20} onClick={() => onRankSelected(chosen)}>Use selected in Ranking Studio</button>
-      <button className="studio-button" disabled={busy || !selectedId} onClick={() => onExport([selectedId])}>Export current clip</button>
+      <button className="studio-button" disabled={busy || !selectedId || (exportStyle === 'original' && assets.find(a => a.id === clips.find(c => c.id === selectedId)?.assetId)?.kind !== 'video')} onClick={() => onExport([selectedId], exportStyle)}>Export current clip</button>
     </>}
   </div>;
 }

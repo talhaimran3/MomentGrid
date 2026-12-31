@@ -277,3 +277,70 @@ test('automatic highlight mix normalizes a quiet source while preserving manual 
     assert.ok(!normalized.warnings.includes('Loudness is outside −14 ±3 LUFS.'));
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
+
+test('same-ratio source and full-screen ranking fill vertically; custom band stays intentional and is flagged', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-framing-'));
+  try {
+    ffmpeg(cwd, ['-f', 'lavfi', '-i', 'testsrc2=size=180x320:rate=30:duration=2', '-c:v', 'libx264', '-threads', '1', '-f', 'mp4', 'media-0']);
+    const doc = document([2]);
+    doc.design.background = '#10151d';
+    const quality = async () => JSON.parse(await readFile(join(cwd, 'quality.json'), 'utf8'));
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
+    render(cwd);
+    assert.equal((await quality()).framing.detected, false);
+    doc.mode = 'Ranking Videos';
+    doc.design.ranking = { videoTop: 18, videoHeight: 78, videoLeft: 0, videoRight: 0, videoFit: 'contain' };
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
+    render(cwd);
+    const padded = await quality();
+    assert.equal(padded.framing.detected, true);
+    assert.ok(padded.framing.marginsPercent.top > 10);
+    assert.ok(padded.framing.marginsPercent.left > 5);
+    assert.ok(padded.warnings.some(message => message.includes('Possible borders')));
+    assert.equal(padded.blockers.length, 0);
+    doc.design.ranking = { videoTop: 0, videoHeight: 100, videoFit: 'cover', listPosition: 'custom', listTop: 13, listBottom: 43 };
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
+    render(cwd);
+    assert.equal((await quality()).framing.detected, false);
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+});
+
+test('original extraction ignores project transforms and keeps native landscape aspect and source audio', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-original-'));
+  try {
+    ffmpeg(cwd, ['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=2',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:v', 'libx264', '-threads', '1', '-c:a', 'aac', '-f', 'mp4', 'media-0']);
+    const { originalDocumentForClip } = await import('../src/services/studio-document.js');
+    const doc = document([2]);
+    doc.mode = 'Ranking Videos';
+    doc.design.muted = true;
+    doc.design.title = 'Ranking title';
+    doc.clips[0] = { ...doc.clips[0], speed: 2, positionX: 25, zoom: 2, caption: 'Custom text' };
+    const raw = originalDocumentForClip(doc, doc.clips[0]);
+    assert.deepEqual(raw.clips[0], { id: '0', assetId: '0', start: 0, end: 2 });
+    assert.equal(raw.design.muted, false);
+    assert.equal(raw.design.title, '');
+    assert.deepEqual(raw.tracks, []);
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(raw));
+    execFileSync('python', [renderer, '720', 'mp4', 'original'], { cwd, stdio: 'pipe' });
+    const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', 'output.mp4'], { cwd }));
+    assert.deepEqual([info.streams[0].width, info.streams[0].height], [320, 180]);
+    assert.ok(Math.abs(Number(info.format.duration) - 2) < 0.1);
+    const report = JSON.parse(await readFile(join(cwd, 'quality.json'), 'utf8'));
+    assert.equal(report.framing.detected, false);
+    assert.ok(report.truePeak !== null);
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+});
+
+test('non-square source pixels use display aspect ratio without adding margins', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-display-ratio-'));
+  try {
+    ffmpeg(cwd, ['-f', 'lavfi', '-i', 'testsrc2=size=90x320:rate=30:duration=2',
+      '-vf', 'setsar=2', '-c:v', 'libx264', '-threads', '1', '-f', 'mp4', 'media-0']);
+    const doc = document([2]);
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
+    render(cwd);
+    const report = JSON.parse(await readFile(join(cwd, 'quality.json'), 'utf8'));
+    assert.equal(report.framing.detected, false);
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+});

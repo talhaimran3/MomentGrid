@@ -262,6 +262,13 @@ test('real FFmpeg creates ranked compilation and independent batch MP4s plus ZIP
     assert.equal(webm.streams[1].codec_name, 'opus');
     assert.equal(webm.streams[0].width, 720);
     assert.ok(Math.abs(Number(webm.format.duration) - 1) < 0.15);
+    outputs.clear();
+    job.data = { ...job.data, id: randomUUID(), format: 'mp4', exportStyle: 'original' };
+    await processStudioJob(job, db, () => storage);
+    const original = probe([...outputs.values()][0]);
+    assert.deepEqual([original.streams[0].width, original.streams[0].height], [160, 120]);
+    assert.ok(Math.abs(Number(original.format.duration) - 2) < 0.15);
+    assert.equal(result.files[0].quality.framing.detected, false);
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
 
@@ -320,6 +327,11 @@ test('Studio upload reservation, verification and batch job selection enforce li
     assert.equal(submitted.data.format,'webm');
     assert.equal(submitted.name,'studio-extract');
     assert.deepEqual(submitted.data.clipIds,[doc.clips[0].id]);
+    assert.equal(submitted.data.exportStyle, 'styled');
+    assert.equal((await request(base+'/jobs','POST',{kind:'extract',clipIds:[doc.clips[0].id],resolution:1080,exportStyle:'invalid'})).status,400);
+    records.length = 0; // Previous mocked export has finished.
+    assert.equal((await request(base+'/jobs','POST',{kind:'extract',clipIds:[doc.clips[0].id],resolution:1080,exportStyle:'original'})).status,200);
+    assert.equal(submitted.data.exportStyle,'original');
   } finally {
     await new Promise(resolve=>server.close(resolve));
     if(previous===undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET=previous;

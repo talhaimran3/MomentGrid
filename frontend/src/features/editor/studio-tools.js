@@ -14,6 +14,53 @@ export const rankingDefaults = {
   titleX: 50, titleY: null
 };
 
+// A full-screen ranking overlays the text instead of reserving empty canvas space.
+export function fullScreenRanking(settings = {}) {
+  return { ...rankingDefaults, ...settings, videoTop: 0, videoHeight: 100,
+    videoLeft: 0, videoRight: 0, videoFit: 'cover',
+    listPosition: 'custom', listTop: 13, listBottom: 43 };
+}
+
+export function fillClipTransform() {
+  return { fit: 'cover', zoom: 1, positionX: 0, positionY: 0,
+    cropX: 50, cropY: 50, cropEndX: undefined, cropEndY: undefined,
+    rotation: 0, flipX: false, flipY: false };
+}
+
+export function videoFrame(design, mode, clip) {
+  const ranked = mode === 'Ranking Videos' && (!clip.role || clip.role === 'rank');
+  const settings = { ...rankingDefaults, ...design.ranking };
+  return {
+    left: ranked ? settings.videoLeft : 0,
+    right: ranked ? settings.videoRight : 0,
+    top: ranked ? settings.videoTop : 0,
+    height: ranked ? settings.videoHeight : 100,
+    fit: (ranked && settings.videoFit) || clip.fit || design.fit
+  };
+}
+
+// Warn about substantial unused canvas; never silently change an intentional layout.
+export function framingWarnings(design, mode, clips, assets) {
+  const ratio = { '9:16': 9 / 16, '16:9': 16 / 9, '1:1': 1 }[design.ratio];
+  return clips.flatMap((clip, index) => {
+    const frame = videoFrame(design, mode, clip);
+    const width = (100 - frame.left - frame.right) / 100;
+    const height = frame.height / 100;
+    let coverage = width * height;
+    const asset = assets.find(item => item.id === clip.assetId);
+    if (frame.fit === 'contain' && asset?.width && asset?.height) {
+      const mediaRatio = asset.width / asset.height;
+      const frameRatio = ratio * width / height;
+      coverage *= Math.min(mediaRatio / frameRatio, frameRatio / mediaRatio);
+    }
+    if (coverage < 0.85 || Math.abs(clip.positionX || 0) >= 10 ||
+        Math.abs(clip.positionY || 0) >= 10 || (clip.rotation || 0) % 180 !== 0) {
+      return [clip.label || 'Clip ' + (index + 1)];
+    }
+    return [];
+  });
+}
+
 // Resolve the rank list against the video frame so preview and export share the
 // same placement rules. Older documents with an explicit listBottom retain their
 // previous custom top/bottom placement.

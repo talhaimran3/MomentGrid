@@ -1,14 +1,14 @@
 import { captionDefaults, groupWords } from './caption-timing.js';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { TitleText } from './Typography.jsx';
-import { rankingDefaults, rankingRows, rankingRowFont, moveRankingList, moveRankingTitle, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
+import { rankingDefaults, videoFrame, rankingRows, rankingRowFont, moveRankingList, moveRankingTitle, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
 
 function clock(seconds) {
   const time = Math.max(0, Math.floor(seconds || 0));
   return String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(time % 60).padStart(2, '0');
 }
 
-export default function VideoPreview({ patchClip, asset, clip, position, onPosition, seekRequest, onPrevious, onNext, design, setDesign, mode, rank, count, clips = [], tracks = [], assets = [], absolutePosition = 0 }) {
+export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchClip, asset, clip, position, onPosition, seekRequest, onPrevious, onNext, design, setDesign, mode, rank, count, clips = [], tracks = [], assets = [], absolutePosition = 0 }) {
   const video = useRef(null);
   const drag = useRef(null);
   const [dragPosition, setDragPosition] = useState(null);
@@ -171,7 +171,8 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
   const settings = { ...rankingDefaults, ...previewDesign.ranking };
   const ranked = clips.filter(c => c.rank).slice().sort((a,b) => a.rank-b.rank);
   const revealed = new Set(clips.slice(0, rank + 1).map(c => c.id));
-  const frameStyle = isRank ? { top: settings.videoTop + '%', bottom: 'auto', left: settings.videoLeft + '%', right: settings.videoRight + '%', height: settings.videoHeight + '%' } : {};
+  const frame = videoFrame(previewDesign, mode, clip || {});
+  const frameStyle = { top: frame.top + '%', bottom: 'auto', left: frame.left + '%', right: frame.right + '%', height: frame.height + '%' };
   const progress = duration ? Math.min(1,Math.max(0,position/duration)) : 0;
   const startX = clip?.cropX ?? 50;
   const startY = clip?.cropY ?? 50;
@@ -182,9 +183,10 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
   const fadeTime = Math.min(0.25, length / 3);
   const opacity = clip?.fade && fadeTime > 0 ? Math.min(1, elapsed / fadeTime, Math.max(0, length - elapsed) / fadeTime) : 1;
   const livePosition = dragPosition || clip || {};
-  const bandTransform = 'translate(' + (livePosition.positionX ?? 0) + '%,' + (livePosition.positionY ?? 0) + '%) rotate(' + (clip?.rotation ?? 0) + 'deg) scale(' + (clip?.flipX ? -1 : 1) + ',' + (clip?.flipY ? -1 : 1) + ')';
-  const mediaStyle = { objectFit: isRank && settings.videoFit ? settings.videoFit : clip?.fit || design.fit, objectPosition: crop,
-    transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: crop, opacity,
+  const bandTransform = 'translate(' + (livePosition.positionX ?? 0) + '%,' + (livePosition.positionY ?? 0) + '%)';
+  const rotationTransform = 'rotate(' + (clip?.rotation ?? 0) + 'deg) scale(' + (clip?.flipX ? -1 : 1) + ',' + (clip?.flipY ? -1 : 1) + ')';
+  const mediaStyle = { objectFit: frame.fit, objectPosition: frame.fit === 'contain' ? '50% 50%' : crop,
+    transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: startX + '% ' + startY + '%', opacity,
     filter:'brightness('+(1+(clip?.brightness || 0)/200)+') contrast('+(1+(clip?.contrast || 0)/200)+') saturate('+(1+(clip?.saturation || 0)/100)+')' };
   const listBounds = rankingRows(previewDesign.ranking || {}, design.ratio, ranked.length);
   const titlePosition = rankingTitlePosition(previewDesign, clip?.role === 'intro');
@@ -196,6 +198,7 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
     <section className="studio-preview studio-panel" aria-label="Video preview">
       <div className="studio-panel-heading"><span className="studio-panel-mark">◫</span><h2>Preview</h2><div className="studio-preview-quick">
         <select className="studio-input" aria-label="Preview aspect ratio" value={design.ratio} onChange={e => setDesign(previous => ({ ...previous, ratio:e.target.value }))}><option>9:16</option><option>16:9</option><option>1:1</option></select>
+        <button className="studio-button" disabled={!clip} onClick={onFillCanvas}>Fill canvas</button>
         <button className="studio-button" disabled={!clip} onClick={() => patchClip(clip.id,{zoom:1,positionX:0,positionY:0,cropX:50,cropY:50,cropEndX:undefined,cropEndY:undefined})}>Reset view</button>
       </div></div>
       <div className="studio-viewport">
@@ -205,10 +208,12 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
             onPointerUp={endDrag} onPointerCancel={() => { drag.current = null; setDragPosition(null); }}
             onLostPointerCapture={() => { drag.current = null; setDragPosition(null); }}>
           <div className="studio-media-transform" style={{ transform:bandTransform, background:design.background, opacity:(clip?.opacity ?? 100)/100 }}>
+          <div className="studio-media-rotation" style={{ transform: rotationTransform, background: design.background }}>
           {asset?.kind === 'video' && <video ref={video} key={clip.id} src={useProxy && asset.proxyUrl ? asset.proxyUrl : asset.url} playsInline preload="auto" muted={design.muted}
             style={mediaStyle}
             onLoadedMetadata={() => {
               if (!video.current) return;
+              if (!useProxy || !asset.proxyUrl) onMediaDimensions?.(asset.id, video.current.videoWidth, video.current.videoHeight);
               video.current.currentTime = clip.start + position;
               video.current.volume = design.volume * (clip.volume ?? 100) / 10000;
               video.current.playbackRate = clip.speed || 1;
@@ -218,8 +223,8 @@ export default function VideoPreview({ patchClip, asset, clip, position, onPosit
             onWaiting={() => setBuffering(true)} onStalled={() => setBuffering(true)}
             onPlaying={() => setBuffering(false)} onCanPlay={() => setBuffering(false)} onTimeUpdate={stopAtBoundary} onEnded={stopAtBoundary}
             onError={() => setError('Unsupported video or media could not be decoded.')} />}
-          {asset?.kind === 'image' && <img src={asset.url} alt={asset.name} onError={() => setError("This image could not be decoded.")} style={mediaStyle}/>}
-          </div></div>}
+          {asset?.kind === 'image' && <img src={asset.url} alt={asset.name} onLoad={e => onMediaDimensions?.(asset.id, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} onError={() => setError("This image could not be decoded.")} style={mediaStyle}/>}
+          </div></div></div>}
           {!asset && <div className="studio-preview-empty"><span className="studio-empty-symbol">▷</span><strong>Start with media</strong><small>Import a video or image to preview your clip.</small></div>}
           {asset && isRank && <>
             {design.title && (previewDesign.typography ? <TitleText design={previewDesign} top={2.5} dragProps={overlayDragProps('title')}/> : <div {...overlayDragProps('title')} className="studio-ranked-title studio-draggable-text" style={legacyTitleStyle}>{design.title}</div>)}

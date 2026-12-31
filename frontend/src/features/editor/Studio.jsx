@@ -16,25 +16,26 @@ import RankingTools from './RankingTools.jsx';
 import StudioEditAssistant from './StudioEditAssistant.jsx';
 import { commitStudioHistory, undoStudioHistory, redoStudioHistory } from './studio-history.js';
 import { applyRankingRecommendations } from './ranking-recommendations.js';
-import { MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
+import { fullScreenRanking, fillClipTransform, framingWarnings, MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
 
 const initialDesign = {
-  ratio: '9:16', fit: 'contain', background: '#10151d', title: '', caption: '',
+  ratio: '9:16', fit: 'contain', ranking: fullScreenRanking(), background: '#10151d', title: '', caption: '',
   fontSize: 48, textColor: '#ffffff', watermark: '', volume: 100, muted: false
 };
 
-function getDuration(url, kind) {
+function getMediaMetadata(url, kind) {
   return new Promise((resolve, reject) => {
     const media = document.createElement(kind === 'audio' ? 'audio' : 'video');
     function finish(error) {
       clearTimeout(timer);
       const duration = media.duration;
+      const dimensions = kind === 'video' ? { width: media.videoWidth, height: media.videoHeight } : {};
       media.onloadedmetadata = null;
       media.onerror = null;
       media.removeAttribute('src');
       media.load();
       if (error || !Number.isFinite(duration) || duration <= 0) reject(new Error('Unsupported video'));
-      else resolve(duration);
+      else resolve({ duration, ...dimensions });
     }
     const timer = setTimeout(() => finish(true), 10000);
     media.preload = 'metadata';
@@ -112,7 +113,7 @@ export default function Studio() {
   const selectedIndex = clips.findIndex(clip => clip.id === selected?.id);
   const duration = timelineDuration(clips);
   const absolutePosition = timelineDuration(clips.slice(0, Math.max(0, selectedIndex))) + position / (selected?.speed || 1);
-  const snapshot = { name, folder, mode, script, researchBrief, design, clips, tracks, assets: assets.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) };
+  const snapshot = { name, folder, mode, script, researchBrief, design, clips, tracks, assets: assets.map(({ id, name, kind, duration, license, sourceNote, width, height }) => ({ id, name, kind, duration, license, sourceNote, ...(width && height ? { width, height } : {}) })) };
   const serialized = JSON.stringify(snapshot);
   const hasDraft = savedSnapshot ? serialized !== savedSnapshot : tracks.length > 0 || assets.length > 0 || script !== '' || researchBrief !== '' || name !== 'Untitled project' || folder !== '' ||
     mode !== initialMode || Object.keys(initialDesign).some(key => design[key] !== initialDesign[key]);
@@ -129,7 +130,7 @@ export default function Studio() {
       setAssets(loaded);
       setSavedSnapshot(JSON.stringify({ name: data.name, folder: data.folder || '', mode: data.mode, script: data.script, researchBrief: data.researchBrief || '',
         design: data.design, clips: loadedClips, tracks: data.tracks,
-        assets: loaded.map(({ id, name, kind, duration, license, sourceNote }) => ({ id, name, kind, duration, license, sourceNote })) }));
+        assets: loaded.map(({ id, name, kind, duration, license, sourceNote, width, height }) => ({ id, name, kind, duration, license, sourceNote, ...(width && height ? { width, height } : {}) })) }));
       if (jobs?.length) { setJobs(jobs); setJob(jobs.find(j => ['waiting','active'].includes(j.state)) || jobs[0]); }
     }).catch(e => { if (active) { setError(e.message); setLoadFailed(true); } }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -378,9 +379,10 @@ export default function Studio() {
       urls.current.add(url);
       try {
         const kind = file.type.split('/')[0];
-        const duration = kind === 'image' ? 5 : await getDuration(url, kind);
+        const metadata = kind === 'image' ? { duration: 5 } : await getMediaMetadata(url, kind);
+        const { duration } = metadata;
         if (file.size > MAX_SOURCE_BYTES || duration > MAX_SOURCE_SECONDS || file.type === 'image/svg+xml') throw new Error('Media exceeds limits');
-        added.push({ id: crypto.randomUUID(), name: file.name, kind, url, duration, file });
+        added.push({ id: crypto.randomUUID(), name: file.name, kind, url, ...metadata, file });
       } catch {
         URL.revokeObjectURL(url);
         urls.current.delete(url);
@@ -501,12 +503,13 @@ export default function Studio() {
   }
 
   function openDownload() {
-    if (selected && !busy) setDialog({ kind: 'download', clipId: selected.id, resolution, format: 'mp4' });
+    if (selected && !busy) setDialog({ kind: 'download', clipId: selected.id, resolution, format: 'mp4', exportStyle: 'styled' });
   }
 
   async function downloadSelected() {
     if (!dialog || busy || !clips.some(c => c.id === dialog.clipId)) return;
-    const id = await submit('extract', { clipIds: [dialog.clipId], resolution: dialog.resolution, format: dialog.format });
+    if (dialog.exportStyle !== 'original' && !confirmFraming(clips.filter(c => c.id === dialog.clipId), 'AI Clipping')) return;
+    const id = await submit('extract', { clipIds: [dialog.clipId], resolution: dialog.resolution, format: dialog.format, exportStyle: dialog.exportStyle });
     if (id) setDialog(previous => previous ? { ...previous, jobId: id } : previous);
   }
 
@@ -623,8 +626,36 @@ export default function Studio() {
     return id;
   }
 
-  function exportClips(ids) { submit('extract', { clipIds: ids }); }
-  function exportCurrent() { if (mode === 'AI Clipping') openDownload(); else submit('render'); }
+  function fillCanvas() {
+    if (!selected) return;
+    patchClip(selected.id, fillClipTransform());
+    if (mode === 'Ranking Videos') {
+      setDesign(previous => ({ ...previous, ranking: fullScreenRanking(previous.ranking) }));
+    }
+  }
+
+  function fillAllClips() {
+    if (!clips.length || !window.confirm('Fill all clips? This resets their crop, zoom, position, rotation and flips.')) return;
+    editClips(previous => previous.map(clip => ({ ...clip, ...fillClipTransform() })));
+    setDesign(previous => ({ ...previous, fit: 'cover',
+      ...(mode === 'Ranking Videos' ? { ranking: fullScreenRanking(previous.ranking) } : {}) }));
+  }
+
+  function confirmFraming(items, exportMode = mode) {
+    const warnings = framingWarnings(design, exportMode, items, assets);
+    return !warnings.length || window.confirm('Possible unused canvas or rotation on: ' +
+      warnings.slice(0, 5).join(', ') + '. Keep this intentional framing and export?');
+  }
+
+  function exportClips(ids, exportStyle = 'styled') {
+    if (exportStyle === 'original' || confirmFraming(clips.filter(c => ids.includes(c.id)), 'AI Clipping')) {
+      submit('extract', { clipIds: ids, exportStyle });
+    }
+  }
+  function exportCurrent() {
+    if (mode === 'AI Clipping') openDownload();
+    else if (confirmFraming(clips)) submit('render');
+  }
   const activeJob = job && !['completed', 'failed', 'cancelled'].includes(job.state);
   const busy = loadFailed || saving || loading || importing || processing || activeJob;
   useEffect(()=>{
@@ -661,10 +692,10 @@ export default function Studio() {
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} jobs={jobs} onCancel={cancel} onError={setError}/>}
         rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
-      preview={<VideoPreview patchClip={patchClip} clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
+      preview={<VideoPreview onFillCanvas={fillCanvas} onMediaDimensions={(id, width, height) => setAssets(previous => previous.map(a => a.id === id && (a.width !== width || a.height !== height) ? { ...a, width, height } : a))} patchClip={patchClip} clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
         onPrevious={() => clips[selectedIndex - 1] && selectClip(clips[selectedIndex - 1].id)}
         onNext={() => clips[selectedIndex + 1] && selectClip(clips[selectedIndex + 1].id)}/>}
-      inspector={property => <InspectorPanel requestedProperty={property} projectId={projectId} asset={asset} clip={selected} updateClip={updateClip} patchClip={patchClip} mode={mode} design={design} setDesign={setDesign}
+      inspector={property => <InspectorPanel requestedProperty={property} projectId={projectId} onFillCanvas={fillCanvas} onFillAllClips={fillAllClips} asset={asset} clip={selected} updateClip={updateClip} patchClip={patchClip} mode={mode} design={design} setDesign={setDesign}
         resolution={resolution} setResolution={setResolution} onExport={exportCurrent} onDownload={openDownload} onTranscribe={() => submit('transcription')}
         busy={busy} job={job} jobs={jobs} onJobSelect={setJob} onRefreshJob={refreshJob} onApply={applyTranscript} onCancel={cancel}/>}
       timeline={<div className="studio-timeline-area"><Timeline clips={clips} assets={assets} selectedId={selected?.id} onSelect={id => { if (id !== selected?.id) selectClip(id); }} onMove={moveClip} onReorder={reorder} onRemove={removeClip} onSplit={() => splitClip()} canSplit={canSplit} onDownload={openDownload} downloadDisabled={busy} position={absolutePosition} onSeek={seekTimeline} caption={design.caption} ranking={mode === "Ranking Videos"} tracks={tracks} setTracks={setTracks} design={design} setDesign={setDesign} onUndo={undo} onRedo={redo} canUndo={history.past.length>0} canRedo={history.future.length>0}/>

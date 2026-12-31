@@ -386,3 +386,6 @@
 .studio-ranking-list > .studio-draggable-text { width:fit-content; max-width:100%; margin-inline:auto; }
 .studio-ranking-list[data-align="left"] > .studio-draggable-text { margin-left:0; }
 .studio-ranking-list[data-align="right"] > .studio-draggable-text { margin-right:0; }
+
+.studio-media-rotation { position:absolute; inset:0; overflow:hidden; }
+.studio-media-rotation > video,.studio-media-rotation > img { position:absolute; inset:0; width:100%; height:100%; }

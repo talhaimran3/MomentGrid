@@ -12,7 +12,7 @@ import { getMediaQueue } from '../queues/media.queue.js';
 import { retryStudioJob } from '../services/studio-jobs.js';
 import { planStudioEdit } from '../services/studio-assistant.js';
 import { PROJECT_RESERVE, workspaceStorage, reserveWorkspaceStorage, jobStorageAllowance } from '../services/studio-storage.js';
-import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection, updateProjectDetails } from '../services/studio-document.js';
+import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection, originalDocumentsForSelection, updateProjectDetails } from '../services/studio-document.js';
 
 export function createStudioRouter(db = prisma, storage = createR2Storage, queue = getMediaQueue) {
   const router = Router();
@@ -190,7 +190,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
   }));
   router.post('/:id/jobs', wrap(async (req, res) => {
     const item = await project(req);
-    const { kind, clipId, clipIds, resolution, format = 'mp4', sourceId, scanStart, scanEnd, text: voiceoverText, chain, consent, rightsConfirmed, transcribeCaptions } = req.body || {};
+    const { kind, clipId, clipIds, resolution, format = 'mp4', exportStyle = 'styled', sourceId, scanStart, scanEnd, text: voiceoverText, chain, consent, rightsConfirmed, transcribeCaptions } = req.body || {};
     const doc = item.document;
     const duration = validateDocument(doc);
     if (!['render', 'transcription', 'extract', 'scenes', 'voiceover', 'moments', 'ranking-commentary', 'ranking-analysis', 'proxy'].includes(kind)) fail(400, 'Unsupported job.');
@@ -207,9 +207,11 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     }
     if (kind === 'transcription' && !doc.clips.some(c => c.id === clipId && doc.assets.find(a => a.id === c.assetId)?.kind === 'video')) fail(400, 'Select a video clip.');
     if (kind === 'extract') {
-      validateSelection(doc, clipIds);
+      const selection = validateSelection(doc, clipIds);
+      if (!['styled', 'original'].includes(exportStyle)) fail(400, 'Unsupported export style.');
+      if (exportStyle === 'original') originalDocumentsForSelection(doc, selection);
       if (!['mp4', 'webm'].includes(format)) fail(400, 'Unsupported export format.');
-    } else if (format !== 'mp4') fail(400, 'Only clip exports support WebM.');
+    } else if (format !== 'mp4' || exportStyle !== 'styled') fail(400, 'Only clip exports support WebM or original framing.');
     if (['scenes','moments'].includes(kind)) {
       const source = doc.assets.find(a => a.id === sourceId && a.kind === 'video');
       if (!source || !Number.isFinite(scanStart) || !Number.isFinite(scanEnd) || scanStart < 0 ||
@@ -260,7 +262,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       await reserveWorkspaceStorage(tx, jobStorageAllowance(kind));
       await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
     }, { isolationLevel: 'Serializable' });
-    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, sourceId, scanStart, scanEnd, text: voiceoverText, ...(transcribeCaptions === true && kind === 'voiceover' ? { transcribeCaptions: true } : {}), ...(['moments', 'ranking-commentary', 'ranking-analysis'].includes(kind) ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
+    try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, ...(kind === 'extract' ? { exportStyle } : {}), sourceId, scanStart, scanEnd, text: voiceoverText, ...(transcribeCaptions === true && kind === 'voiceover' ? { transcribeCaptions: true } : {}), ...(['moments', 'ranking-commentary', 'ranking-analysis'].includes(kind) ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
     catch { await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { stage: 'Queue submission', code: 'QUEUE_UNAVAILABLE', detail: 'Queue unavailable. Check Redis and worker configuration.' } } } }); fail(503, 'Queue unavailable. Try again later.'); }
     res.json({ id });
   }));
