@@ -60,3 +60,22 @@ Run the targeted tests:
     TEST_FFMPEG=1 node --test tests/ranking-analysis.test.js tests/studio-jobs.test.js
     cd ../frontend
     node --test tests/ranking-recommendations.test.js
+
+### Studio workspace storage
+
+The previous 10-project limit is replaced with a shared, serializable storage allowance.
+`STUDIO_WORKSPACE_STORAGE_MB` defaults to 5120 MiB (5 GiB) and accepts integers from 1 to 5120.
+Each saved project reserves 16 MiB of logical headroom for project records; source media
+and output jobs consume additional capacity. Render, extract, and workflow jobs reserve
+250 MiB; proxies and voiceovers reserve 50 MiB. Completed outputs with recorded sizes
+release unused capacity. Unsettled or failed jobs retain conservative reservations until
+the project is deleted. Generated workflow narration is separately accounted for as an asset.
+Existing per-file, project-media, job and export limits still apply.
+
+Projects displays recorded media, reserved capacity and remaining allowance. Deleting a
+project using the existing confirmation and storage cleanup releases its allocation.
+No projects or media are automatically deleted. Temporary worker directories continue to
+be removed by the existing worker cleanup. This is a database-backed estimate and admission
+guard, not R2 billing reconciliation: externally uploaded/orphaned objects, account-wide
+requests, other buckets, database billing and historical usage are not measured. Keep the
+storage account on a free configuration and review its actual usage separately.
