@@ -324,13 +324,22 @@ export function createAIRouter(env = process.env, service, db) {
     const { url, views, likes, comments, publishedAt, title = '', author = '' } = req.body || {};
     let parsed;
     try { parsed = new URL(String(url || '')); } catch { return res.status(400).json({ error: 'Enter a valid public Instagram or TikTok URL.' }); }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return res.status(400).json({ error: 'Use a public HTTPS post URL.' });
     const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
     if (!['instagram.com', 'tiktok.com'].some(value => host === value || host.endsWith('.' + value))) return res.status(400).json({ error: 'Only Instagram and TikTok URLs are supported.' });
     const count = value => value === '' || value == null ? null : (/^\d{1,19}$/.test(String(value)) ? String(value) : false);
     const checkedViews = count(views);
-    if (checkedViews === false) return res.status(400).json({ error: 'Views must be a whole number.' });
+    if (checkedViews === false || checkedViews === null || count(likes) === false || count(comments) === false) return res.status(400).json({ error: 'Enter whole-number statistics; views are required.' });
     if (publishedAt && (!Number.isFinite(Date.parse(publishedAt)) || Date.parse(publishedAt) > Date.now())) return res.status(400).json({ error: 'Enter a valid past publication date.' });
-    res.status(201).json({ video: { id: url, url, platform: host === 'tiktok.com' || host.endsWith('.tiktok.com') ? 'tiktok' : 'instagram', title: String(title).slice(0, 200), author: String(author).slice(0, 100), views: checkedViews, likes: count(likes) || null, comments: count(comments) || null, publishedAt: publishedAt || null, checkedAt: new Date().toISOString(), verification: 'manual-browser', provider: 'Manual browser verification' } });
+    parsed.search = ''; parsed.hash = '';
+    const platform = host === 'tiktok.com' || host.endsWith('.tiktok.com') ? 'tiktok' : 'instagram';
+    if (platform === 'instagram' ? !/^\/(p|reel|tv)\/[\w-]+\/?$/.test(parsed.pathname) : !/^\/@[^/]+\/video\/\d+\/?$/.test(parsed.pathname)) return res.status(400).json({ error: 'Enter the full original post URL.' });
+    const canonical = 'https://www.' + platform + '.com' + parsed.pathname.replace(/\/$/, '');
+    const video = { id: canonical, url: canonical, platform: host === 'tiktok.com' || host.endsWith('.tiktok.com') ? 'tiktok' : 'instagram', title: String(title).slice(0, 200), author: String(author).slice(0, 100), views: checkedViews, likes: count(likes) || null, comments: count(comments) || null, publishedAt: publishedAt || null, checkedAt: new Date().toISOString(), verification: 'manual-browser', provider: 'Manual browser verification' };
+    try {
+      await store.discoverySnapshot.create({ data: { owner: req.user.email.toLowerCase(), videoId: video.id, views: video.views, likes: video.likes, comments: video.comments, checkedAt: new Date(video.checkedAt) } });
+      res.status(201).json({ video });
+    } catch (error) { safeError(res, error); }
   });
   router.get('/research/history/:videoId', async (req, res) => {
     try { res.json({ snapshots: await discoveryHistory(store, req.user.email.toLowerCase(), req.params.videoId) }); }
