@@ -68,3 +68,6 @@ export const getDiscoveryProviders = () => request('/research/providers');
 export const updateDiscoverySettings = (body, csrfToken) => post('/research/providers/settings', body, csrfToken);
 export const addManualDiscovery = (body, csrfToken) => post('/research/manual', body, csrfToken);
 export const getDiscoveryHistory = videoId => request('/research/history/' + encodeURIComponent(videoId));
+
+export const getResearchLibrary = () => request('/research/library');
+export const saveResearchShortlist = (body, csrfToken) => post('/research/shortlist', body, csrfToken);
