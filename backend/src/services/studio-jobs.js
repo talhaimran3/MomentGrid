@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { reserveWorkspaceStorage, jobStorageAllowance } from './studio-storage.js';
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
@@ -42,6 +43,7 @@ export async function retryStudioJob({ owner, projectId, jobId, db, queue }) {
     if (await tx.studioJob.count({
       where: { projectId, kind: { notIn: ['workflow-template','daily-production','project-version','design-preset'] } }
     }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+    await reserveWorkspaceStorage(tx, jobStorageAllowance(previousRecord.kind));
     await tx.studioJob.create({
       data: { id, projectId, kind: previousRecord.kind }
     });
