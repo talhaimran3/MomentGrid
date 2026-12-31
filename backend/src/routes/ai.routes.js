@@ -319,10 +319,41 @@ export function createAIRouter(env = process.env, service, db) {
     try { res.json(await updateDiscoverySettings(store, req.body, env)); }
     catch (error) { safeError(res, error); }
   });
+  router.post('/research/observations', async (req, res) => {
+    if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid observation request.' });
+    const { videoId, observations } = req.body || {};
+    const choices = {
+      hook: ['Question', 'Immediate action', 'Suspense', 'Bold statement', 'Other'],
+      format: ['Ranking', 'Compilation', 'Story', 'Tutorial', 'Reaction', 'Other'],
+      pacing: ['Fast', 'Moderate', 'Slow'],
+      captions: ['None', 'Word-by-word', 'Phrases', 'Other'],
+      audio: ['Narration', 'Original sound', 'Music', 'Mixed', 'Silent'],
+      payoff: ['Reveal', 'Punchline', 'Useful takeaway', 'Loop', 'Other']
+    };
+    if (typeof videoId !== 'string' || videoId.length > 500 || !observations || typeof observations !== 'object' ||
+      typeof observations.notes !== 'string' || observations.notes.length > 1000) {
+      return res.status(400).json({ error: 'Invalid creative observations.' });
+    }
+    const clean = { notes: observations.notes.trim() };
+    for (const [key, allowed] of Object.entries(choices)) {
+      const value = observations[key] || '';
+      if (value !== '' && !allowed.includes(value)) return res.status(400).json({ error: 'Invalid creative pattern.' });
+      clean[key] = value;
+    }
+    try {
+      const owner = req.user.email.toLowerCase();
+      const result = await store.researchRecord.updateMany({ where: { owner, videoId }, data: { observations: clean } });
+      if (!result.count) return res.status(404).json({ error: 'Research record not found.' });
+      res.json({ observations: clean });
+    } catch (error) { safeError(res, error); }
+  });
   router.get('/research/library', async (req, res) => {
     try {
       const owner = req.user.email.toLowerCase();
-      const records = await store.researchRecord.findMany({ where: { owner }, orderBy: { updatedAt: 'desc' }, take: 200 });
+      await purgeDiscovery(store);
+      const shortlisted = await store.researchRecord.findMany({ where: { owner, shortlisted: true }, orderBy: { updatedAt: 'desc' } });
+      const recent = await store.researchRecord.findMany({ where: { owner, shortlisted: false }, orderBy: { updatedAt: 'desc' }, take: 200 });
+      const records = [...shortlisted, ...recent];
       res.json({ records });
     } catch (error) { safeError(res, error); }
   });
@@ -346,7 +377,8 @@ export function createAIRouter(env = process.env, service, db) {
   }
   router.post('/research/manual', async (req, res) => {
     if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid manual research request.' });
-    const { url, views, likes, comments, publishedAt, title = '', author = '' } = req.body || {};
+    const { url, views, likes, comments, publishedAt, title = '', author = '', reviewed } = req.body || {};
+    if (reviewed !== true) return res.status(400).json({ error: 'Confirm you checked the original post and entered its visible statistics.' });
     let parsed;
     try { parsed = new URL(String(url || '')); } catch { return res.status(400).json({ error: 'Enter a valid public Instagram or TikTok URL.' }); }
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return res.status(400).json({ error: 'Use a public HTTPS post URL.' });
