@@ -1,9 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { cloneElement, useEffect, useRef, useState } from 'react';
 
 const TABS = ['Media', 'Clipping', 'Ranking', 'AI moments', 'Script', 'Voiceover'];
-const descriptions = {
-  'AI moments': 'AI moment selection is not connected to Studio yet.'
-};
 
 export default function MediaPanel({ requestedTool, assets, onImport, onAdd, onAssetMetadata, onProxy, proxyBusy, mode, script, setScript, onError, clippingTools, rankingTools, openClipping, openRanking, onGenerateVoiceover, onAddVoiceover, voiceoverBusy, voiceoverJob }) {
   const [tab, setTab] = useState('Media');
@@ -152,7 +149,7 @@ export default function MediaPanel({ requestedTool, assets, onImport, onAdd, onA
           <textarea className="studio-input" rows={10} placeholder="Write your narration or content outline…" value={script} onChange={event => setScript(event.target.value)} />
           <p className="studio-muted studio-small">{script.trim() ? script.trim().split(/\s+/).length : 0} words · Local notes only</p>
         </>}
-        {tab === 'Clipping' && clippingTools}
+        {(tab === 'Clipping' || tab === 'AI moments') && cloneElement(clippingTools, { momentsOnly: tab === 'AI moments' })}
         {tab === 'Ranking' && rankingTools}
         {tab === 'Voiceover' && <section className="studio-voiceover">
           <h3>Generate an English voiceover</h3>
@@ -179,7 +176,6 @@ export default function MediaPanel({ requestedTool, assets, onImport, onAdd, onA
           </div>)}
           <button className="studio-button" onClick={() => setTab('Media')}>Open media library</button>
         </section>}
-        {descriptions[tab] && <div className="studio-pending"><strong>{tab}</strong><p>{descriptions[tab]}</p><a href="/connections">Check worker connections</a></div>}
       </div>
     </aside>
   );
