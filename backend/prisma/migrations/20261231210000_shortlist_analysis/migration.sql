@@ -1,0 +1,2 @@
+ALTER TABLE "ResearchRun" ADD COLUMN "mode" TEXT NOT NULL DEFAULT 'strategy';
+ALTER TABLE "ResearchRun" ADD COLUMN "referenceIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
