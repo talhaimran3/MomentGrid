@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
+import { defaults as typographyDefaults } from './Typography.jsx';
 import RankingAnalysis from './RankingAnalysis.jsx';
 import { getAIUsage, approvedTaskChain } from '../../api/ai.js';
 import { clipDuration, fullScreenRanking, rankingDefaults, rankingListBounds, rankingTitlePosition, applyRankingDrag, rankingPreset } from './studio-tools.js';
 
-export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, analysisJob, onAnalyze, onApplyRecommendations, onGenerateVoiceover, onTeaser, onSoundEffect, voiceoverBusy, script = '', setScript = () => {} }) {
+export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, analysisJob, onAnalyze, onApplyRecommendations, onGenerateVoiceover, onTeaser, onSoundEffect, onSaveGroup, groups = [], editBusy = false, voiceoverBusy, script = '', setScript = () => {} }) {
+  const [groupSelection,setGroupSelection]=useState([]);
+  const [targetGroup,setTargetGroup]=useState('');
   const [dragId, setDragId] = useState(null);
   const [target, setTarget] = useState(30);
   const [effectId, setEffectId] = useState('');
@@ -72,16 +75,18 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <p className="studio-muted studio-small">Countdown puts #1 last. Selecting A or B applies countdown order. Use the order controls to customize it.</p>
     <h3>Opening teaser</h3>
     <label>Teaser duration<select className="studio-input" value={teaserSeconds} onChange={e => setTeaserSeconds(Number(e.target.value))}><option value={0.5}>0.5 seconds</option><option value={1}>1 second</option></select></label>
-    <button className="studio-button" disabled={!selectedId || busy || !onTeaser} onClick={() => onTeaser(teaserSeconds)}>Add teaser from playhead</button>
+    <button className="studio-button" disabled={!selectedId || editBusy || !onTeaser} onClick={() => onTeaser(teaserSeconds)}>Add teaser from playhead</button>
     <p className="studio-small studio-muted">Duplicates the chosen source range at the beginning without changing the original clip.</p>
     <h3>Sound effects</h3>
     <select className="studio-input" aria-label="Sound effect asset" value={effectId} onChange={e => setEffectId(e.target.value)}><option value="">Choose imported audio</option>{assets.filter(a => a.kind === 'audio').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-    <button className="studio-button" disabled={!effectId || busy || !onSoundEffect} onClick={() => onSoundEffect(effectId)}>Add sound at playhead</button>
+    <button className="studio-button" disabled={!effectId || editBusy || !onSoundEffect} onClick={() => onSoundEffect(effectId)}>Add sound at playhead</button>
+    {onSaveGroup && ranked.length>0 && <><h3>Save clips to group</h3><div className="studio-tool-actions"><button className="studio-button" onClick={()=>setGroupSelection(ranked.map(c=>c.id))}>Select all</button><button className="studio-button" onClick={()=>setGroupSelection([])}>Clear</button></div><label>Destination<select className="studio-input" value={targetGroup} onChange={e=>setTargetGroup(e.target.value)}><option value="">New ranking group</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label><button className="studio-button" disabled={editBusy||!ranked.some(c=>groupSelection.includes(c.id))} onClick={()=>onSaveGroup(ranked.filter(c=>groupSelection.includes(c.id)).map(c=>c.id),targetGroup)}>Save selected clips</button></>}
     {!clips.length && <p className="studio-muted">Import clips from Media.</p>}
     {clips.map((clip, index) => <div className={'studio-ranking-card' + (selectedId === clip.id ? ' is-selected' : '')} key={clip.id}
       draggable onDragStart={e => { setDragId(clip.id); e.dataTransfer.setData('text/plain', clip.id); }} onDragEnd={() => setDragId(null)}
       onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (dragId) onReorder(dragId, clip.id); setDragId(null); }}>
       <div className="studio-tool-row">
+        {onSaveGroup&&clip.rank&&<input type="checkbox" aria-label={'Select rank '+clip.rank+' for group'} checked={groupSelection.includes(clip.id)} onChange={()=>setGroupSelection(old=>old.includes(clip.id)?old.filter(id=>id!==clip.id):[...old,clip.id])}/>}
         <button className="studio-button" onClick={() => onSelect(clip.id)}>▶ {index+1}</button>
         <strong>{clip.label || assets.find(a => a.id === clip.assetId)?.name || 'Clip'}</strong>
         <small>{clipDuration(clip).toFixed(1)}s</small>
@@ -136,6 +141,10 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <label>Target duration (s)<input className="studio-input" type="number" min="1" max="600" value={target} onChange={e => setTarget(e.target.valueAsNumber)}/></label>
     <p className="studio-small">Current: {duration.toFixed(1)}s · Suggested per ranked clip: {ranked.length && Number.isFinite(target) ? Math.max(0, (target - clips.filter(c => !c.rank).reduce((sum,c) => sum+clipDuration(c),0))/ranked.length).toFixed(1) + 's' : '—'}</p>
     <h3>Ranking appearance</h3>
+    <button className="studio-button" onClick={()=>setDesign(previous=>({...previous,fontSize:64,textColor:'#ffffff',
+      typography:{...typographyDefaults,...previous.typography,font:'sans-serif',stroke:5,strokeColor:'#000000',shadow:2,
+        highlightColor:'#f7d64a',x:50,y:4.5,align:'center'}}))}>Bold outlined title preset</button>
+    <small className="studio-muted">Use Text properties to select highlighted words and adjust the title.</small>
     <label>Title<input className="studio-input" maxLength={100} value={design.title} onChange={e => setDesign(previous => ({ ...previous, title: e.target.value }))}/></label>
     <p className="studio-muted studio-small">Drag the title or a rank label directly in the preview. The new position is saved for export.</p>
     <label>Title horizontal position ({titlePosition.x}%)<input aria-label="Ranking title horizontal position" type="range" min="0" max="100" step="0.1" value={titlePosition.x} onChange={e => setDesign(previous => applyRankingDrag(previous, 'title', { x: Number(e.target.value) }))}/></label>

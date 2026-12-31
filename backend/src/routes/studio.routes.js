@@ -14,6 +14,8 @@ import { planStudioEdit } from '../services/studio-assistant.js';
 import { PROJECT_RESERVE, workspaceStorage, reserveWorkspaceStorage, jobStorageAllowance } from '../services/studio-storage.js';
 import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection, originalDocumentsForSelection, updateProjectDetails } from '../services/studio-document.js';
 
+import { scopedDocument, groupSummaries, validateWorkspaceDocument, mergeScope, createEditGroup, assetInUse } from '../services/studio-groups.js';
+
 export function createStudioRouter(db = prisma, storage = createR2Storage, queue = getMediaQueue) {
   const router = Router();
   const token = req => createHmac('sha256', process.env.JWT_SECRET).update('studio:' + readCookie(req, 'mg_session')).digest('hex');
@@ -36,16 +38,31 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     if (!item) fail(404, 'Project not found.');
     return item;
   }
-  router.get('/', wrap(async (req, res) => {
+  const activeStates = ['waiting','active','pausing','cancelling'];
+  function groupId(req) {
+    const id = req.query.group;
+    if (id != null && !validId(id)) fail(400, 'Invalid edit group.');
+    return id || null;
+  }
+  async function writeDocument(item, document, revision) {
+    if (revision && revision !== new Date(item.updatedAt).toISOString()) fail(409, 'Project changed in another editor. Reload before saving.');
+    const updatedAt = new Date(Math.max(Date.now(), new Date(item.updatedAt).getTime() + 1));
+    const where = {id:item.id,owner:item.owner,updatedAt:item.updatedAt};
+    const changed = await db.studioProject.updateMany({where,data:{document,updatedAt}});
+    if (!changed.count) fail(409, 'Project changed. Reload and retry.');
+    return updatedAt.toISOString();
+  }
+  router.get('/',  wrap(async (req, res) => {
     const projects = await db.studioProject.findMany({ where: { owner: req.user.email.toLowerCase() }, orderBy: { updatedAt: 'desc' }, select: { id: true, document: true, updatedAt: true } });
     const { summary, byProject } = await workspaceStorage(db);
-    res.json({ csrfToken: token(req), storage: summary, projects: projects.map(p => ({ id: p.id, name: p.document.name, folder: p.document.folder || '', mode: p.document.mode, updatedAt: p.updatedAt, storage: byProject.get(p.id) })) });
+    res.json({ csrfToken: token(req), storage: summary, projects: projects.map(p => ({ id: p.id, name: p.document.name, folder: p.document.folder || '', mode: p.document.mode, mediaCount: p.document.assets.length, groupCount: groupSummaries(p.document).length, updatedAt: p.updatedAt, storage: byProject.get(p.id) })) });
   }));
   router.post('/edit-assistant', wrap(async (req, res) => {
     res.json(await planStudioEdit(req.body || {}, db));
   }));
   router.post('/', wrap(async (req, res) => {
-    validateDocument(req.body);
+    validateWorkspaceDocument(req.body);
+    if (req.body.groups?.length) fail(400, 'Create groups after saving a project.');
     if (req.body.assets.length) fail(400, 'Save an empty project before uploading media.');
     const owner = req.user.email.toLowerCase();
     const item = await db.$transaction(async tx => {
@@ -53,6 +70,19 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       return tx.studioProject.create({ data: { id: randomUUID(), owner, document: req.body } });
     }, { isolationLevel: 'Serializable' });
     res.json({ id: item.id });
+  }));
+  router.get('/activity',wrap(async(req,res)=>{
+    const where={project:{owner:req.user.email.toLowerCase()},kind:{notIn:['workflow-template','daily-production','project-version','design-preset']}};
+    const select={id:true,projectId:true,groupId:true,kind:true,state:true,progress:true,createdAt:true,project:{select:{document:true}}};
+    const [active,recent]=await Promise.all([
+      db.studioJob.findMany({where:{...where,state:{in:activeStates}},select,orderBy:{createdAt:'desc'}}),
+      db.studioJob.findMany({where:{...where,state:{notIn:activeStates}},select,orderBy:{createdAt:'desc'},take:20})
+    ]);
+    res.json({jobs:[...active,...recent].map(job=>{
+      const group=groupSummaries(job.project.document).find(item=>item.id===job.groupId);
+      return {id:job.id,projectId:job.projectId,groupId:group?.id||null,groupName:group?.name||null,
+        label:job.project.document.name,kind:job.kind,status:job.state,progress:job.progress,createdAt:job.createdAt};
+    })});
   }));
   router.get('/design-presets',wrap(async (req,res)=>{
     const rows = await db.studioJob.findMany({where:{kind:'design-preset',project:{owner:req.user.email.toLowerCase()}},take:30,orderBy:{createdAt:'desc'}});
@@ -91,7 +121,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     if (req.body.action==='delete') {await db.studioJob.delete({where:{id:version.id}});return res.json({ok:true});}
     if (req.body.action!=='restore') fail(400,'Choose restore or delete.');
     const doc = version.result.document;
-    validateDocument(doc);
+    validateWorkspaceDocument(doc);
     if (doc.assets.some(a=>!item.assets.some(saved=>saved.ready && saved.id===a.id))) fail(409,'Version references missing source media.');
     const changed = await db.studioProject.updateMany({where:{id:item.id,updatedAt:item.updatedAt},data:{document:doc}});
     if (!changed.count) fail(409,'Project changed. Refresh and retry.');
@@ -108,8 +138,11 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       const proxy=proxies.find(job=>job.result?.sourceId===asset.id);
       if(proxy) asset.proxyUrl=await storage().createDownloadUrl(proxyKey(item.id,proxy.id));
     }
-    const jobs = await db.studioJob.findMany({ where: { projectId: item.id, kind: { notIn: ['workflow', 'workflow-template','daily-production','project-version','design-preset'] } }, orderBy: { createdAt: 'desc' }, take: 20 });
-    res.json({ ...item.document, assets, jobs });
+    const jobs = await db.studioJob.findMany({ where: { projectId: item.id, groupId: groupId(req), kind: { notIn: ['workflow', 'workflow-template','daily-production','project-version','design-preset'] } }, orderBy: { createdAt: 'desc' }, take: 20 });
+    const edit = scopedDocument(item.document, groupId(req));
+    const activeJobs = await db.studioJob.findMany({where:{projectId:item.id,state:{in:activeStates}},select:{id:true,groupId:true,kind:true,state:true,progress:true}});
+    res.json({ ...edit, assets, jobs, activeJobs, groups: groupSummaries(item.document), projectName:item.document.name,
+      revision:new Date(item.updatedAt).toISOString(), sourceId: groupSummaries(item.document).find(g=>g.id===groupId(req))?.sourceId || null });
   }));
   router.post('/:id/media/:assetId/upload', wrap(async (req, res) => {
     const item = await project(req);
@@ -179,19 +212,90 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const details = await updateProjectDetails(db, item, req.body?.name, req.body?.folder);
     res.json(details);
   }));
+  router.get('/:id/activity', wrap(async (req,res)=>{
+    const item=await project(req);
+    const jobs=await db.studioJob.findMany({where:{projectId:item.id,state:{in:activeStates}},select:{id:true,groupId:true,kind:true,state:true,progress:true}});
+    res.json({jobs});
+  }));
+  router.post('/:id/groups', wrap(async (req,res) => {
+    const item = await project(req);
+    if (req.body?.assetId && !item.assets.some(asset=>asset.id===req.body.assetId&&asset.ready)) fail(409,'Source media is unavailable.');
+    const {document,id} = createEditGroup(item.document, req.body || {});
+    if (document !== item.document && document.assets.some(asset=>assetInUse(document,asset.id)&&!item.assets.some(row=>row.id===asset.id&&row.ready))) fail(409,'Source media is unavailable.');
+    const revision = document === item.document ? new Date(item.updatedAt).toISOString() : await writeDocument(item,document,req.body?.revision);
+    res.json({id,revision,groups:groupSummaries(document)});
+  }));
+  router.post('/:id/groups/:groupId/rename', wrap(async (req,res) => {
+    const item = await project(req);
+    const {name} = req.body || {};
+    if (typeof name !== 'string' || !name.trim() || name.length > 80) fail(400,'Enter a group name.');
+    scopedDocument(item.document,req.params.groupId);
+    const document = {...item.document,groups:item.document.groups.map(group=>group.id===req.params.groupId
+      ? {...group,document:{...group.document,name:name.trim()}} : group)};
+    res.json({revision:await writeDocument(item,document,req.body?.revision)});
+  }));
+  router.delete('/:id/groups/:groupId', wrap(async (req,res) => {
+    const item = await project(req);
+    scopedDocument(item.document,req.params.groupId);
+    if (await db.studioJob.count({where:{projectId:item.id,groupId:req.params.groupId,state:{in:activeStates}}})) fail(409,'Wait for this group’s job to finish.');
+    const document = {...item.document,groups:item.document.groups.filter(group=>group.id!==req.params.groupId)};
+    res.json({revision:await writeDocument(item,document,req.body?.revision)});
+  }));
+  router.post('/:id/media/:assetId/rename', wrap(async (req,res) => {
+    const item = await project(req);
+    const {name} = req.body || {};
+    if (typeof name !== 'string' || !name.trim() || name.length > 255) fail(400,'Enter a file name.');
+    if (!item.document.assets.some(asset=>asset.id===req.params.assetId)) fail(404,'Media not found.');
+    const document = {...item.document,assets:item.document.assets.map(asset=>asset.id===req.params.assetId?{...asset,name:name.trim()}:asset)};
+    res.json({revision:await writeDocument(item,document,req.body?.revision)});
+  }));
+  router.delete('/:id/media/:assetId', wrap(async (req,res) => {
+    const id = req.params.assetId;
+    const item = await project(req);
+    if (!item.document.assets.some(asset=>asset.id===id)) fail(404,'Media not found.');
+    if (assetInUse(item.document,id)) fail(409,'Media is used by a timeline or edit group. Remove that reference first.');
+    const row = item.assets.find(asset=>asset.id===id);
+    if (!row) fail(404,'Media reservation not found.');
+    if (row.uploadExpiresAt && new Date(row.uploadExpiresAt).getTime()>Date.now()) fail(409,'Wait for the upload link to expire before deleting.');
+    await db.$transaction(async tx => {
+      const fresh = await tx.studioProject.findFirst({where:{id:item.id,owner:item.owner}});
+      if (!fresh || assetInUse(fresh.document,id)) fail(409,'Media is now in use.');
+      const jobs = await tx.studioJob.findMany({where:{projectId:item.id}});
+      if (jobs.some(job=>activeStates.includes(job.state))) fail(409,'Wait for project processing to finish before deleting media.');
+      if (jobs.some(job=>job.kind==='project-version' && job.result?.document?.assets?.some(asset=>asset.id===id))) fail(409,'Media is retained by a saved version. Delete that version first.');
+      await tx.studioAsset.update({where:{projectId_id:{projectId:item.id,id}},data:{ready:false}});
+    },{isolationLevel:'Serializable'});
+    // If storage fails, retain the unavailable metadata and quota reservation for retry.
+    const proxies = await db.studioJob.findMany({where:{projectId:item.id,kind:'proxy',state:'completed'}});
+    const related = proxies.filter(job=>job.result?.sourceId===id);
+    const r2=storage();
+    for (const job of related) await r2.remove(proxyKey(item.id,job.id));
+    await r2.remove(assetKey(item.id,id));
+    await db.$transaction(async tx => {
+      const fresh = await tx.studioProject.findFirst({where:{id:item.id,owner:item.owner}});
+      if (!fresh || assetInUse(fresh.document,id)) fail(409,'Media is now in use.');
+      const changed = await tx.studioProject.updateMany({where:{id:item.id,updatedAt:fresh.updatedAt},data:{document:{...fresh.document,assets:fresh.document.assets.filter(asset=>asset.id!==id)}}});
+      if (!changed.count) fail(409,'Project changed. Retry deletion.');
+      await tx.studioAsset.delete({where:{projectId_id:{projectId:item.id,id}}});
+      if (related.length) await tx.studioJob.deleteMany({where:{projectId:item.id,id:{in:related.map(job=>job.id)}}});
+    },{isolationLevel:'Serializable'});
+    res.json({ok:true});
+  }));
   router.put('/:id', wrap(async (req, res) => {
     const item = await project(req);
-    validateDocument(req.body);
-    for (const asset of req.body.assets) {
+    const {revision,...incoming} = req.body;
+    validateDocument(incoming);
+    for (const asset of incoming.assets) {
       if (!item.assets.some(a => a.id === asset.id && a.ready !== false && a.mimeType.startsWith(asset.kind + '/'))) fail(400, 'Upload all project media before saving.');
     }
-    await db.studioProject.update({ where: { id: item.id }, data: { document: req.body } });
-    res.json({ ok: true });
+    const document = mergeScope(item.document,groupId(req),incoming);
+    res.json({ok:true,revision:await writeDocument(item,document,revision)});
   }));
   router.post('/:id/jobs', wrap(async (req, res) => {
     const item = await project(req);
     const { kind, clipId, clipIds, resolution, format = 'mp4', exportStyle = 'styled', sourceId, scanStart, scanEnd, text: voiceoverText, chain, consent, rightsConfirmed, transcribeCaptions } = req.body || {};
-    const doc = item.document;
+    const scope = groupId(req);
+    const doc = scopedDocument(item.document,scope);
     const duration = validateDocument(doc);
     if (!['render', 'transcription', 'extract', 'scenes', 'voiceover', 'moments', 'ranking-commentary', 'ranking-analysis', 'proxy'].includes(kind)) fail(400, 'Unsupported job.');
     if (!['scenes', 'voiceover', 'moments','proxy'].includes(kind) && !duration) fail(400, 'Add a video or image before processing.');
@@ -259,8 +363,17 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     await db.$transaction(async tx => {
       if (await tx.studioJob.count({ where: { projectId: item.id, state: { in: ['waiting', 'active', 'pausing', 'cancelling'] } } })) fail(409, 'A project job is already running.');
       if (await tx.studioJob.count({ where: { projectId: item.id, kind: { notIn: ['workflow-template','daily-production','project-version','design-preset'] } } }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
+      const fresh = await tx.studioProject.findFirst({where:{id:item.id,owner:item.owner},include:{assets:true}});
+      if (!fresh || new Date(fresh.updatedAt).getTime() !== new Date(item.updatedAt).getTime()) fail(409,'Project changed. Save and retry.');
+      let ids = [...doc.clips,...doc.tracks].map(c=>c.assetId).filter(Boolean);
+      if (['scenes','moments','proxy'].includes(kind)) ids=[sourceId];
+      if (kind==='voiceover') ids=[];
+      if (kind==='transcription') ids=[doc.clips.find(c=>c.id===clipId)?.assetId];
+      if (['ranking-analysis','ranking-commentary'].includes(kind)) ids=rankedClips(doc).map(c=>c.assetId);
+      const needed = new Set(ids.filter(Boolean));
+      if ([...needed].some(id=>!fresh.assets.some(asset=>asset.id===id&&asset.ready))) fail(409,'Source media is unavailable.');
       await reserveWorkspaceStorage(tx, jobStorageAllowance(kind));
-      await tx.studioJob.create({ data: { id, projectId: item.id, kind } });
+      await tx.studioJob.create({ data: { id, projectId: item.id, groupId:scope, kind } });
     }, { isolationLevel: 'Serializable' });
     try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, ...(kind === 'extract' ? { exportStyle } : {}), sourceId, scanStart, scanEnd, text: voiceoverText, ...(transcribeCaptions === true && kind === 'voiceover' ? { transcribeCaptions: true } : {}), ...(['moments', 'ranking-commentary', 'ranking-analysis'].includes(kind) ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
     catch { await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { stage: 'Queue submission', code: 'QUEUE_UNAVAILABLE', detail: 'Queue unavailable. Check Redis and worker configuration.' } } } }); fail(503, 'Queue unavailable. Try again later.'); }

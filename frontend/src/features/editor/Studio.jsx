@@ -1,7 +1,7 @@
 import { syncCaptions, detachRetimed } from './caption-timing.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import StudioLayout from '../../layouts/StudioLayout.jsx';
-import { useSearchParams, useLocation } from 'react-router-dom';
+import { useSearchParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import StudioToolbar, { MODES } from './StudioToolbar.jsx';
 import MediaPanel from './MediaPanel.jsx';
 import VideoPreview from './VideoPreview.jsx';
@@ -10,7 +10,7 @@ import Timeline from './Timeline.jsx';
 import ClipDialog from './ClipDialog.jsx';
 import ProjectDetailsDialog from '../projects/ProjectDetailsDialog.jsx';
 import './studio.css';
-import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob, downloadVoiceover } from '../../api/studio.js';
+import { createProject, loadProject, saveProject, uploadAsset, startJob, getJob, cancelJob, downloadVoiceover, createEditGroup, getProjectActivity } from '../../api/studio.js';
 import ClippingTools from './ClippingTools.jsx';
 import RankingTools from './RankingTools.jsx';
 import StudioEditAssistant from './StudioEditAssistant.jsx';
@@ -52,6 +52,12 @@ function newClip(asset) {
 export default function Studio() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
+  const groupId = params.get('group') || null;
+  const [groups,setGroups] = useState([]);
+  const [sourceId,setSourceId] = useState(null);
+  const [projectJobs,setProjectJobs] = useState([]);
+  const revision = useRef(null);
   const initialPlan = !params.get('project') ? location.state : null;
   const [name, setName] = useState(initialPlan?.name?.slice(0,80) || 'Untitled project');
   const [folder, setFolder] = useState('');
@@ -121,9 +127,12 @@ export default function Studio() {
   useEffect(() => {
     if (!projectId) return;
     let active = true;
-    loadProject(projectId).then(doc => {
+    loadProject(projectId,groupId).then(doc => {
       if (!active) return;
       const { assets: loaded, jobs, ...data } = doc;
+      revision.current = doc.revision;
+      setGroups(doc.groups || []); setSourceId(doc.sourceId);
+      setProjectJobs(doc.activeJobs || []);
       setName(data.name); setFolder(data.folder || ''); setScript(data.script); setResearchBrief(data.researchBrief || ''); setDesignSettings(data.design);
       const loadedClips = normalizeRanks(data.clips);
       setHistory({ past: [], present: { clips: loadedClips, tracks: data.tracks, title: data.design.title, mode: data.mode }, future: [] });
@@ -155,7 +164,7 @@ export default function Studio() {
 
   useEffect(() => {
     if(job?.kind!=='proxy'||job.state!=='completed'||!projectId)return;
-    loadProject(projectId).then(data=>setAssets(previous=>previous.map(a=>({...a,proxyUrl:data.assets.find(item=>item.id===a.id)?.proxyUrl||a.proxyUrl})))).catch(e=>setError(e.message));
+    loadProject(projectId,groupId).then(data=>setAssets(previous=>previous.map(a=>({...a,proxyUrl:data.assets.find(item=>item.id===a.id)?.proxyUrl||a.proxyUrl})))).catch(e=>setError(e.message));
   },[job?.id,job?.state,projectId]);
 
   useEffect(() => {
@@ -215,12 +224,47 @@ export default function Studio() {
   useEffect(() => {
     if (!projectId || loadFailed) return;
     const timer = setInterval(() => {
-      loadProject(projectId).then(data => {
+      loadProject(projectId,groupId).then(data => {
         setAssets(previous => previous.map(a => a.file ? a : { ...a, url: data.assets.find(item => item.id === a.id)?.url || a.url, proxyUrl:data.assets.find(item=>item.id===a.id)?.proxyUrl||a.proxyUrl }));
       }).catch(e => setError(e.message));
     }, 12 * 60 * 1000);
     return () => clearInterval(timer);
   }, [projectId, loadFailed]);
+
+  useEffect(()=>{
+    if(!projectId)return;
+    let stopped=false;
+    async function refresh(){
+      if(document.hidden)return;
+      try {const data=await getProjectActivity(projectId);if(!stopped)setProjectJobs(data.jobs||[]);}catch{}
+    }
+    const timer=setInterval(refresh,15000);
+    return()=>{stopped=true;clearInterval(timer);};
+  },[projectId,groupId]);
+  useEffect(()=>{
+    if(job && ['completed','failed','cancelled'].includes(job.state))setProjectJobs(old=>old.filter(item=>item.id!==job.id));
+  },[job?.id,job?.state]);
+
+  async function saveGroup(ids = [], target = '') {
+    const title = target ? '' : window.prompt('Name the ranking group');
+    if(!target && !title?.trim()) return;
+    try {
+      const id=await persist();
+      if(!id)return;
+      const result=await createEditGroup(id,{name:title,sourceGroupId:groupId,clipIds:ids,targetGroupId:target||undefined,revision:revision.current});
+      revision.current=result.revision;setGroups(result.groups);
+      setNotice('Ranking group saved. Original timeline was not changed. Select the group to edit or export.');
+    } catch(e){setError(e.message);}
+  }
+  async function switchGroup(id) {
+    if(id===groupId || (!id&&!groupId))return;
+    try{
+      let project=projectId;
+      if(!project || hasDraft)project=await persist();
+      if(!project)return;
+      navigate('/studio?project='+project+(id?'&group='+id:''));
+    }catch(e){setError(e.message);}
+  }
 
   function finishProjectDetails(details) {
     const resolve = detailsResolver.current;
@@ -247,7 +291,7 @@ export default function Studio() {
     try {
       let id = projectId;
       let nextSnapshot = snapshot;
-      if (explicitSave || !id) {
+      if ((explicitSave && !groupId) || !id) {
         const details = await askProjectDetails();
         if (!details) return null;
         nextSnapshot = { ...snapshot, ...details };
@@ -264,7 +308,8 @@ export default function Studio() {
         await uploadAsset(id, asset);
         setAssets(previous => previous.map(a => a.id === asset.id ? { ...a, uploaded: true } : a));
       }
-      await saveProject(id, nextSnapshot);
+      const saved = await saveProject(id, nextSnapshot,groupId,revision.current);
+      revision.current = saved.revision || revision.current;
       setSavedSnapshot(JSON.stringify(nextSnapshot));
       if (explicitSave) setNotice('Project saved in Projects' + (nextSnapshot.folder ? ' / ' + nextSnapshot.folder : '') + '.');
       return id;
@@ -279,7 +324,7 @@ export default function Studio() {
       if (saveLock.current) return;
       saveLock.current = true;
       setSaving(true);
-      saveProject(projectId, snapshot).then(() => setSavedSnapshot(serialized)).catch(e => { setError(e.message); setSavedSnapshot(''); }).finally(() => { saveLock.current = false; setSaving(false); });
+      saveProject(projectId, snapshot,groupId,revision.current).then(saved => {revision.current=saved.revision||revision.current;setSavedSnapshot(serialized);}).catch(e => { setError(e.message); setSavedSnapshot(''); }).finally(() => { saveLock.current = false; setSaving(false); });
     }, 1600);
     return () => clearTimeout(timer);
   }, [serialized, savedSnapshot, saving, loading, importing, projectId]);
@@ -292,14 +337,14 @@ export default function Studio() {
   }
 
   async function submit(kind, settings = {}) {
-    if (processing) return;
+    if (processing || activeJob || projectJobs.length) {setError('A project job is already running. Continue editing while it completes.');return;}
     setProcessing(true);
     try {
       const id = await persist();
       if (!id) return;
-      const result = await startJob(id, { kind, clipId: selected?.id, resolution, ...settings });
+      const result = await startJob(id, { kind, clipId: selected?.id, resolution, ...settings },groupId);
       const next = { id: result.id, kind, state: 'waiting', progress: 0 };
-      setJob(next); setJobs(previous => [next, ...previous]);
+      setJob(next); setJobs(previous => [next, ...previous]); setProjectJobs([next]); window.dispatchEvent(new Event('momentgrid-job-started'));
       return next.id;
     } catch (e) { setError(e.message); }
     finally { setProcessing(false); }
@@ -687,7 +732,8 @@ export default function Studio() {
     }
   }
   const activeJob = job && !['completed', 'failed', 'cancelled'].includes(job.state);
-  const busy = loadFailed || saving || loading || importing || processing || activeJob;
+  const editBusy = loadFailed || saving || loading || importing || processing;
+  const busy = editBusy || Boolean(activeJob) || projectJobs.length > 0;
   useEffect(()=>{
     function shortcuts(event){
       if(event.target.closest?.('input,textarea,select,button,[contenteditable]') || event.altKey)return;
@@ -695,7 +741,7 @@ export default function Studio() {
         event.preventDefault();if(event.shiftKey)redo();else undo();
       }
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){
-        event.preventDefault();if(!busy)persist(true).catch(e=>setError(e.message));
+        event.preventDefault();if(!editBusy)persist(true).catch(e=>setError(e.message));
       }
       if(!event.ctrlKey&&!event.metaKey&&event.key.toLowerCase()==='s'&&canSplit){event.preventDefault();splitClip();}
     }
@@ -706,6 +752,12 @@ export default function Studio() {
     <StudioLayout
       toolbar={<><StudioToolbar name={name} setName={setName} mode={mode} setMode={setCreationMode} clipCount={clips.length} duration={duration}
         canUndo={history.past.length > 0} canRedo={history.future.length > 0} onUndo={undo} onRedo={redo} onLeave={onLeave} saving={saving || loading || importing || loadFailed} saved={!hasDraft && Boolean(projectId)} onSave={() => persist(true).catch(e => setError(e.message))} onExport={exportCurrent} exportDisabled={!clips.length || busy}/>
+        {projectId && <div className="studio-group-bar">
+          <Link to={'/projects?project='+projectId} onClick={onLeave} className="studio-button">Project media</Link>
+          <label>Timeline<select className="studio-input" disabled={editBusy} value={groupId||''} onChange={e=>switchGroup(e.target.value||null)}><option value="">Main timeline</option>{groups.map(group=><option key={group.id} value={group.id}>{group.name} · {group.kind==='media'?'Media':'Ranking'}</option>)}</select></label>
+          <button className="studio-button" disabled={editBusy} onClick={()=>saveGroup()}>New group</button>
+          {projectJobs.length>0&&<small role="status">Worker running · editing available · next job after completion</small>}
+        </div>}
         <StudioEditAssistant present={history.present} assets={assets} selectedId={selected?.id} jobs={jobs} busy={busy}
           onApply={next => {
             commitEdit(next);
@@ -720,8 +772,8 @@ export default function Studio() {
       library={tool => <MediaPanel requestedTool={tool} assets={assets} onProxy={sourceId=>submit('proxy',{sourceId})} proxyBusy={busy} onAssetMetadata={(id,patch)=>setAssets(previous=>previous.map(asset=>asset.id===id?{...asset,...patch}:asset))} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
-        clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} jobs={jobs} onCancel={cancel} onError={setError}/>}
-        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={changeRankOrder} onTeaser={addTeaser} onSoundEffect={addSoundEffect} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
+        clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onSaveGroup={saveGroup} groups={groups.filter(g=>g.kind==='ranking'&&g.id!==groupId)} sourceIdOverride={sourceId} editBusy={editBusy} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} jobs={jobs} onCancel={cancel} onError={setError}/>}
+        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={changeRankOrder} onTeaser={addTeaser} onSoundEffect={addSoundEffect} onSaveGroup={saveGroup} groups={groups.filter(g=>g.kind==='ranking'&&g.id!==groupId)} editBusy={editBusy} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
       preview={<VideoPreview onFillCanvas={fillCanvas} onMediaDimensions={(id, width, height) => setAssets(previous => previous.map(a => a.id === id && (a.width !== width || a.height !== height) ? { ...a, width, height } : a))} patchClip={patchClip} clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
         onPrevious={() => clips[selectedIndex - 1] && selectClip(clips[selectedIndex - 1].id)}
         onNext={() => clips[selectedIndex + 1] && selectClip(clips[selectedIndex + 1].id)}/>}

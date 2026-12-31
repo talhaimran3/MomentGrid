@@ -23,8 +23,16 @@ export async function listProjects() {
 }
 export const createProject = doc => mutation('', 'POST', doc);
 export const requestStudioEdit = body => mutation('/edit-assistant', 'POST', body);
-export const loadProject = id => request('/' + id);
-export const saveProject = (id, doc) => mutation('/' + id, 'PUT', doc);
+const scopeQuery = group => group ? '?group=' + encodeURIComponent(group) : '';
+export const getWorkspaceActivity = () => request('/activity');
+export const getProjectActivity = id => request('/'+id+'/activity');
+export const loadProject = (id, group) => request('/' + id + scopeQuery(group));
+export const saveProject = (id, doc, group, revision) => mutation('/' + id + scopeQuery(group), 'PUT', {...doc,...(revision?{revision}:{})});
+export const createEditGroup = (id, data) => mutation('/' + id + '/groups','POST',data);
+export const renameEditGroup = (id,group,name,revision) => mutation('/'+id+'/groups/'+group+'/rename','POST',{name,revision});
+export const deleteEditGroup = (id,group,revision) => mutation('/'+id+'/groups/'+group,'DELETE',{revision});
+export const renameProjectAsset = (id,asset,name,revision) => mutation('/'+id+'/media/'+asset+'/rename','POST',{name,revision});
+export const deleteProjectAsset = (id,asset) => mutation('/'+id+'/media/'+asset,'DELETE',{});
 export const updateProjectMetadata = (id, details) => mutation('/' + id + '/metadata', 'POST', details);
 export const deleteProject = id => mutation('/' + id, 'DELETE');
 export async function uploadAsset(id, asset) {
@@ -42,7 +50,7 @@ export async function uploadAsset(id, asset) {
   }
   return mutation(path + '/complete', 'POST', {});
 }
-export const startJob = (id, settings) => mutation('/' + id + '/jobs', 'POST', settings);
+export const startJob = (id, settings, group) => mutation('/' + id + '/jobs' + scopeQuery(group), 'POST', settings);
 export const getJob = (id, jobId) => request('/' + id + '/jobs/' + jobId);
 
 export async function downloadVoiceover(id, jobId) {

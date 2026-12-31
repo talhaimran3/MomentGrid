@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { logout } from '../api/auth.js';
 import './app-layout.css';
 
@@ -54,6 +54,7 @@ export function WorkspaceIcon({ name, size = 18 }) {
 }
 
 export default function AppLayout({ email, children }) {
+  const {pathname}=useLocation();
   const [dark, setDark] = useState(() => {
     try { return localStorage.getItem('momentgrid.theme') === 'dark'; } catch { return false; }
   });
@@ -107,7 +108,7 @@ export default function AppLayout({ email, children }) {
             <button type="button" className="mg-secondary-button" disabled={signingOut} onClick={signOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button></div>
         </header>
         {error && <p className="mg-account-error" role="alert">{error}</p>}
-        <main className="mg-main">{children}</main>
+        <main key={pathname} className="mg-main mg-page-enter">{children}</main>
       </div>
     </div>
   );

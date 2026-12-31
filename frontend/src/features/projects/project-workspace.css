@@ -1,0 +1,21 @@
+.mg-project-workspace{display:grid;gap:16px;max-width:1440px;margin:auto}
+.mg-project-workspace h1,.mg-project-workspace h2{margin:0}
+.mg-back-link{border:0;background:none;color:inherit;padding:0;margin-bottom:8px;cursor:pointer;font-weight:600}
+.mg-workspace-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.mg-workspace-section-head form,.mg-rename-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mg-project-workspace button,.mg-project-workspace input{font:inherit}
+.mg-media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:12px}
+.mg-media-card{border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 14%,transparent);border-radius:12px;padding:10px;display:grid;gap:8px;min-width:0}
+.mg-media-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.mg-media-card small{opacity:.75;font-size:12px}
+.mg-media-thumb{display:grid;place-items:center;aspect-ratio:16/9;border:0;border-radius:8px;background:#182238;color:#a6c5ee;overflow:hidden;font-size:30px;cursor:pointer}
+.mg-media-thumb img{width:100%;height:100%;object-fit:contain}
+.mg-media-actions{display:flex;gap:6px;flex-wrap:wrap}
+.mg-media-actions button,.mg-workspace-section-head form button,.mg-rename-form button,.mg-media-preview button{border:1px solid color-mix(in srgb,currentColor 18%,transparent);background:transparent;color:inherit;padding:7px 10px;border-radius:7px;cursor:pointer}
+.mg-media-empty{padding:28px;border:1px dashed currentColor;border-radius:10px;text-align:center;opacity:.65}
+.mg-media-preview{margin-top:16px;padding:12px;border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:12px}
+.mg-media-preview video,.mg-media-preview img{max-width:100%;max-height:420px;display:block;margin:auto}
+.mg-rename-form{position:sticky;bottom:10px;padding:14px;background:var(--mg-panel,#fff);box-shadow:0 4px 20px #0002;border-radius:12px;z-index:4}
+.mg-project-error{white-space:pre-line;color:#c24141}
+.mg-project-workspace input:not([type=file]){min-height:36px;padding:6px 10px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:6px;background:transparent;color:inherit}
+@media(max-width:600px){.mg-media-grid{grid-template-columns:repeat(auto-fill,minmax(145px,1fr))}.mg-media-actions button{min-height:40px}.mg-workspace-section-head form{width:100%}}

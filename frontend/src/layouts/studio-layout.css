@@ -119,3 +119,18 @@
   .studio-v3 .studio-dock-library { width:min(var(--studio-left),25vw); }
   .studio-v3 .studio-dock-inspector { width:min(var(--studio-right),29vw); }
 }
+
+/* Independent MomentGrid typography and interaction styling. */
+.studio-shell {font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;line-height:1.45;letter-spacing:-.01em}
+.studio-shell button,.studio-shell input,.studio-shell textarea,.studio-shell select{font-family:inherit}
+.studio-shell .studio-draft-status,.studio-shell .studio-playback-row>span{font-variant-numeric:tabular-nums;font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;letter-spacing:0}
+.studio-shell .studio-panel-heading h2{font-size:14px;font-weight:700;letter-spacing:-.025em}
+.studio-shell button,.studio-shell a,.studio-shell input,.studio-shell select{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease}
+.studio-shell .studio-group-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--studio-border);border-radius:8px;background:var(--studio-panel)}
+.studio-group-bar label{display:flex;align-items:center;gap:6px;min-width:0}
+.studio-group-bar select{max-width:240px;min-width:100px}
+.studio-group-bar small{color:var(--studio-muted)}
+@media(prefers-reduced-motion:reduce){.studio-shell button,.studio-shell a,.studio-shell input,.studio-shell select{transition:none}}
+@keyframes studio-tool-in{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+.studio-dock .studio-tool-stack{animation:studio-tool-in .16s ease-out}
+@media(prefers-reduced-motion:reduce){.studio-dock .studio-tool-stack{animation:none}}

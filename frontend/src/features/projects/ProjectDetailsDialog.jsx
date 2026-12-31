@@ -3,7 +3,7 @@ import { listProjects } from '../../api/studio.js';
 import { cleanProjectDetails, projectFolders } from './project-details.js';
 import './project-details.css';
 
-export default function ProjectDetailsDialog({ initial, editing = false, onConfirm, onCancel }) {
+export default function ProjectDetailsDialog({ initial, editing = false, creating = false, onConfirm, onCancel }) {
   const dialog = useRef(null);
   const [name, setName] = useState(initial.name || '');
   const [folder, setFolder] = useState(initial.folder || '');
@@ -32,7 +32,7 @@ export default function ProjectDetailsDialog({ initial, editing = false, onConfi
   return <dialog ref={dialog} className="mg-project-details-dialog" aria-labelledby="mg-project-details-title"
     onCancel={event => { event.preventDefault(); onCancel(); }}>
     <form onSubmit={submit}>
-      <h2 id="mg-project-details-title">{editing ? 'Rename or move project' : 'Save project'}</h2>
+      <h2 id="mg-project-details-title">{editing ? 'Rename or move project' : creating ? 'Create project' : 'Save project'}</h2>
       <label>Project name<input autoFocus required maxLength={80} value={name}
         onChange={event => setName(event.target.value)}/></label>
       <label>Save to folder<input list="mg-existing-project-folders" maxLength={60}
@@ -43,7 +43,7 @@ export default function ProjectDetailsDialog({ initial, editing = false, onConfi
       {error && <p role="alert">{error}</p>}
       <div className="mg-project-details-actions">
         <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="submit">{editing ? 'Save changes' : 'Save project'}</button>
+        <button type="submit">{editing ? 'Save changes' : creating ? 'Create project' : 'Save project'}</button>
       </div>
     </form>
   </dialog>;

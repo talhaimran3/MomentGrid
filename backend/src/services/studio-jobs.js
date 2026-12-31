@@ -1,3 +1,4 @@
+import { scopedDocument } from './studio-groups.js';
 import { randomUUID } from 'node:crypto';
 import { reserveWorkspaceStorage, jobStorageAllowance } from './studio-storage.js';
 
@@ -23,7 +24,7 @@ export async function inspectRetryableStudioJob({ owner, projectId, jobId, db, q
       previousJob.data.projectId !== projectId || previousJob.name !== 'studio-' + previousRecord.kind) {
     fail(409, 'Original job parameters unavailable. Rerun in Studio.');
   }
-  if (JSON.stringify(previousJob.data.doc) !== JSON.stringify(project.document)) {
+  if (JSON.stringify(previousJob.data.doc) !== JSON.stringify(scopedDocument(project.document,previousRecord.groupId))) {
     fail(409, 'Project changed. Review and rerun in Studio.');
   }
 
@@ -45,7 +46,7 @@ export async function retryStudioJob({ owner, projectId, jobId, db, queue }) {
     }) >= 20) fail(409, 'Project processing limit reached (20 jobs).');
     await reserveWorkspaceStorage(tx, jobStorageAllowance(previousRecord.kind));
     await tx.studioJob.create({
-      data: { id, projectId, kind: previousRecord.kind }
+      data: { id, projectId, groupId:previousRecord.groupId || null, kind: previousRecord.kind }
     });
   }, { isolationLevel: 'Serializable' });
 

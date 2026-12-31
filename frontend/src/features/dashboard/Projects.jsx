@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import ProjectDetailsDialog from '../projects/ProjectDetailsDialog.jsx';
 import { projectFolders, projectsInFolder } from '../projects/project-details.js';
-import { deleteProject, listProjects, listProjectWorkspace, listVersions, saveVersion, changeVersion, updateProjectMetadata } from '../../api/studio.js';
+import ProjectWorkspace from '../projects/ProjectWorkspace.jsx';
+import { emptyProject } from '../projects/project-document.js';
+import { createProject, deleteProject, listProjects, listProjectWorkspace, listVersions, saveVersion, changeVersion, updateProjectMetadata } from '../../api/studio.js';
 
 function formatStorage(bytes) {
   if (!Number.isFinite(bytes)) return 'Unavailable';
@@ -12,6 +14,8 @@ function formatStorage(bytes) {
 }
 
 export default function Projects() {
+  const [params,setParams] = useSearchParams();
+  const [creating,setCreating] = useState(false);
   const [projects, setProjects] = useState([]);
   const [storage, setStorage] = useState(null);
   const [error, setError] = useState('');
@@ -72,8 +76,18 @@ export default function Projects() {
     } catch (e) { setError(e.message); }
     finally { setDeleting(false); }
   }
+  async function create(details) {
+    setCreating(false);setUpdating(true);setError('');
+    try {
+      const {id} = await createProject(emptyProject(details));
+      setParams({project:id});
+      await refreshProjects();
+    } catch(e){setError(e.message);}
+    finally{setUpdating(false);}
+  }
+  if (params.get('project')) return <ProjectWorkspace key={params.get('project')} id={params.get('project')} onBack={()=>{setParams({});refreshProjects().catch(e=>setError(e.message));}}/>;
   return <div className="mg-dashboard">
-    <header className="mg-dashboard-heading"><div><h1>Projects</h1><p>Open and manage your saved edits.</p></div><Link className="mg-primary-button" to="/studio">New project</Link></header>
+    <header className="mg-dashboard-heading"><div><h1>Projects</h1><p>Open and manage your saved edits.</p></div><button className="mg-primary-button" disabled={updating} onClick={()=>setCreating(true)}>New project</button></header>
     {error && <p role="alert">{error}</p>}
     <section className="mg-dashboard-panel mg-workspace-storage">
       <div className="mg-workspace-storage-heading">
@@ -102,11 +116,12 @@ export default function Projects() {
       </div>
       {loading ? <p role="status">Loading projects…</p> : !visibleProjects.length ? <p>{projects.length ? 'No projects in this folder.' : 'No saved projects.'}</p> : visibleProjects.map(project =>
         <div key={project.id} className="mg-project-row">
-          <Link to={'/studio?project=' + project.id}><strong>{project.name || 'Untitled project'}</strong><small>{project.folder || 'Projects (no folder)'} · Updated {new Date(project.updatedAt).toLocaleString()}</small>{project.storage && <small>{formatStorage(project.storage.storedBytes)} recorded · {formatStorage(project.storage.usedBytes)} allocated</small>}</Link>
-          <div className="mg-project-actions"><Link className="mg-project-open" to={'/studio?project=' + project.id}>Open in Studio</Link><button disabled={updating || deleting} onClick={() => setEditing(project)}>Rename / move</button><button onClick={()=>snapshot(project)}>Save version</button><button onClick={()=>showVersions(project.id)}>Versions</button><button disabled={deleting || updating} onClick={() => remove(project)}>Delete</button></div>
+          <Link to={'/projects?project=' + project.id}><strong>{project.name || 'Untitled project'}</strong><small>{project.folder || 'Projects (no folder)'} · Updated {new Date(project.updatedAt).toLocaleString()}</small><small>{project.mediaCount??0} files · {project.groupCount??0} edit groups</small>{project.storage && <small>{formatStorage(project.storage.storedBytes)} recorded · {formatStorage(project.storage.usedBytes)} allocated</small>}</Link>
+          <div className="mg-project-actions"><Link className="mg-project-open" to={'/studio?project=' + project.id}>Open timeline</Link><button disabled={updating || deleting} onClick={() => setEditing(project)}>Rename / move</button><button onClick={()=>snapshot(project)}>Save version</button><button onClick={()=>showVersions(project.id)}>Versions</button><button disabled={deleting || updating} onClick={() => remove(project)}>Delete</button></div>
           {versions[project.id] && <div className="mg-project-versions">{versions[project.id].length===0?<p>No saved versions.</p>:versions[project.id].map(version=><div key={version.id}><strong>{version.name}</strong><small>{new Date(version.createdAt).toLocaleString()}</small><button onClick={()=>versionAction(project.id,version.id,'restore')}>Restore</button><button onClick={()=>versionAction(project.id,version.id,'delete')}>Delete version</button></div>)}</div>}
         </div>)}
     </section>
+    {creating && <ProjectDetailsDialog creating initial={{name:'',folder:folderFilter.startsWith('folder:')?folderFilter.slice(7):''}} onConfirm={create} onCancel={()=>setCreating(false)}/>}
     {editing && <ProjectDetailsDialog initial={editing} editing onConfirm={renameOrMove} onCancel={() => setEditing(null)}/>}
   </div>;
 }

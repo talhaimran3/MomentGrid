@@ -75,7 +75,7 @@ export function createWorkspaceRouter(db = prisma, storage = createR2Storage) {
   }));
   router.get('/jobs', wrap(async (req, res) => {
     const rows = await projects(req);
-    const studio = rows.flatMap(p => p.jobs.filter(j => !['workflow-template','design-preset','daily-production','project-version'].includes(j.kind)).map(j => ({ id: j.id, projectId: p.id, label: p.document.name, kind: j.kind, status: j.state, progress: j.progress, createdAt: j.createdAt, error: j.result?.diagnostic?.detail || null })));
+    const studio = rows.flatMap(p => p.jobs.filter(j => !['workflow-template','design-preset','daily-production','project-version'].includes(j.kind)).map(j => ({ id: j.id, projectId: p.id, label: p.document.name, groupId: (p.document.groups || []).some(group=>group.id===j.groupId) ? j.groupId : null, groupName: (p.document.groups || []).find(group=>group.id===j.groupId)?.document.name || null, kind: j.kind, status: j.state, progress: j.progress, createdAt: j.createdAt, error: j.result?.diagnostic?.detail || null })));
     const publishing = await db.publishingJob.findMany({ where: { owner: owner(req) }, select: { id: true, title: true, status: true, analysisState: true, createdAt: true }, take: 100, orderBy: { createdAt: 'desc' } });
     const research = await db.researchRun.findMany({ where: { owner: owner(req) }, select: { id: true, topic: true, status: true, createdAt: true, error: true }, take: 30, orderBy: { createdAt: 'desc' } });
     res.json({ studio, publishing, research });

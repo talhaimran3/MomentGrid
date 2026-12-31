@@ -270,3 +270,10 @@
   .mg-main :is(.mg-primary-button,.mg-secondary-button){min-height:44px;white-space:normal}
   .mg-main :is(.mg-ai-panel,.mg-dashboard-panel,.pub-panel){min-width:0;overflow-wrap:anywhere}
 }
+
+@keyframes mg-page-in {from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+.mg-page-enter{animation:mg-page-in .18s ease-out}
+.mg-app button,.mg-app a,.mg-app input,.mg-app select{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease}
+@media(prefers-reduced-motion:reduce){.mg-page-enter{animation:none}.mg-app button,.mg-app a,.mg-app input,.mg-app select{transition:none}}
+.mg-page-loading{margin:20px;padding:20px;color:inherit;border:1px solid color-mix(in srgb,currentColor 12%,transparent);border-radius:12px;animation:mg-page-in .18s ease-out}
+@media(prefers-reduced-motion:reduce){.mg-page-loading{animation:none}}

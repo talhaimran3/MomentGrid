@@ -44,7 +44,7 @@ test('11th project can save, workspace-wide quota rejects new reservations, and 
     studioProject: {
       findMany: async ({where}) => where ? projects.filter(p=>p.owner===where.owner) : projects,
       findFirst: async ({where}) => projects.find(p=>p.id===where.id && p.owner===where.owner),
-      create: async ({data}) => {const item={...data,assets:[],jobs:[]};projects.push(item);return item;},
+      create: async ({data}) => {const item={...data,assets:[],jobs:[],updatedAt:new Date()};projects.push(item);return item;},
       delete: async ({where}) => projects.splice(projects.findIndex(p=>p.id===where.id),1)
     },
     studioAsset:{findMany:async()=>[],create:async()=>{throw new Error('Upload reservation must not be created');}},

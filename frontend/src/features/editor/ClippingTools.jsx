@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { getAIUsage, approvedTaskChain } from '../../api/ai.js';
 import { rangesForInterval } from './studio-tools.js';
 
-export default function ClippingTools({ assets, clips, selectedId, onSelect, onAddRanges, onExport, onScenes, onMoments, onRankSelected, busy, job, jobs = [], onCancel, onError, momentsOnly = false }) {
+export default function ClippingTools({ assets, clips, selectedId, onSelect, onAddRanges, onExport, onScenes, onMoments, onRankSelected, onSaveGroup, groups = [], sourceIdOverride, busy, editBusy = busy, job, jobs = [], onCancel, onError, momentsOnly = false }) {
   const videos = assets.filter(a => a.kind === 'video');
   const [sourceId, setSourceId] = useState('');
-  const source = videos.find(a => a.id === sourceId) || videos[0];
+  const source = videos.find(a => a.id === sourceId) || videos.find(a=>a.id===sourceIdOverride) || videos[0];
   const [start, setStart] = useState(0);
   const [end, setEnd] = useState(30);
   const [label, setLabel] = useState('');
   const [length, setLength] = useState(30);
+  const [targetGroup,setTargetGroup] = useState('');
   const [checked, setChecked] = useState([]);
   const [exportStyle, setExportStyle] = useState('styled');
   const [rights,setRights] = useState(false);
@@ -88,9 +89,9 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
       </div>}
       {!momentsOnly && <>
       <label>Clip name<input className="studio-input" maxLength={60} value={label} onChange={e => setLabel(e.target.value)}/></label>
-      <button className="studio-button studio-primary" disabled={!validRange || busy} onClick={() => add([{ start, end }])}>Add clip</button>
+      <button className="studio-button studio-primary" disabled={!validRange || editBusy} onClick={() => add([{ start, end }])}>Add clip</button>
       <label>Fixed clip length (seconds)<input className="studio-input" type="number" min="1" max="600" value={length} onChange={e => setLength(e.target.valueAsNumber)}/></label>
-      <button className="studio-button" disabled={!validRange || busy || !Number.isFinite(length) || length < 1 || Math.ceil((end-start)/length) > 20}
+      <button className="studio-button" disabled={!validRange || editBusy || !Number.isFinite(length) || length < 1 || Math.ceil((end-start)/length) > 20}
         onClick={() => add(rangesForInterval(start, end, length))}>Split range into clips</button>
       <button className="studio-button" disabled={!validRange || end-start < 1 || end-start > 600 || busy} onClick={() => onScenes({ sourceId: source.id, scanStart: start, scanEnd: end })}>Detect scenes in range</button>
       </>}
@@ -110,7 +111,7 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
         <input type="checkbox" checked={sceneIds.includes(index)} onChange={() => setSceneIds(previous => previous.includes(index) ? previous.filter(i => i !== index) : [...previous, index])}/>
         {scene.start.toFixed(1)} – {scene.end.toFixed(1)}s
       </label>)}
-      <button className="studio-button" disabled={!sceneIds.length || sceneIds.length > 20 || busy}
+      <button className="studio-button" disabled={!sceneIds.length || sceneIds.length > 20 || editBusy}
         onClick={() => { if (add(job.result.scenes.filter((_, index) => sceneIds.includes(index)))) setSceneIds([]); }}>Add selected scenes</button>
     </>}
     {momentActive && <div className="studio-tool-stack" role="status">
@@ -136,7 +137,7 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
         <button className="studio-button" onClick={() => setMomentIds(candidates.slice(0,20).map(candidate => candidate.id))}>Select up to 20</button>
         <button className="studio-button" onClick={() => setMomentIds([])}>Clear</button>
       </div>}
-      <button className="studio-button studio-primary" disabled={!momentIds.length || momentIds.length > 20 || busy} onClick={() => {
+      <button className="studio-button studio-primary" disabled={!momentIds.length || momentIds.length > 20 || editBusy} onClick={() => {
         if (add(candidates.filter(candidate => momentIds.includes(candidate.id)))) setMomentIds([]);
       }}>Add selected to timeline ({momentIds.length})</button>
     </div>}
@@ -156,7 +157,8 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
         <option value="styled">Edited clips</option><option value="original">Original framing & audio (trim only)</option>
       </select></label>
       <button className="studio-button studio-primary" disabled={busy || !chosen.length || chosen.length > 20 || (exportStyle === 'original' && chosen.some(id => assets.find(a => a.id === clips.find(c => c.id === id)?.assetId)?.kind !== 'video'))} onClick={() => onExport(chosen, exportStyle)}>Export selected ({chosen.length})</button>
-      <button className="studio-button" disabled={busy || !chosen.length || chosen.length > 20} onClick={() => onRankSelected(chosen)}>Use selected in Ranking Studio</button>
+      <button className="studio-button" disabled={editBusy || !chosen.length || chosen.length > 20} onClick={() => onRankSelected(chosen)}>Replace current timeline with selected ranks</button>
+      {onSaveGroup && <><label>Add selected clips to<select className="studio-input" value={targetGroup} onChange={e=>setTargetGroup(e.target.value)}><option value="">New ranking group</option>{groups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}</select></label><button className="studio-button" disabled={editBusy||!chosen.length||chosen.length>20} onClick={()=>onSaveGroup(chosen,targetGroup)}>Save selected to group ({chosen.length})</button></>}
       <button className="studio-button" disabled={busy || !selectedId || (exportStyle === 'original' && assets.find(a => a.id === clips.find(c => c.id === selectedId)?.assetId)?.kind !== 'video')} onClick={() => onExport([selectedId], exportStyle)}>Export current clip</button>
     </>}
   </div>;

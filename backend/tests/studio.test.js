@@ -279,7 +279,7 @@ test('Studio upload reservation, verification and batch job selection enforce li
   const doc = document();
   doc.assets = [doc.assets[0]];
   doc.tracks = [];
-  const item = { id:projectId, owner:'talhatlh3@gmail.com', document:doc, assets:[] };
+  const item = { id:projectId, owner:'talhatlh3@gmail.com', document:doc, assets:[], updatedAt:new Date() };
   const records = [];
   let head = null;
   let submitted;
@@ -288,7 +288,7 @@ test('Studio upload reservation, verification and batch job selection enforce li
     studioProject: {
       findMany: async () => [],
       findFirst: async ({where}) => where.owner===item.owner && where.id===item.id ? item : null,
-      update: async ({data}) => { item.document=data.document; }
+      updateMany: async ({data}) => { item.document=data.document;item.updatedAt=data.updatedAt;return {count:1}; }
     },
     studioAsset:{
       findMany:async()=>item.assets,
@@ -444,7 +444,7 @@ test('ranking visual analysis requires consent, owned ready sources and the save
   process.env.JWT_SECRET = 'test-secret-very-long-for-ranking-vision';
   const doc = document();
   doc.mode = 'Ranking Videos';
-  const item = { id: randomUUID(), owner: 'talhatlh3@gmail.com', document: doc,
+  const item = { id: randomUUID(), owner: 'talhatlh3@gmail.com', document: doc, updatedAt:new Date(),
     assets: [{ id: doc.assets[0].id, ready: true }] };
   const chain = [{ provider: 'gemini', model: 'gemini-3.1-flash-lite', dailyTokenLimit: null, dailyRequestLimit: null }];
   const queued = [];

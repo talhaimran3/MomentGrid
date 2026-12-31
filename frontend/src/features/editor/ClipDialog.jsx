@@ -52,6 +52,7 @@ export default function ClipDialog({ dialog, setDialog, clip, asset, job, busy, 
         {['failed', 'cancelled'].includes(job.state) && <button className="studio-button" onClick={() => change('jobId', null)}>Try again</button>}
       </div>}
       {!job && <button className="studio-button studio-primary" disabled={busy || !clip} onClick={onDownload}>Export & download</button>}
+      {running && <button className="studio-button" onClick={()=>setDialog(null)}>Minimize — continue editing</button>}
       {running && <small className="studio-muted">You can close this dialog and retrieve the file under Inspector → Export.</small>}
     </>}
   </dialog>;

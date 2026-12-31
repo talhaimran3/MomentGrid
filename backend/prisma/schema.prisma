@@ -149,6 +149,7 @@ model StudioAsset {
 model StudioJob {
   id        String @id
   projectId String
+  groupId   String?
   kind      String
   state     String @default("waiting")
   progress  Int @default(0)

@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, useRef } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import ResearchPage from "./features/research/ResearchPage.jsx";
 import AIModelsPage from "./features/settings/AIModelsPage.jsx";
 import AssistantPage from "./features/assistant/AssistantPage.jsx";
 import ConnectionsPage from "./features/settings/ConnectionsPage.jsx";
 import AppLayout from "./layouts/AppLayout.jsx";
-import Projects from "./features/dashboard/Projects.jsx";
+import JobTray from "./features/projects/JobTray.jsx";
+
 import Dashboard from "./features/dashboard/Dashboard.jsx";
 import WorkspaceSection, { pendingSections } from "./features/dashboard/WorkspaceSection.jsx";
 import { MediaLibrary, Processing, Approvals, WorkspaceSettings, Analytics, Planner } from "./features/dashboard/ProductionPages.jsx";
@@ -13,6 +14,7 @@ import PublishingPage from "./features/publishing/PublishingPage.jsx";
 
 import GitHubWorkspace from "./features/github/GitHubWorkspace.jsx";
 import { getSession, startGoogleSignIn, finishGoogleSignIn } from "./api/auth.js";
+const Projects = lazy(() => import('./features/dashboard/Projects.jsx'));
 const Automation = lazy(() => import('./features/automation/Automation.jsx'));
 const Studio = lazy(() => import('./features/editor/Studio.jsx'));
 
@@ -36,6 +38,19 @@ const authErrors = {
   insufficient_scopes:
     "The required YouTube read-only and upload permissions were not granted. Please connect again and approve both.",
 };
+
+function StudioEntry() {
+  const {search} = useLocation();
+  const params = new URLSearchParams(search);
+  const group = params.get('group');
+  const project = params.get('project');
+  const identity=useRef({project,group,key:project+':'+group});
+  // First save adds a project ID with replace; do not remount an unsaved editor.
+  if (identity.current.group!==group || (identity.current.project && identity.current.project!==project)) {
+    identity.current={project,group,key:project+':'+group};
+  } else identity.current.project=project;
+  return <Studio key={identity.current.key}/>;
+}
 
 function PublicNav({ authenticated, loading }) {
   return <header className="public-nav">
@@ -198,10 +213,10 @@ export default function App() {
         <Route path="/approvals" element={<AppLayout email={session.email}><Approvals /></AppLayout>} />
         <Route path="/research" element={<AppLayout email={session.email}><ResearchPage /></AppLayout>} />
         <Route path="/publishing" element={<AppLayout email={session.email}><PublishingPage /></AppLayout>} />
-        <Route path="/projects" element={<AppLayout email={session.email}><Projects /></AppLayout>} />
+        <Route path="/projects" element={<AppLayout email={session.email}><Suspense fallback={<p className="mg-page-loading" role="status">Loading projects…</p>}><Projects /></Suspense></AppLayout>} />
         <Route path="/assistant" element={<AppLayout email={session.email}><AssistantPage /></AppLayout>} />
         <Route path="/ai-models" element={<AppLayout email={session.email}><AIModelsPage /></AppLayout>} />
-        <Route path="/studio" element={<Suspense fallback={<p role="status">Loading Studio…</p>}><Studio /></Suspense>} />
+        <Route path="/studio" element={<Suspense fallback={<p className="mg-page-loading" role="status">Loading Studio…</p>}><StudioEntry /></Suspense>} />
         <Route
           path="/connections"
           element={<AppLayout email={session.email}><ConnectionsPage /></AppLayout>}
@@ -211,6 +226,7 @@ export default function App() {
           </>
         }
       </Routes>
+      {session.authenticated && <JobTray/>}
     </BrowserRouter>
   );
 }

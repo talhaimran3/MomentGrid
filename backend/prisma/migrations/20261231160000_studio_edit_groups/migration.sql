@@ -1,0 +1,1 @@
+ALTER TABLE "StudioJob" ADD COLUMN "groupId" TEXT;
