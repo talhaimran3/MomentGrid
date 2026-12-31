@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getAIProviders, getAIUsage, approvedTaskChain, searchResearchVideos,
-  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryProviders, getDiscoveryHistory, updateDiscoverySettings, addManualDiscovery
+  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryHistory
 } from '../../api/ai.js';
 import { AttemptHistory } from '../settings/AIUsageView.jsx';
 import '../settings/ai-models.css';
@@ -105,8 +105,6 @@ export default function ResearchPage() {
   const [region, setRegion] = useState('');
   const [minimumViews, setMinimumViews] = useState('0');
   const [verifiedOnly, setVerifiedOnly] = useState(true);
-  const [diagnostics, setDiagnostics] = useState(null);
-  const [diagnosticsError, setDiagnosticsError] = useState('');
   const [shortOnly, setShortOnly] = useState(false);
   const [videos, setVideos] = useState([]);
   const [checkedAt, setCheckedAt] = useState('');
@@ -125,7 +123,6 @@ export default function ResearchPage() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [routingError, setRoutingError] = useState('');
-  const [manual, setManual] = useState({ url: '', title: '', author: '', views: '', likes: '', comments: '', publishedAt: '' });
 
   async function loadChain() {
     setConsent(false);
@@ -144,31 +141,7 @@ export default function ResearchPage() {
     } catch (err) { setRoutingError(err.message); }
   }
 
-  async function refreshDiagnostics() {
-    try { setDiagnostics(await getDiscoveryProviders()); setDiagnosticsError(''); }
-    catch (err) { setDiagnosticsError(err.message); }
-  }
-
-  async function changeDiscoverySetting(key, value) {
-    try {
-      const next = await updateDiscoverySettings({ [key]: value }, csrf);
-      setDiagnostics(previous => previous ? { ...previous, settings: next } : previous);
-      await refreshDiagnostics();
-    } catch (err) { setDiagnosticsError(err.message); }
-  }
-
-  async function addManual(event) {
-    event.preventDefault();
-    try {
-      const data = await addManualDiscovery(manual, csrf);
-      setVideos(previous => [data.video, ...previous]);
-      setManual({ url: '', title: '', author: '', views: '', likes: '', comments: '', publishedAt: '' });
-      setError('Manual video added. Statistics are not API-verified.');
-    } catch (err) { setError(err.message); }
-  }
-
   useEffect(() => {
-    refreshDiagnostics();
     getAIProviders().then(data => setCsrf(data.csrfToken)).catch(err => setError(err.message));
     loadChain();
     refreshRuns();
@@ -227,7 +200,7 @@ export default function ResearchPage() {
       if (!topic.trim()) setTopic(filters.query.trim());
       setTab('discover');
     } catch (err) { setError(err.message); }
-    finally { setBusy(''); refreshDiagnostics(); }
+    finally { setBusy(''); }
   }
 
   function toggle(video) {
@@ -271,14 +244,14 @@ export default function ResearchPage() {
       <div>
         <span className="mg-research-eyebrow">IDEA DISCOVERY / CONTENT DEVELOPMENT</span>
         <h1>Research</h1>
-        <p>Discover public videos using verified platform statistics, shortlist ideas and prepare original content.</p>
+        <p>Discover YouTube videos, understand audience response and turn research into original content opportunities.</p>
       </div>
       <Link className="mg-secondary-button" to="/ai-models?tab=usage">AI models & usage ↗</Link>
     </header>
 
     <section className="mg-research-overview" aria-label="Research overview">
       <article><span>Videos discovered</span><strong>{number(discoveredCount)}</strong><small>{checkedAt ? 'Latest search results' : 'Run a YouTube search to begin'}</small></article>
-      <article><span>Shortlisted ideas</span><strong>{shortlist.length} <small>/ 25</small></strong><small>Saved in this page session</small></article>
+      <article><span>Shortlisted ideas</span><strong>{shortlist.length} <small>/ 25</small></strong><small>Temporary page shortlist</small></article>
       <article><span>Research runs</span><strong>{runs.length}</strong><small>Recent AI analyses</small></article>
       <article><span>In progress</span><strong>{activeRuns}</strong><small>Queued or running</small></article>
     </section>
@@ -298,35 +271,9 @@ export default function ResearchPage() {
     {routingError && <p className="mg-ai-error" role="alert">{routingError}</p>}
 
     {tab === 'discover' && <>
-      <section className="mg-ai-panel mg-discovery-providers">
-        <div className="mg-ai-section-heading">
-          <div><h2>Discovery providers</h2><p>Only authorized, validated sources are enabled.</p></div>
-          <button type="button" className="mg-secondary-button" onClick={refreshDiagnostics}>Refresh status</button>
-        </div>
-        {diagnosticsError && <p role="alert">{diagnosticsError}</p>}
-        {diagnostics && <>
-          <div className="mg-discovery-provider-grid">
-            {diagnostics.providers.map(provider => <article key={provider.id}>
-              <strong>{provider.name}</strong>
-              <span className={'mg-research-status ' + (provider.status === 'healthy' ? 'is-completed' : provider.enabled ? '' : 'is-failed')}>
-                {provider.enabled ? provider.status.replaceAll('-', ' ') : 'Disabled'}
-              </span>
-              <small>{provider.detail}</small>
-              {provider.checkedAt && <small>Last checked {new Date(provider.checkedAt).toLocaleString()}</small>}
-            </article>)}
-          </div>
-          <div className="mg-discovery-settings">
-            <strong>Optional providers</strong>
-            <label><input type="checkbox" checked={Boolean(diagnostics.settings?.apifyEnabled)} disabled={!diagnostics.settings?.apifyConfigured || !csrf} onChange={event => changeDiscoverySetting('apifyEnabled', event.target.checked)}/> Enable Apify TikTok discovery <small>{diagnostics.settings?.apifyConfigured ? 'configured' : 'APIFY_API_TOKEN missing'}</small></label>
-            <label><input type="checkbox" checked={Boolean(diagnostics.settings?.unofficialEnabled)} disabled={!csrf} onChange={event => changeDiscoverySetting('unofficialEnabled', event.target.checked)}/> Allow unofficial Instagram/TikTok adapters <small>off by default; original-post verification required</small></label>
-            <label><input type="checkbox" checked={Boolean(diagnostics.settings?.researchApiEnabled)} disabled={!diagnostics.settings?.researchApiConfigured || !csrf} onChange={event => changeDiscoverySetting('researchApiEnabled', event.target.checked)}/> TikTok Research API <small>{diagnostics.settings?.researchApiConfigured ? 'token configured' : 'not approved/configured'}</small></label>
-          </div>
-          <small>{diagnostics.requests} / {diagnostics.limit} MomentGrid search requests today · resets midnight Pacific time. Provider quota may be lower or shared with other apps.</small>
-        </>}
-      </section>
       <form className="mg-ai-panel mg-research-search-panel" onSubmit={search}>
         <div className="mg-ai-section-heading">
-          <div><span className="mg-research-panel-kicker">STEP 01 / DISCOVER</span><h2>Search YouTube</h2><p>Search public videos or channels using your connected YouTube Data API access.</p></div>
+          <div><span className="mg-research-panel-kicker">STEP 01 / DISCOVER</span><h2>Search YouTube</h2><p>Search public YouTube videos and channels using the official YouTube Data API.</p></div>
           <span className="mg-research-source-label">PUBLIC YOUTUBE DATA</span>
         </div>
         <div className="mg-research-search">
@@ -368,16 +315,6 @@ export default function ResearchPage() {
           <label className="mg-ai-check"><input type="checkbox" disabled={type === 'channel'} checked={verifiedOnly} onChange={event => setVerifiedOnly(event.target.checked)}/> Verified views and publication date only</label>
           <label className="mg-ai-check"><input type="checkbox" checked={shortOnly} onChange={event => setShortOnly(event.target.checked)}/> Up to 3 minutes (not a verified Shorts classification)</label>
           <small>Filters apply to each returned page; search is not exhaustive. Requests use your connected YouTube Data API quota.</small>
-        </div>
-      </form>
-      <form className="mg-ai-panel mg-research-search-panel" onSubmit={addManual}>
-        <div className="mg-ai-section-heading"><div><span className="mg-research-panel-kicker">MANUAL REVIEW</span><h2>Add Instagram or TikTok URL</h2><p>Open the original post in your browser and enter the visible statistics.</p></div><span className="mg-research-source-label">MANUAL BROWSER VERIFICATION</span></div>
-        <div className="mg-research-search">
-          <label className="mg-ai-field mg-research-query-field">Public URL<input value={manual.url} onChange={event => setManual({ ...manual, url: event.target.value })} placeholder="https://www.instagram.com/reel/..." required /></label>
-          <label className="mg-ai-field">Views<input inputMode="numeric" value={manual.views} onChange={event => setManual({ ...manual, views: event.target.value })} /></label>
-          <label className="mg-ai-field">Likes<input inputMode="numeric" value={manual.likes} onChange={event => setManual({ ...manual, likes: event.target.value })} /></label>
-          <label className="mg-ai-field">Comments<input inputMode="numeric" value={manual.comments} onChange={event => setManual({ ...manual, comments: event.target.value })} /></label>
-          <button type="submit" className="mg-primary-button" disabled={!csrf}>Add manual result</button>
         </div>
       </form>
 
@@ -427,7 +364,7 @@ export default function ResearchPage() {
         <Link className="mg-secondary-button" to="/studio?mode=AI%20Clipping" state={{name: topic || resultQuery}}>Open Clipping Studio ↗</Link>
         <small>Start a new project with your topic only. Import footage you own or have permission to reuse.</small>
       </div>}
-      <p className="mg-research-disclaimer">Shortlist items are stored in this page session only. They are reference material for your review; they are not automatically sent to AI, downloaded or reused.</p>
+      <p className="mg-research-disclaimer">Shortlist items are currently stored in this page session only. They are reference material for your review; they are not automatically sent to AI, downloaded or reused.</p>
     </section>}
 
     {tab === 'create' && <div className="mg-research-create-layout">
