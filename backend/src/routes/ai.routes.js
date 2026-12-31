@@ -9,7 +9,7 @@ import prisma from '../config/prisma.js';
 import { taskChain } from '../services/ai-task-routing.js';
 import { sameAIChain } from '../services/ai-chain-match.js';
 import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateChain, summarizeModelHealth } from '../services/ai-routing.js';
-import { searchVideos } from '../services/research.js';
+import { searchVideos, shortlistEvidence, shortlistPrompt } from '../services/research.js';
 import { discoveryDiagnostics, discoveryHistory, saveDiscoverySnapshots, purgeDiscovery, updateDiscoverySettings } from '../services/discovery.js';
 import { runAssistantTurn } from '../services/ai-chat.js';
 import { getMediaQueue } from '../queues/media.queue.js';
@@ -420,20 +420,36 @@ export function createAIRouter(env = process.env, service, db) {
   });
   router.post('/research/runs', async (req, res) => {
     if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid research request.' });
-    const { topic, notes = '', chain, consent, mode = 'strategy' } = req.body || {};
-    if (!['strategy','facts','optimization','planner'].includes(mode) || consent !== true || typeof topic !== 'string' || !topic.trim() || topic.length > 150 ||
+    const { topic, notes = '', chain, consent, mode = 'strategy', referenceIds = [] } = req.body || {};
+    if (!['strategy','facts','optimization','planner','shortlist'].includes(mode) || consent !== true || typeof topic !== 'string' || !topic.trim() || topic.length > 150 ||
       typeof notes !== 'string' || notes.length > 2500) return res.status(400).json({ error: 'Enter a topic and confirm sharing your notes with the approved chain.' });
     try {
       const entries = validateChain(chain);
       const policy = await getRoutingPolicy(store);
       if (!entries.length || !sameAIChain(entries, taskChain(policy, 'research'))) return res.status(409).json({ error: 'Refresh the saved fallback chain and review the approved models.' });
       const owner = req.user.email.toLowerCase();
+      let evidence = [];
+      if (mode === 'shortlist') {
+        if (!Array.isArray(referenceIds) || !referenceIds.length || referenceIds.length > 25 ||
+          new Set(referenceIds).size !== referenceIds.length || referenceIds.some(id => typeof id !== 'string' || id.length > 500)) {
+          return res.status(400).json({ error: 'Select between 1 and 25 distinct shortlisted references.' });
+        }
+        const records = await store.researchRecord.findMany({ where: { owner, shortlisted: true, videoId: { in: referenceIds } }, select: { videoId: true, observations: true } });
+        if (records.length !== referenceIds.length) return res.status(409).json({ error: 'The shortlist changed. Refresh and select references again.' });
+        evidence = shortlistEvidence(referenceIds.map(id => records.find(row => row.videoId === id)));
+        if (!evidence.some(row => Object.keys(row.observations).length) && !notes.trim()) {
+          return res.status(400).json({ error: 'Add original observations about the selected videos before analysis.' });
+        }
+        if (shortlistPrompt(topic.trim(), notes, evidence).length > 12000) return res.status(400).json({ error: 'Too many observations for one run. Select fewer references.' });
+      } else if (!Array.isArray(referenceIds) || referenceIds.length) {
+        return res.status(400).json({ error: 'Reference selection is only supported for shortlist analysis.' });
+      }
       const active = await store.researchRun.findFirst({ where: { owner, status: { in: ['queued', 'running'] } } });
       if (active) return res.status(409).json({ error: 'A research analysis is already queued or running. Check its status.' });
       const id = randomUUID();
-      await store.researchRun.create({ data: { id, owner, topic: topic.trim(), status: 'queued' } });
+      await store.researchRun.create({ data: { id, owner, topic: topic.trim(), mode, referenceIds, status: 'queued' } });
       try {
-        await getMediaQueue().add('research-analysis', { id, topic: topic.trim(), notes, chain: entries, mode }, { jobId: 'research-' + id, attempts: 1, removeOnComplete: true, removeOnFail: true });
+        await getMediaQueue().add('research-analysis', { id, topic: topic.trim(), notes, chain: entries, mode, evidence }, { jobId: 'research-' + id, attempts: 1, removeOnComplete: true, removeOnFail: true });
       } catch {
         await store.researchRun.updateMany({ where: { id }, data: { status: 'failed', error: 'Research queue unavailable.' } });
         return res.status(503).json({ error: 'Research queue unavailable. Check Redis and the media worker.' });
@@ -443,7 +459,10 @@ export function createAIRouter(env = process.env, service, db) {
   });
   router.get('/research/runs', async (req, res) => {
     try {
-      const runs = await store.researchRun.findMany({ where: { owner: req.user.email.toLowerCase() }, orderBy: { createdAt: 'desc' }, take: 15 });
+      const videoId = req.query.videoId;
+      if (videoId !== undefined && (typeof videoId !== 'string' || !videoId || videoId.length > 500)) return res.status(400).json({ error: 'Invalid reference filter.' });
+      const where = { owner: req.user.email.toLowerCase(), ...(videoId ? { mode: 'shortlist', referenceIds: { has: videoId } } : {}) };
+      const runs = await store.researchRun.findMany({ where, orderBy: { createdAt: 'desc' }, take: 15 });
       for (const run of runs) {
         if (!['queued', 'running'].includes(run.status) || Date.now() - new Date(run.updatedAt).getTime() < 120000) continue;
         try {
