@@ -121,6 +121,16 @@ export async function discoveryHistory(db, owner, videoId, now = new Date()) {
   });
 }
 
+// Read paths must not perform retention writes. Hide expired metadata even
+// when the background cleanup has not completed.
+export function stripExpiredResearchVideo(video, now = new Date()) {
+  if (!video || video.platform !== 'youtube' || video.verification === 'expired') return video;
+  const checked = Date.parse(video.checkedAt);
+  const cutoff = now.getTime() - RETENTION_DAYS * DAY;
+  if (Number.isFinite(checked) && checked > cutoff && checked <= now.getTime()) return video;
+  return { id: video.id, platform: 'youtube', verification: 'expired' };
+}
+
 export async function purgeDiscovery(db, now = new Date()) {
   const cutoff = new Date(now.getTime() - RETENTION_DAYS * DAY);
   await db.discoverySnapshot.deleteMany({ where: { checkedAt: { lte: cutoff } } });
@@ -133,12 +143,11 @@ export async function purgeDiscovery(db, now = new Date()) {
     });
     for (const record of records) {
       const video = record.video;
-      if (video.verification === 'expired') continue;
-      const checked = Date.parse(video.checkedAt);
-      if (Number.isFinite(checked) && checked > cutoff.getTime() && checked <= now.getTime()) continue;
+      const clean = stripExpiredResearchVideo(video, now);
+      if (clean === video) continue;
       await db.researchRecord.updateMany({
         where: { owner: record.owner, videoId: record.videoId, video: { equals: video } },
-        data: { video: { id: record.videoId, platform: 'youtube', verification: 'expired' }, updatedAt: record.updatedAt }
+        data: { video: clean, updatedAt: record.updatedAt }
       });
     }
   }
