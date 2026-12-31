@@ -309,3 +309,13 @@ model DiscoverySnapshot {
   @@id([owner, videoId, checkedAt])
   @@index([checkedAt])
 }
+
+model ResearchRecord {
+  owner String
+  videoId String
+  video Json
+  shortlisted Boolean @default(false)
+  updatedAt DateTime @updatedAt
+  @@id([owner, videoId])
+  @@index([updatedAt])
+}
