@@ -57,16 +57,16 @@ function VideoCard({ video, selected, disabled, onToggle }) {
         onClick={() => onToggle(video)} disabled={disabled}>
         {selected ? 'Remove from shortlist' : '＋ Add to shortlist'}
       </button>
-      <button type="button" className="mg-secondary-button" onClick={showHistory} disabled={historyBusy || video.verification === 'manual-browser'}>
+      <button type="button" className="mg-secondary-button" onClick={showHistory} disabled={historyBusy}>
         {historyBusy ? 'Loading…' : snapshots ? 'Hide statistics history' : 'Statistics history'}
       </button>
       {historyError && <small role="alert">{historyError}</small>}
       {snapshots && <div className="mg-discovery-history">
-        <small>Raw YouTube snapshots · last 7 days</small>
+        <small>Recorded snapshots · last 7 days</small>
         {snapshots.length ? snapshots.map(item => <div key={item.checkedAt}>
           <small>{new Date(item.checkedAt).toLocaleString()}</small>
           <span>{number(item.views)} views · {number(item.likes)} likes · {number(item.comments)} comments</span>
-        </div>) : <small>No verified snapshots yet.</small>}
+        </div>) : <small>No recorded snapshots yet.</small>}
       </div>}
     </div>
   </article>;
@@ -242,7 +242,7 @@ export default function ResearchPage() {
   const visible = (tab === 'shortlist' ? shortlist : [...manualVideos, ...videos]).filter(video => (platform === 'all' || (video.platform || 'youtube') === platform)).filter(video =>
     !shortOnly || (durationSeconds(video.duration) !== null && durationSeconds(video.duration) <= 180)
   );
-  const discoveredCount = submitted?.type === 'channel' ? channels.length : videos.length;
+  const discoveredCount = submitted?.type === 'channel' ? channels.length : manualVideos.length + videos.length;
   const activeRuns = runs.filter(active).length;
   const tabs = [
     { id: 'discover', label: 'Discover', detail: 'Find videos and channels', count: discoveredCount || null },
@@ -256,7 +256,7 @@ export default function ResearchPage() {
       <div>
         <span className="mg-research-eyebrow">IDEA DISCOVERY / CONTENT DEVELOPMENT</span>
         <h1>Research</h1>
-        <p>Discover YouTube videos, understand audience response and turn research into original content opportunities.</p>
+        <p>Discover public videos across YouTube, Instagram and TikTok, review performance evidence and prepare original content.</p>
       </div>
       <Link className="mg-secondary-button" to="/ai-models?tab=usage">AI models & usage ↗</Link>
     </header>
