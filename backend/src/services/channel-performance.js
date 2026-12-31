@@ -30,12 +30,12 @@ export async function channelPerformance(connection, makeClients = clients) {
     const from = start.toISOString().slice(0, 10);
     const to = end.toISOString().slice(0, 10);
     try {
-      const report = await analytics.reports.query({ ids: 'channel==' + channel.id, startDate: from, endDate: to, metrics: 'views,estimatedMinutesWatched,averageViewDuration', dimensions: 'day', sort: 'day' }, options);
+      const report = await analytics.reports.query({ ids: 'channel==MINE', startDate: from, endDate: to, metrics: 'views,estimatedMinutesWatched,averageViewDuration', dimensions: 'day', sort: 'day' }, options);
       result.report = { from, to, columns: report.data.columnHeaders || [], rows: report.data.rows || [] };
     } catch { result.reportError = 'Detailed Analytics unavailable. Enable the YouTube Analytics API or reconnect with read-only permission.'; }
     try {
       const videos = await analytics.reports.query({
-        ids:'channel==' + channel.id,startDate:from,endDate:to,
+        ids:'channel==MINE',startDate:from,endDate:to,
         metrics:'views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage',
         dimensions:'video',sort:'-views',maxResults:50
       }, options);

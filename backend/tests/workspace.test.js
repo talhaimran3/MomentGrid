@@ -73,7 +73,7 @@ test('authorized analytics requests only the verified channel and displays raw r
   const result = await channelPerformance(connection,async()=>({
     youtube:{channels:{list:async()=>({data:{items:[{id:'mine'}]}})}},
     analytics:{reports:{query:async(body)=>{
-      assert.equal(body.ids,'channel==mine');
+      assert.equal(body.ids,'channel==MINE');
       assert.equal(body.dimensions,'day');
       return {data:{columnHeaders:[{name:'day'},{name:'views'}],rows:[['2026-12-28',7]]}};
     }}}
