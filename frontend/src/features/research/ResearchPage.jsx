@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getAIProviders, getAIUsage, approvedTaskChain, searchResearchVideos,
-  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryHistory, addManualDiscovery
+  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryHistory, addManualDiscovery, getResearchLibrary, saveResearchShortlist
 } from '../../api/ai.js';
 import { AttemptHistory } from '../settings/AIUsageView.jsx';
 import '../settings/ai-models.css';
@@ -155,6 +155,10 @@ export default function ResearchPage() {
 
   useEffect(() => {
     getAIProviders().then(data => setCsrf(data.csrfToken)).catch(err => setError(err.message));
+    getResearchLibrary().then(({ records }) => {
+      setManualVideos(records.map(record => record.video));
+      setShortlist(records.filter(record => record.shortlisted).map(record => record.video));
+    }).catch(err => setError(err.message));
     loadChain();
     refreshRuns();
   }, []);
@@ -215,10 +219,13 @@ export default function ResearchPage() {
     finally { setBusy(''); }
   }
 
-  function toggle(video) {
-    setShortlist(previous => previous.some(item => item.id === video.id)
-      ? previous.filter(item => item.id !== video.id)
-      : [...previous, video].slice(0, 25));
+  async function toggle(video) {
+    const shortlisted = !shortlist.some(item => item.id === video.id);
+    if (shortlisted && shortlist.length >= 25) return;
+    try {
+      await saveResearchShortlist({ videoId: video.id, shortlisted }, csrf);
+      setShortlist(previous => shortlisted ? [...previous.filter(item => item.id !== video.id), video] : previous.filter(item => item.id !== video.id));
+    } catch (err) { setError(err.message); }
   }
 
   async function analyze(event) {
@@ -239,7 +246,7 @@ export default function ResearchPage() {
     finally { setBusy(''); }
   }
 
-  const visible = (tab === 'shortlist' ? shortlist : [...manualVideos, ...videos]).filter(video => (platform === 'all' || (video.platform || 'youtube') === platform)).filter(video =>
+  const visible = (tab === 'shortlist' ? shortlist : [...videos, ...manualVideos.filter(item => !videos.some(video => video.id === item.id))]).filter(video => (platform === 'all' || (video.platform || 'youtube') === platform)).filter(video =>
     !shortOnly || (durationSeconds(video.duration) !== null && durationSeconds(video.duration) <= 180)
   );
   const discoveredCount = submitted?.type === 'channel' ? channels.length : manualVideos.length + videos.length;
@@ -263,7 +270,7 @@ export default function ResearchPage() {
 
     <section className="mg-research-overview" aria-label="Research overview">
       <article><span>Videos discovered</span><strong>{number(discoveredCount)}</strong><small>{checkedAt ? 'Latest search results' : 'Run a YouTube search to begin'}</small></article>
-      <article><span>Shortlisted ideas</span><strong>{shortlist.length} <small>/ 25</small></strong><small>Temporary page shortlist</small></article>
+      <article><span>Shortlisted ideas</span><strong>{shortlist.length} <small>/ 25</small></strong><small>Saved shortlist</small></article>
       <article><span>Research runs</span><strong>{runs.length}</strong><small>Recent AI analyses</small></article>
       <article><span>In progress</span><strong>{activeRuns}</strong><small>Queued or running</small></article>
     </section>
