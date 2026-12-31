@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getAIProviders, getAIUsage, approvedTaskChain, searchResearchVideos,
-  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryHistory, addManualDiscovery, getResearchLibrary, saveResearchShortlist
+  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryHistory, addManualDiscovery, getResearchLibrary, saveResearchShortlist, saveResearchObservations
 } from '../../api/ai.js';
+import CreativePatterns, { observationBrief } from './CreativePatterns.jsx';
+import ApifyReview from './ApifyReview.jsx';
 import { AttemptHistory } from '../settings/AIUsageView.jsx';
 import '../settings/ai-models.css';
 import './research.css';
@@ -44,9 +46,9 @@ function VideoCard({ video, selected, disabled, onToggle }) {
       <span>{durationLabel(video.duration)}</span>
     </a>
     <div className="mg-research-video-content">
-      <a className="mg-research-title" href={video.url || 'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">{video.title}</a>
+      <a className="mg-research-title" href={video.url || 'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">{video.title || 'Saved video reference'}</a>
       <small>{video.channel || video.author} · {video.publishedAt ? new Date(video.publishedAt).toLocaleDateString() : 'Date unavailable'}</small>
-      <small className="mg-discovery-provenance">{video.verification === 'manual-browser' ? 'User-entered · manual browser review' : video.verification === 'official' ? 'Official API · views and date verified' : 'Official API · incomplete statistics'}
+      <small className="mg-discovery-provenance">{video.verification === 'expired' ? 'API metadata expired · search again to refresh' : video.verification === 'manual-browser' ? 'User-entered · manual browser review' : video.verification === 'official' ? 'Official API · views and date verified' : 'Official API · incomplete statistics'}
         {video.checkedAt && ' · ' + new Date(video.checkedAt).toLocaleString()}</small>
       <div className="mg-research-metrics">
         <span><strong>{number(video.views)}</strong><small>Views</small></span>
@@ -97,6 +99,8 @@ function RunStatus({ status }) {
 export default function ResearchPage() {
   const [manual, setManual] = useState({ url: '', title: '', author: '', views: '', likes: '', comments: '', publishedAt: '' });
   const [manualVideos, setManualVideos] = useState([]);
+  const [records, setRecords] = useState([]);
+  const [reviewed, setReviewed] = useState(false);
   const [platform, setPlatform] = useState('all');
   const [type, setType] = useState('video');
   const [channels, setChannels] = useState([]);
@@ -127,12 +131,40 @@ export default function ResearchPage() {
   const [error, setError] = useState('');
   const [routingError, setRoutingError] = useState('');
 
+  async function refreshLibrary() {
+    const { records: saved } = await getResearchLibrary();
+    setRecords(saved);
+    setManualVideos(saved.map(record => record.video));
+    setShortlist(saved.filter(record => record.shortlisted).map(record => record.video));
+  }
+
+  async function saveObservations(videoId, observations) {
+    const result = await saveResearchObservations({ videoId, observations }, csrf);
+    setRecords(old => old.map(row => row.videoId === videoId ? { ...row, observations: result.observations } : row));
+  }
+
+  function preparePatterns(brief) {
+    setTopic(topic || resultQuery);
+    setNotes(brief.slice(0, 2500));
+    setMode('optimization');
+    setConsent(false);
+    setTab('create');
+  }
+
+  function studioPlan(draft = '') {
+    const observationText = observationBrief(records.filter(row => row.shortlisted));
+    return { name: (draft ? run.topic : topic || resultQuery || 'Research project').slice(0, 80),
+      researchBrief: (draft || observationText).slice(0, 20000) };
+  }
+
   async function addManual(event) {
     event.preventDefault();
     setError('');
     try {
-      const { video } = await addManualDiscovery(manual, csrf);
-      setManualVideos(previous => [video, ...previous.filter(item => item.id !== video.id)]);
+      await addManualDiscovery({ ...manual, reviewed }, csrf);
+      setReviewed(false);
+      await refreshLibrary();
+      setTab('library');
     } catch (err) { setError(err.message); }
   }
 
@@ -155,10 +187,7 @@ export default function ResearchPage() {
 
   useEffect(() => {
     getAIProviders().then(data => setCsrf(data.csrfToken)).catch(err => setError(err.message));
-    getResearchLibrary().then(({ records }) => {
-      setManualVideos(records.map(record => record.video));
-      setShortlist(records.filter(record => record.shortlisted).map(record => record.video));
-    }).catch(err => setError(err.message));
+    refreshLibrary().catch(err => setError(err.message));
     loadChain();
     refreshRuns();
   }, []);
@@ -215,6 +244,7 @@ export default function ResearchPage() {
       setResultQuery(filters.query.trim());
       if (!topic.trim()) setTopic(filters.query.trim());
       setTab('discover');
+      await refreshLibrary();
     } catch (err) { setError(err.message); }
     finally { setBusy(''); }
   }
@@ -224,7 +254,7 @@ export default function ResearchPage() {
     if (shortlisted && shortlist.length >= 25) return;
     try {
       await saveResearchShortlist({ videoId: video.id, shortlisted }, csrf);
-      setShortlist(previous => shortlisted ? [...previous.filter(item => item.id !== video.id), video] : previous.filter(item => item.id !== video.id));
+      await refreshLibrary();
     } catch (err) { setError(err.message); }
   }
 
@@ -246,14 +276,16 @@ export default function ResearchPage() {
     finally { setBusy(''); }
   }
 
-  const visible = (tab === 'shortlist' ? shortlist : [...videos, ...manualVideos.filter(item => !videos.some(video => video.id === item.id))]).filter(video => (platform === 'all' || (video.platform || 'youtube') === platform)).filter(video =>
+  const visible = tab === 'shortlist' ? shortlist : tab === 'library' ? manualVideos.filter(video => platform === 'all' || (video.platform || 'youtube') === platform) : videos.filter(video =>
     !shortOnly || (durationSeconds(video.duration) !== null && durationSeconds(video.duration) <= 180)
   );
-  const discoveredCount = submitted?.type === 'channel' ? channels.length : manualVideos.length + videos.length;
+  const discoveredCount = submitted?.type === 'channel' ? channels.length : videos.length;
   const activeRuns = runs.filter(active).length;
   const tabs = [
     { id: 'discover', label: 'Discover', detail: 'Find videos and channels', count: discoveredCount || null },
+    { id: 'library', label: 'Library', detail: 'Saved references', count: records.length },
     { id: 'shortlist', label: 'Shortlist', detail: 'Save ideas to review', count: shortlist.length },
+    { id: 'patterns', label: 'Patterns', detail: 'Review creative choices' },
     { id: 'create', label: 'Create with AI', detail: 'Prepare original content' },
     { id: 'history', label: 'History', detail: 'Previous research runs', count: runs.length || null }
   ];
@@ -337,19 +369,16 @@ export default function ResearchPage() {
         </div>
       </form>
 
-      <form className="mg-ai-panel" onSubmit={addManual}>
+      <ApifyReview onReview={url => { setManual({ url, title: '', author: '', views: '', likes: '', comments: '', publishedAt: '' }); setReviewed(false); document.getElementById('manual-research')?.scrollIntoView({ behavior: 'smooth' }); }}/>
+      <form id="manual-research" className="mg-ai-panel" onSubmit={addManual}>
         <h2>Add Instagram or TikTok post</h2>
         <p>Review the original public post and enter its visible statistics. These are not API verified.</p>
         {Object.keys(manual).map(key => <label className="mg-ai-field" key={key}>{key}
-          <input type={key === 'publishedAt' ? 'date' : key === 'url' ? 'url' : 'text'} required={key === 'url'} value={manual[key]} onChange={event => setManual(previous => ({ ...previous, [key]: event.target.value }))}/>
+          <input type={key === 'publishedAt' ? 'date' : key === 'url' ? 'url' : 'text'} required={key === 'url' || key === 'views'} value={manual[key]} onChange={event => { setManual(previous => ({ ...previous, [key]: event.target.value })); setReviewed(false); }}/>
         </label>)}
-        <button className="mg-primary-button" disabled={!csrf}>Add research result</button>
+        <label className="mg-ai-check"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)}/> I checked the original public post and entered its visible whole-number statistics.</label>
+        <button className="mg-primary-button" disabled={!csrf || !reviewed}>Add research result</button>
       </form>
-      <label className="mg-ai-field">Platform
-        <select value={platform} onChange={event => setPlatform(event.target.value)}>
-          <option value="all">All platforms</option><option value="youtube">YouTube</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option>
-        </select>
-      </label>
       <section className="mg-ai-panel mg-research-results-panel">
         <div className="mg-ai-section-heading">
           <div><span className="mg-research-panel-kicker">RESULTS</span><h2>{submitted ? 'Search results' : 'Start with a topic'}</h2>
@@ -375,6 +404,21 @@ export default function ResearchPage() {
       </section>
     </>}
 
+    {tab === 'library' && <section className="mg-ai-panel mg-research-results-panel">
+      <h2>Research library</h2><p>Saved references, separate from the current search. API statistics expire after seven days.</p>
+      <label className="mg-ai-field">Platform
+        <select value={platform} onChange={event => setPlatform(event.target.value)}>
+          <option value="all">All platforms</option><option value="youtube">YouTube</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option>
+        </select>
+      </label>
+      {visible.length ? <div className="mg-research-videos">{visible.map(video =>
+        <VideoCard key={video.id} video={video} selected={shortlist.some(item => item.id === video.id)}
+          disabled={shortlist.length >= 25 && !shortlist.some(item => item.id === video.id)} onToggle={toggle}/>
+      )}</div> : <p>No saved references for this platform.</p>}
+    </section>}
+    {tab === 'patterns' && <CreativePatterns records={records.filter(row => row.shortlisted)} csrf={csrf}
+      onSave={saveObservations} onPrepare={preparePatterns}/>}
+
     {tab === 'shortlist' && <section className="mg-ai-panel mg-research-results-panel">
       <div className="mg-ai-section-heading">
         <div><span className="mg-research-panel-kicker">STEP 02 / REVIEW</span><h2>Your shortlist</h2>
@@ -382,7 +426,7 @@ export default function ResearchPage() {
         </div>
         <div className="mg-ai-actions">
           <button type="button" className="mg-secondary-button" onClick={() => setTab('discover')}>← Back to discovery</button>
-          <button type="button" className="mg-primary-button" disabled={!shortlist.length} onClick={() => { setTopic(topic || resultQuery); setTab('create'); }}>Prepare content brief →</button>
+          <button type="button" className="mg-primary-button" disabled={!shortlist.length} onClick={() => { setTab('patterns'); }}>Review creative patterns →</button>
         </div>
       </div>
       {shortlist.length > 0 ? <div className="mg-research-videos">{visible.map(video =>
@@ -392,11 +436,11 @@ export default function ResearchPage() {
         <button type="button" className="mg-primary-button" onClick={() => setTab('discover')}>Discover videos</button>
       </div>}
       {shortlist.length > 0 && <div className="mg-ai-actions">
-        <Link className="mg-secondary-button" to="/studio?mode=Ranking%20Videos" state={{name: topic || resultQuery}}>Open Ranking Studio ↗</Link>
-        <Link className="mg-secondary-button" to="/studio?mode=AI%20Clipping" state={{name: topic || resultQuery}}>Open Clipping Studio ↗</Link>
-        <small>Start a new project with your topic only. Import footage you own or have permission to reuse.</small>
+        <Link className="mg-secondary-button" to="/studio?mode=Ranking%20Videos" state={studioPlan()}>Open Ranking Studio ↗</Link>
+        <Link className="mg-secondary-button" to="/studio?mode=AI%20Clipping" state={studioPlan()}>Open Clipping Studio ↗</Link>
+        <small>Start a new project with your topic and original creative observations. Import footage you own or have permission to reuse.</small>
       </div>}
-      <p className="mg-research-disclaimer">Shortlist items are currently stored in this page session only. They are reference material for your review; they are not automatically sent to AI, downloaded or reused.</p>
+      <p className="mg-research-disclaimer">Shortlist items are saved in your research library. They are reference material for your review; they are not automatically sent to AI, downloaded or reused.</p>
     </section>}
 
     {tab === 'create' && <div className="mg-research-create-layout">
@@ -472,7 +516,9 @@ export default function ResearchPage() {
           {run.result && <><div className="mg-research-output">{run.result}</div>
             <p className="mg-research-disclaimer">AI-generated suggestions, not verified performance data. Review facts and originality before production.</p>
             <div className="mg-ai-actions"><Link to="/planner" state={{ title: run.topic, draft: run.result }}>Review in Content Planner ↗</Link>
-              <Link to="/studio">Open Studio ↗</Link></div></>}
+              <Link to="/studio?mode=Ranking%20Videos" state={studioPlan(run.result)}>Open Ranking Studio ↗</Link>
+              <Link to="/studio?mode=AI%20Clipping" state={studioPlan(run.result)}>Open Clipping Studio ↗</Link>
+              <Link to="/studio?mode=Faceless%20Content" state={studioPlan(run.result)}>Open Faceless Studio ↗</Link></div></>}
           {!run.result && !run.error && !active(run) && <p className="mg-ai-empty">This run has no generated result.</p>}
         </> : <div className="mg-research-empty"><span>↗</span><strong>Select a research run</strong><p>Choose an item from your history to inspect its status, model attempts and generated result.</p></div>}
       </section>
