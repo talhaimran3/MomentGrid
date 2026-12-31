@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <title data-rh="true">rankter — Ranking Video Maker</title>
+    <meta data-rh="true" name="description" content="Make a Top 5 or Top 10 ranking video in your browser. Upload clips, rank them, add a bold title, and export a vertical 1080×1920 MP4. Free and private.">
+    <meta data-rh="true" name="keywords" content="countdown video maker, top 5 video, top 10 video, ranked video, tiktok countdown, reels maker, video ranking tool">
+    <meta data-rh="true" name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+    <meta data-rh="true" property="og:type" content="website">
+    <meta data-rh="true" property="og:site_name" content="rankter">
+    <meta data-rh="true" property="og:title" content="rankter — Make ranking videos in your browser">
+    <meta data-rh="true" property="og:description" content="Upload clips, drag to rank them, style a title, and export a vertical MP4 with overlays burned in. Free and fully client-side.">
+    <meta data-rh="true" property="og:url" content="https://rankter.app/">
+    <meta data-rh="true" property="og:locale" content="en">
+    <meta data-rh="true" property="og:image" content="https://rankter.app/og-image.png">
+    <meta data-rh="true" property="og:image:width" content="1200">
+    <meta data-rh="true" property="og:image:height" content="630">
+    <meta data-rh="true" property="og:image:type" content="image/png">
+    <meta data-rh="true" property="og:image:alt" content="rankter — Make ranking videos in your browser">
+    <meta data-rh="true" name="twitter:card" content="summary_large_image">
+    <meta data-rh="true" name="twitter:title" content="rankter — Make ranking videos in your browser">
+    <meta data-rh="true" name="twitter:description" content="Upload clips, drag to rank them, style a title, and export a vertical MP4 with overlays burned in. Free and fully client-side.">
+    <meta data-rh="true" name="twitter:image" content="https://rankter.app/og-image.png">
+    <meta data-rh="true" name="twitter:image:alt" content="rankter — Make ranking videos in your browser">
+    <link data-rh="true" rel="canonical" href="https://rankter.app/">
+    <link data-rh="true" rel="alternate" hreflang="en" href="https://rankter.app/">
+    <link data-rh="true" rel="alternate" hreflang="es" href="https://rankter.app/es/">
+    <link data-rh="true" rel="alternate" hreflang="pt" href="https://rankter.app/pt/">
+    <link data-rh="true" rel="alternate" hreflang="de" href="https://rankter.app/de/">
+    <link data-rh="true" rel="alternate" hreflang="fr" href="https://rankter.app/fr/">
+    <link data-rh="true" rel="alternate" hreflang="it" href="https://rankter.app/it/">
+    <link data-rh="true" rel="alternate" hreflang="x-default" href="https://rankter.app/">
+    <script data-rh="true" type="application/ld+json">
+        {
+            "@context": "https://schema.org",
+            "@type": "WebApplication",
+            "name": "rankter",
+            "description": "Make a Top 5 or Top 10 ranking video in your browser. Upload clips, rank them, add a bold title, and export a vertical 1080×1920 MP4. Free and private.",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Web",
+            "url": "https://rankter.app/",
+            "inLanguage": "en",
+            "browserRequirements": "Requires a Chromium-based browser with WebCodecs.",
+            "offers": {
+                "@type": "Offer",
+                "price": "0",
+                "priceCurrency": "USD"
+            }
+        }
+    </script>
+    <script data-rh="true" type="application/ld+json">
+        {
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            "inLanguage": "en",
+            "mainEntity": [{
+                "@type": "Question",
+                "name": "Are my videos uploaded anywhere?",
+                "acceptedAnswer": {
+                    "@type": "Answer",
+                    "text": "No. All video processing happens locally in your browser using WebCodecs — nothing is ever uploaded."
+                }
+            }, {
+                "@type": "Question",
+                "name": "What format is the exported video?",
+                "acceptedAnswer": {
+                    "@type": "Answer",
+                    "text": "A vertical 1080×1920 MP4 at 30fps with H.264 video and AAC audio — perfect for TikTok, Instagram Reels and YouTube Shorts."
+                }
+            }, {
+                "@type": "Question",
+                "name": "Which browsers are supported?",
+                "acceptedAnswer": {
+                    "@type": "Answer",
+                    "text": "Any Chromium-based browser with WebCodecs, such as Google Chrome or Microsoft Edge. Safari and Firefox are not yet supported for export."
+                }
+            }, {
+                "@type": "Question",
+                "name": "Is it free?",
+                "acceptedAnswer": {
+                    "@type": "Answer",
+                    "text": "Yes. rankter is free and runs entirely in your browser. Exports carry no forced watermark — you can add your own optional watermark text if you want one."
+                }
+            }]
+        }
+    </script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0d0d12">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
+    <link rel="shortcut icon" href="/favicon.svg">
+    <link rel="apple-touch-icon" href="/icon-192.png">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <!-- Per-language <title>, meta, hreflang, OG and JSON-LD are injected by <Seo> at build time. -->
+
+    <!-- Google Analytics (GA4). Present on every pre-rendered page via this template.
+         GA4 enhanced measurement tracks SPA route changes (History API) automatically.
+         Consent Mode v2: storage is denied by default in the EEA, UK and Switzerland
+         (GA4 sends cookieless pings only) until the consent message — Google's
+         Privacy & messaging CMP, loaded with AdSense — records a choice. Granted
+         elsewhere. Must run before any 'config' call. -->
+    <script async="" src="https://www.googletagmanager.com/gtag/js?id=G-6NTYKK569D"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+
+        function gtag() {
+            dataLayer.push(arguments);
+        }
+        gtag('consent', 'default', {
+            ad_storage: 'denied',
+            ad_user_data: 'denied',
+            ad_personalization: 'denied',
+            analytics_storage: 'denied',
+            wait_for_update: 500,
+            region: [
+                'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE',
+                'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE',
+                'IS', 'LI', 'NO', 'GB', 'CH',
+            ],
+        });
+        gtag('consent', 'default', {
+            ad_storage: 'granted',
+            ad_user_data: 'granted',
+            ad_personalization: 'granted',
+            analytics_storage: 'granted',
+        });
+        gtag('js', new Date());
+        gtag('config', 'G-6NTYKK569D');
+    </script>
+    <script type="module" crossorigin="" src="/assets/app-GWmrOwJp.js"></script>
+    <link rel="stylesheet" crossorigin="" href="/assets/app-T8KQSgVk.css">
+    <meta name="google-adsense-account" content="ca-pub-2287450783611738">
+    <script async="" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2287450783611738" crossorigin="anonymous"></script>
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-400-normal-BMzJvInZ.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-400-normal-Dvx59UGC.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-400-normal-CM4qok81.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-400-normal-DuX9RsAR.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-400-normal-DHb3EETF.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-400-normal-D7E_mLGF.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-400-normal-CMDvPJRp.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-400-normal-C-X6QNXX.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-400-normal-PaqtzbVb.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-400-normal-8tf8FM3T.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-500-normal-B1OEZity.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-500-normal-CNwnNrRC.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-500-normal-GeMIHyWm.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-500-normal-DyxYGEtJ.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-500-normal-DCXiE_xi.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-500-normal-DaZ8i3XM.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-500-normal-dm74KBQw.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-500-normal-EtoS1VaI.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-500-normal-BYYD-dBL.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-500-normal-DMZssgOp.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-600-normal-DvRl3Mj-.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-600-normal-It4mZcQk.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-600-normal-BoRV6lzK.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-600-normal-CF2i9ZRY.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-600-normal-C1J5PCl_.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-600-normal-lA7a_7Ok.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-600-normal-_gBojHdJ.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-600-normal-u5Pl7hTU.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-600-normal-4f0koTD-.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-600-normal-BqgrALkZ.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-700-normal-Dw_fZAg2.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-700-normal-7JNVKxyl.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-700-normal-CHUG9PD8.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-700-normal-DyfsrCpP.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-700-normal-CUqMx5-1.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-700-normal-pt65Fn2Z.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-700-normal-DYOwVNan.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-700-normal-eVCcYqtJ.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-700-normal-BZp_XxE4.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-700-normal-DGRFkw-m.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-800-normal-AvdZ5mAV.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-cyrillic-800-normal-BuEMjQU-.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-800-normal-CDvU698_.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-greek-800-normal-Bw-67qu9.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-800-normal-ClPWri-A.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-vietnamese-800-normal-bvg7iBCV.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-800-normal-DdFx7KEb.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-ext-800-normal-BQAQsuQc.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-800-normal-BfWYOv1c.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-800-normal-uHUdIJgA.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-cyrillic-ext-400-normal-xuaO2J-f.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-cyrillic-ext-400-normal-DMdlQ8Kv.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-cyrillic-400-normal-BSMlKf0J.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-cyrillic-400-normal-CEL4l2ZJ.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-vietnamese-400-normal-BulugwFq.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-vietnamese-400-normal-DDuiU_S-.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-latin-ext-400-normal-BmRBH3aV.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-latin-ext-400-normal-D3D2R8hC.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-latin-400-normal-DMJ8VG8y.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-latin-400-normal-CvHOgSBP.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-cyrillic-ext-500-normal-BqneJy0T.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-cyrillic-ext-500-normal-BIfNGwUT.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-cyrillic-500-normal-Bq9vWWag.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-cyrillic-500-normal-Ael50iVv.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-vietnamese-500-normal-DZ4AoWbu.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-vietnamese-500-normal-C8zxqsMH.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-latin-ext-500-normal-CAhNIIs5.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-latin-ext-500-normal-CZ70TYgx.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-latin-500-normal-DSY6xOcd.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/ibm-plex-mono-latin-500-normal-CB9ihrfo.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/anton-vietnamese-400-normal-CkBxLiRJ.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/anton-vietnamese-400-normal-2FfR1wHA.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/anton-latin-ext-400-normal-SyiqE2Jt.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/anton-latin-ext-400-normal-BMODBQc6.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/anton-latin-400-normal-Byf51wtH.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/anton-latin-400-normal-AUNGEG_V.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/archivo-black-latin-ext-400-normal-DQAASfvW.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/archivo-black-latin-ext-400-normal--j5WRK12.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/archivo-black-latin-400-normal-BTVu2TQR.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/archivo-black-latin-400-normal-HW9MwEcM.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bebas-neue-latin-ext-400-normal-DWiEslNC.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bebas-neue-latin-ext-400-normal-HFKRJXnW.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bebas-neue-latin-400-normal-9mHNbWWO.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bebas-neue-latin-400-normal-Bi-ndsyu.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-arabic-400-normal-B6c_9tGI.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-arabic-400-normal-Dci85dQr.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-cyrillic-ext-400-normal-D-KNTwvG.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-cyrillic-ext-400-normal-CTkTGo13.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-cyrillic-400-normal-C5G8_8ug.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-cyrillic-400-normal-D5R8xuhl.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-hebrew-400-normal-Dp0lvSRB.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-hebrew-400-normal-BQDoxs6C.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-latin-ext-400-normal-BtzQ7olK.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-latin-ext-400-normal-E7wwwcV8.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-latin-400-normal-j0pmKyiQ.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-latin-400-normal-BV1Ho3GG.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-arabic-700-normal-DNWlnGaX.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-arabic-700-normal-BJDbbalN.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-cyrillic-ext-700-normal-3CKVJqgg.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-cyrillic-ext-700-normal-CEbQMks9.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-cyrillic-700-normal-DFnztZBh.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-cyrillic-700-normal-C_jxLOfU.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-hebrew-700-normal-Da14F88e.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-hebrew-700-normal-B2Hm7hpE.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-latin-ext-700-normal-D5I4eEgK.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-latin-ext-700-normal-CQ1www4I.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-latin-700-normal-D-tMm-eS.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/rubik-latin-700-normal-KHOtubUA.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-cyrillic-ext-500-normal-DngHVvy4.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-cyrillic-ext-500-normal-Hz7kEHBT.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-cyrillic-500-normal-Dz4ZC46J.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-cyrillic-500-normal-CjKr_ZfC.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-vietnamese-500-normal-hXcn5ojQ.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-vietnamese-500-normal-Bi4XG4HV.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-latin-ext-500-normal-QdEKgtiz.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-latin-ext-500-normal-DcyNJhgm.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-latin-500-normal-B-eyT0Dw.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-latin-500-normal-DM85Di4w.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-cyrillic-ext-700-normal-CtkJES1U.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-cyrillic-ext-700-normal-VKAui8kQ.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-cyrillic-700-normal-BO0IwMyy.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-cyrillic-700-normal-DxuP1Pb9.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-vietnamese-700-normal-_DkZZ6ID.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-vietnamese-700-normal-BxFoeH7J.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-latin-ext-700-normal-BKErdSR5.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-latin-ext-700-normal-CJSSDThd.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-latin-700-normal-vy6hmKSr.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/oswald-latin-700-normal-UmC9Ev9x.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-cyrillic-ext-700-normal-MyDreaeu.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-cyrillic-ext-700-normal-D-Mk2xRJ.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-cyrillic-700-normal-D-Pqjtdp.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-cyrillic-700-normal-BvLYcGP1.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-vietnamese-700-normal-C0x1De3p.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-vietnamese-700-normal-DnwGT2D9.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-latin-ext-700-normal-BOP2Nhf0.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-latin-ext-700-normal-DdDFr05Z.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-latin-700-normal-BdjcYUrC.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-latin-700-normal-BWkrl476.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-cyrillic-ext-800-normal-GOAQXnVZ.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-cyrillic-ext-800-normal-mB3PmEeV.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-cyrillic-800-normal-DDmpGQGC.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-cyrillic-800-normal-B_mUCQ9O.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-vietnamese-800-normal-BDwqwvSG.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-vietnamese-800-normal-Chy8GRiB.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-latin-ext-800-normal-BBvmbyWk.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-latin-ext-800-normal-Wjq_OapB.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-latin-800-normal-axpkC1rd.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/montserrat-latin-800-normal-C3dfDxXV.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-devanagari-600-normal-STEjXBNN.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-devanagari-600-normal-ClASKHrr.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-latin-ext-600-normal-CAhIAdZj.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-latin-ext-600-normal-Df5ffKXP.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-latin-600-normal-zEkxB9Mr.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-latin-600-normal-BJdTmd5m.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-devanagari-700-normal-O-jipLrW.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-devanagari-700-normal-fHs-vx92.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-latin-ext-700-normal-cby-RkWa.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-latin-ext-700-normal-DctTR6Tg.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-latin-700-normal-Qrb0O0WB.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/poppins-latin-700-normal-BVuQR_eA.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-devanagari-600-normal-BbnhZoV-.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-devanagari-600-normal-BIWBvBA3.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-latin-ext-600-normal-DsmVd8W9.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-latin-ext-600-normal-DtfK5uBn.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-latin-600-normal-Cj5MAY47.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-latin-600-normal-CSggg3rU.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-devanagari-700-normal-CMp-yW5z.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-devanagari-700-normal-C2yCRtvW.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-latin-ext-700-normal-D9MAGFYZ.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-latin-700-normal-D19WDQ7P.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/teko-latin-700-normal-CyJjSmwf.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bangers-vietnamese-400-normal-BbvBhFjQ.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bangers-vietnamese-400-normal-Ll9rymNv.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bangers-latin-ext-400-normal-7BLmjjiv.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bangers-latin-ext-400-normal-CzVt_Cgx.woff" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bangers-latin-400-normal-DeHY8Ncq.woff2" crossorigin="">
+    <link rel="preload" as="font" type="font/woff2" href="/assets/bangers-latin-400-normal-BAEm-Pv0.woff" crossorigin="">
+</head>
+
+<body>
+    <div id="root" data-server-rendered="true">
+        <div class="app">
+            <header class="header">
+                <div class="container header__inner"><a class="brand" href="/"><span class="brand__logo">rank<span>ter</span></span><span class="brand__tag">Ranking video maker</span></a>
+                    <nav class="header__nav" aria-label="Site"><a class="header__nav-link" href="/guides/">Guides</a></nav>
+                    <div class="header__status">0 clips
+                        <!-- -->·
+                        <!-- -->0:00
+                        <!-- -->
+                        <!-- -->total
+                        <!-- -->·
+                        <!-- -->
+                        <!-- -->in-browser render</div>
+                    <div class="header__spacer"></div><button class="btn btn--primary" disabled="" data-testid="header-export"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10m0 0l-4-4m4 4l4-4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path><path d="M5 19h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"></path></svg> <!-- -->Export video</button>
+                    <label
+                        class="lang"><span class="visually-hidden">Language</span><select class="lang__select" aria-label="Language"><option value="en" selected="">English</option><option value="es">Español</option><option value="pt">Português</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="it">Italiano</option><option value="pl">Polski</option><option value="no">Norsk</option><option value="et">Eesti</option><option value="lv">Latviešu</option><option value="lt">Lietuvių</option></select></label>
+                </div>
+            </header>
+            <main class="container" style="flex:1">
+                <div class="studio">
+                    <div class="studio__clips">
+                        <div class="uploader">
+                            <div class="uploader__icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"></path></svg></div>
+                            <div class="uploader__title">Drop clips here</div>
+                            <div style="margin:12px 0 12px"><button class="btn btn--primary">Browse files</button></div>
+                            <div class="uploader__hint">MP4, MOV or WebM
+                                <!-- -->·
+                                <!-- -->Up to 60s and 500 MB per clip.</div><input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" multiple="" hidden=""></div>
+                        <div class="panel" data-testid="clip-list">
+                            <div class="clips__head">
+                                <h2 class="panel__title" style="margin:0">Your ranking</h2>
+                                <div style="display:flex;gap:8px"></div>
+                            </div>
+                            <p class="note">Upload clips to start building your ranking.</p>
+                        </div>
+                    </div>
+                    <div class="studio__preview">
+                        <div class="panel">
+                            <h2 class="panel__title">Preview</h2>
+                            <div class="preview__stage"><canvas class="preview__canvas" width="1080" height="1920" data-testid="preview-canvas"></canvas></div><video muted="" playsinline="" hidden=""></video>
+                            <div class="preview__track" data-testid="preview-progress">
+                                <div class="preview__fill"></div>
+                            </div>
+                            <div class="preview__controls"><button class="ctrl" disabled="" aria-label="Previous clip"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 6h2v12H7zM20 6v12l-9-6z"></path></svg></button><button class="ctrl ctrl--play"
+                                    disabled="" data-testid="play-toggle" aria-label="Play"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg></button><button class="ctrl" disabled=""
+                                    aria-label="Next clip"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 6h2v12h-2zM4 6l9 6-9 6z"></path></svg></button><button class="ctrl" disabled="" aria-label="Unmute"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9v6h4l5 5V4L8 9H4z"></path><path d="M16 8l5 8M21 8l-5 8" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"></path></svg></button></div>
+                            <p
+                                class="note" style="text-align:center">Your preview appears here.</p>
+                        </div>
+                    </div>
+                    <div class="studio__style">
+                        <div class="panel">
+                            <h2 class="panel__title">Export</h2>
+                            <div class="field">
+                                <div class="field__label"><span>Resolution</span></div>
+                                <p class="note">1080 × 1920 (HD)</p>
+                            </div>
+                            <div class="field">
+                                <div class="field__label"><span>Remove audio</span><button type="button" class="toggle" role="switch" aria-checked="false" data-testid="mute-audio"><span class="toggle__knob"></span></button></div>
+                            </div><button class="btn btn--primary btn--block" disabled="" data-testid="export"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10m0 0l-4-4m4 4l4-4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path><path d="M5 19h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"></path></svg> <!-- -->Export MP4</button>
+                            <p
+                                class="note">Add at least one clip to export.</p>
+                        </div>
+                        <div class="panel">
+                            <h2 class="panel__title">Title</h2>
+                            <div class="field">
+                                <div class="field__label"><span>Title text</span><span>0/80</span></div><textarea class="textarea" maxlength="80" placeholder="TOP 5 MOMENTS" data-testid="title-input"></textarea></div>
+                            <div class="field">
+                                <div class="field__label"><span>Highlight color</span></div>
+                                <div class="swatches"><button type="button" class="swatch" style="background:#ffd21f" aria-label="#ffd21f"></button><button type="button" class="swatch" style="background:#f43f6b" aria-label="#f43f6b"></button><button type="button" class="swatch"
+                                        style="background:#3ddc84" aria-label="#3ddc84"></button><button type="button" class="swatch" style="background:#4cc9f0" aria-label="#4cc9f0"></button><button type="button" class="swatch" style="background:#ff8f3f"
+                                        aria-label="#ff8f3f"></button><button type="button" class="swatch" style="background:#ffffff" aria-label="#ffffff"></button><button type="button" class="swatch" style="background:#000000" aria-label="#000000"></button>
+                                    <button
+                                        type="button" class="swatch" style="background:#0d0d12" aria-label="#0d0d12"></button><span class="swatch__custom" title="Custom color"><input type="color" aria-label="Highlight color custom" value="#ffd400"></span><span class="swatch__hex">#ffd400</span></div>
+                            </div>
+                            <div class="field">
+                                <div class="field__label"><span>Font</span></div><select class="select"><option value="Anton" style="font-family:Anton" selected="">Anton</option><option value="Archivo Black" style="font-family:Archivo Black">Archivo Black</option><option value="Bebas Neue" style="font-family:Bebas Neue">Bebas Neue</option><option value="Rubik" style="font-family:Rubik">Rubik</option><option value="Oswald" style="font-family:Oswald">Oswald</option><option value="Montserrat" style="font-family:Montserrat">Montserrat</option><option value="Poppins" style="font-family:Poppins">Poppins</option><option value="Teko" style="font-family:Teko">Teko</option><option value="Bangers" style="font-family:Bangers">Bangers</option></select></div>
+                            <div
+                                class="field">
+                                <div class="title-preview" style="font-family:&quot;Anton&quot;, sans-serif;font-size:44px;color:#ffffff;-webkit-text-stroke:3px #000000"><span>TOP 5 MOMENTS</span></div>
+                        </div>
+                        <div class="field">
+                            <div class="field__label"><span>Title size</span><span>96<!-- -->px</span></div><input type="range" min="40" max="200" step="1" value="96"></div>
+                        <div class="field">
+                            <div class="field__label"><span>Stroke width</span><span>8<!-- -->px</span></div><input type="range" min="0" max="30" step="1" value="8"></div>
+                        <div class="row">
+                            <div class="field">
+                                <div class="field__label"><span>Stroke color</span></div>
+                                <div class="swatches"><button type="button" class="swatch" style="background:#ffd21f" aria-label="#ffd21f"></button><button type="button" class="swatch" style="background:#f43f6b" aria-label="#f43f6b"></button><button type="button" class="swatch"
+                                        style="background:#3ddc84" aria-label="#3ddc84"></button><button type="button" class="swatch" style="background:#4cc9f0" aria-label="#4cc9f0"></button><button type="button" class="swatch" style="background:#ff8f3f"
+                                        aria-label="#ff8f3f"></button><button type="button" class="swatch" style="background:#ffffff" aria-label="#ffffff"></button><button type="button" class="swatch swatch--on" style="background:#000000" aria-label="#000000"></button>
+                                    <button
+                                        type="button" class="swatch" style="background:#0d0d12" aria-label="#0d0d12"></button><span class="swatch__custom" title="Custom color"><input type="color" aria-label="Stroke color custom" value="#000000"></span><span class="swatch__hex">#000000</span></div>
+                            </div>
+                            <div class="field">
+                                <div class="field__label"><span>Text color</span></div>
+                                <div class="swatches"><button type="button" class="swatch" style="background:#ffd21f" aria-label="#ffd21f"></button><button type="button" class="swatch" style="background:#f43f6b" aria-label="#f43f6b"></button><button type="button" class="swatch"
+                                        style="background:#3ddc84" aria-label="#3ddc84"></button><button type="button" class="swatch" style="background:#4cc9f0" aria-label="#4cc9f0"></button><button type="button" class="swatch" style="background:#ff8f3f"
+                                        aria-label="#ff8f3f"></button><button type="button" class="swatch swatch--on" style="background:#ffffff" aria-label="#ffffff"></button><button type="button" class="swatch" style="background:#000000" aria-label="#000000"></button>
+                                    <button
+                                        type="button" class="swatch" style="background:#0d0d12" aria-label="#0d0d12"></button><span class="swatch__custom" title="Custom color"><input type="color" aria-label="Text color custom" value="#ffffff"></span><span class="swatch__hex">#ffffff</span></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="panel">
+                        <h2 class="panel__title">Caption list</h2>
+                        <div class="field">
+                            <div class="field__label"><span>Font</span></div><select class="select"><option value="Anton" style="font-family:Anton">Anton</option><option value="Archivo Black" style="font-family:Archivo Black">Archivo Black</option><option value="Bebas Neue" style="font-family:Bebas Neue">Bebas Neue</option><option value="Rubik" style="font-family:Rubik" selected="">Rubik</option><option value="Oswald" style="font-family:Oswald">Oswald</option><option value="Montserrat" style="font-family:Montserrat">Montserrat</option><option value="Poppins" style="font-family:Poppins">Poppins</option><option value="Teko" style="font-family:Teko">Teko</option><option value="Bangers" style="font-family:Bangers">Bangers</option></select></div>
+                        <div
+                            class="field">
+                            <div class="field__label"><span>List size</span><span>40<!-- -->px</span></div><input type="range" min="20" max="90" step="1" value="40"></div>
+                    <div class="field">
+                        <div class="field__label"><span>List position</span><span>24<!-- -->%</span></div><input type="range" min="2" max="80" step="1" value="24"></div>
+                    <div class="field">
+                        <div class="field__label"><span>Item spacing</span><span>10<!-- -->px</span></div><input type="range" min="0" max="60" step="1" value="10"></div>
+                    <div class="row">
+                        <div class="field">
+                            <div class="field__label"><span>Text color</span></div>
+                            <div class="swatches"><button type="button" class="swatch" style="background:#ffd21f" aria-label="#ffd21f"></button><button type="button" class="swatch" style="background:#f43f6b" aria-label="#f43f6b"></button><button type="button" class="swatch"
+                                    style="background:#3ddc84" aria-label="#3ddc84"></button><button type="button" class="swatch" style="background:#4cc9f0" aria-label="#4cc9f0"></button><button type="button" class="swatch" style="background:#ff8f3f" aria-label="#ff8f3f"></button>
+                                <button
+                                    type="button" class="swatch swatch--on" style="background:#ffffff" aria-label="#ffffff"></button><button type="button" class="swatch" style="background:#000000" aria-label="#000000"></button><button type="button" class="swatch" style="background:#0d0d12" aria-label="#0d0d12"></button><span class="swatch__custom"
+                                        title="Custom color"><input type="color" aria-label="Text color custom" value="#ffffff"></span><span class="swatch__hex">#ffffff</span></div>
+                        </div>
+                        <div class="field">
+                            <div class="field__label"><span>Active color</span></div>
+                            <div class="swatches"><button type="button" class="swatch" style="background:#ffd21f" aria-label="#ffd21f"></button><button type="button" class="swatch" style="background:#f43f6b" aria-label="#f43f6b"></button><button type="button" class="swatch"
+                                    style="background:#3ddc84" aria-label="#3ddc84"></button><button type="button" class="swatch" style="background:#4cc9f0" aria-label="#4cc9f0"></button><button type="button" class="swatch" style="background:#ff8f3f" aria-label="#ff8f3f"></button>
+                                <button
+                                    type="button" class="swatch" style="background:#ffffff" aria-label="#ffffff"></button><button type="button" class="swatch" style="background:#000000" aria-label="#000000"></button><button type="button" class="swatch" style="background:#0d0d12" aria-label="#0d0d12"></button><span class="swatch__custom"
+                                        title="Custom color"><input type="color" aria-label="Active color custom" value="#ffd400"></span><span class="swatch__hex">#ffd400</span></div>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <div class="field__label"><span>Rainbow rank numbers</span><button type="button" class="toggle toggle--on" role="switch" aria-checked="true" data-testid="rainbow-toggle"><span class="toggle__knob"></span></button></div>
+                    </div>
+                </div>
+                <div class="panel">
+                    <h2 class="panel__title">Layout</h2>
+                    <div class="field">
+                        <div class="field__label"><span>Video height</span><span>62<!-- -->%</span></div><input type="range" min="20" max="100" step="1" value="62"></div>
+                    <div class="field">
+                        <div class="field__label"><span>Video position</span><span>100<!-- -->%</span></div><input type="range" min="0" max="100" step="1" value="100"></div>
+                    <div class="field">
+                        <div class="field__label"><span>Background</span></div>
+                        <div class="swatches"><button type="button" class="swatch" style="background:#ffd21f" aria-label="#ffd21f"></button><button type="button" class="swatch" style="background:#f43f6b" aria-label="#f43f6b"></button><button type="button" class="swatch" style="background:#3ddc84"
+                                aria-label="#3ddc84"></button><button type="button" class="swatch" style="background:#4cc9f0" aria-label="#4cc9f0"></button><button type="button" class="swatch" style="background:#ff8f3f" aria-label="#ff8f3f"></button>
+                            <button
+                                type="button" class="swatch" style="background:#ffffff" aria-label="#ffffff"></button><button type="button" class="swatch" style="background:#000000" aria-label="#000000"></button><button type="button" class="swatch" style="background:#0d0d12" aria-label="#0d0d12"></button><span class="swatch__custom"
+                                    title="Custom color"><input type="color" aria-label="Background custom" value="#0f1016"></span><span class="swatch__hex">#0f1016</span></div>
+                    </div>
+                    <div class="field">
+                        <div class="field__label"><span>Watermark text</span></div><input class="input" placeholder="e.g. @yourhandle (leave empty for none)" maxlength="40" data-testid="watermark-input" value=""></div>
+                </div>
+                <div class="panel">
+                    <h2 class="panel__title">Cover / thumbnail</h2><button class="btn btn--block" data-testid="cover-add">Add cover image</button>
+                    <p class="note">Shown as the first or last frames — great as a title card or thumbnail.</p><input type="file" accept="image/*" hidden="" data-testid="cover-input"></div>
+        </div>
+    </div>
+    <section class="seo">
+        <h1>A free ranking video maker</h1>
+        <p>rankter is a browser-based tool for building Top 5 and Top 10 ranking videos. Upload your clips, drag them into the order you want, add a punchy title with highlighted keywords, and export a vertical 1080×1920 MP4 ready for TikTok, Reels and Shorts.
+            Everything runs on your device — your clips are never uploaded to a server.</p>
+        <h2>How to make a Top 5 ranking video</h2>
+        <ol>
+            <li>Upload your short clips (MP4, MOV or WebM).</li>
+            <li>Drag the cards to rank them, or hit Shuffle for a random order.</li>
+            <li>Write a title and tap keywords to highlight them.</li>
+            <li>Add a caption to each clip and tweak the fonts and colors.</li>
+            <li>Click Export to download your finished vertical MP4.</li>
+        </ol>
+        <h2>Frequently asked questions</h2>
+        <div>
+            <div class="faq__item">
+                <h3>Are my videos uploaded anywhere?</h3>
+                <p>No. All video processing happens locally in your browser using WebCodecs — nothing is ever uploaded.</p>
+            </div>
+            <div class="faq__item">
+                <h3>What format is the exported video?</h3>
+                <p>A vertical 1080×1920 MP4 at 30fps with H.264 video and AAC audio — perfect for TikTok, Instagram Reels and YouTube Shorts.</p>
+            </div>
+            <div class="faq__item">
+                <h3>Which browsers are supported?</h3>
+                <p>Any Chromium-based browser with WebCodecs, such as Google Chrome or Microsoft Edge. Safari and Firefox are not yet supported for export.</p>
+            </div>
+            <div class="faq__item">
+                <h3>Is it free?</h3>
+                <p>Yes. rankter is free and runs entirely in your browser. Exports carry no forced watermark — you can add your own optional watermark text if you want one.</p>
+            </div>
+        </div>
+        <h2>Guides</h2>
+        <ul class="guide__list">
+            <li><a href="/guides/how-to-use-the-studio/">How to use the rankter studio: every control, explained</a><span class="guide__list-desc">A complete walkthrough of the rankter studio: adding clips, rank vs play order, the revealing caption list, title styling, layout, cover image and export, with screenshots.</span></li>
+            <li><a href="/guides/ranking-video-ideas/">30 ranking video ideas you can film yourself</a><span class="guide__list-desc">Find ranking video ideas for gaming, food, travel, pets and products — with sample hooks, ranking criteria and clips to film for your next Top 5 or Top 10.</span></li>
+            <li><a href="/guides/ranking-video-script-template/">A ranking video script template from hook to final reveal</a><span class="guide__list-desc">Plan a Top 5 or Top 10 video with a copyable script worksheet, example hooks, clip captions and a timing plan — then build your ranking in rankter.</span></li>
+            <li><a href="/guides/prepare-clips-for-a-ranking-video/">Preparing clips for a ranking video: trim, convert, organise</a><span class="guide__list-desc">Trim, convert and organise clips before you build a ranking video: free ways to cut clips on iPhone, Android, Windows and Mac, ffmpeg commands, and the formats rankter accepts.</span></li>
+            <li><a href="/guides/ranking-video-fonts-and-titles/">Fonts and title styles for ranking videos</a><span class="guide__list-desc">See all nine rankter title fonts rendered on the same ranking video frame, plus practical rules for title length, highlight color, stroke width and size so text stays readable on a phone.</span></li>
+            <li><a href="/guides/text-placement-safe-zones/">Text placement and safe zones for vertical ranking videos</a><span class="guide__list-desc">Keep your title and ranked list clear of the buttons and captions TikTok, Instagram Reels and YouTube Shorts draw over your video, with example frames and the exact rankter settings to use.</span></li>
+            <li><a href="/guides/video-export-troubleshooting/">Export troubleshooting: fix stuck, failed or silent exports</a><span class="guide__list-desc">Fix rankter export problems: “browser can’t export”, stuck progress, clips that won’t import, missing audio and downloads that don’t appear — with the cause behind each.</span></li>
+            <li><a href="/tools/ranking-video-timing-planner/">Ranking video timing planner</a><span class="guide__list-desc">Plan how long each clip should be for a Top 5 or Top 10 that hits your target length. Free clip-length calculator for TikTok, Reels and Shorts.</span></li>
+        </ul>
+    </section>
+    </main>
+    <footer class="footer">
+        <div class="container footer__inner">
+            <nav class="footer__links" aria-label="More"><a href="/ranking-video-maker/">Ranking Video Maker</a><a href="/tiktok-countdown-video-maker/">TikTok Ranking Video Maker</a><a href="/youtube-shorts-countdown-maker/">YouTube Shorts Ranking Video Maker</a><a href="/top-10-video-maker/">Top 10 Video Maker</a>
+                <a
+                    href="/reels-countdown-maker/">Instagram Reels Ranking Maker</a><a href="/how-to-make-a-top-5-video/">How to Make a Top 5 Ranking Video</a><a href="/guides/">Ranking video guides</a></nav>
+            <nav class="footer__links" aria-label="Site"><a href="/about/">About</a><a href="/contact/">Contact</a><a href="/privacy/">Privacy policy</a><a href="/changelog/">What’s new</a></nav><span>Your clips never leave your device — the whole studio runs inside your browser.</span><span>Made with ❤ for creators<!-- --> · © <!-- -->2026<!-- --> rankter · <!-- -->All rights reserved.</span></div>
+    </footer>
+    </div>
+    <script>
+        window.__staticRouterHydrationData = JSON.parse("{\"loaderData\":{\"0\":null},\"actionData\":null,\"errors\":null}");
+    </script>
+    </div>
+    <script>
+        window.__VITE_REACT_SSG_HASH__ = 'nrtnmv4juo'
+    </script>
+
+
+    <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"721eacad92f641d2a890b8dd0a8c32cd","r":1,"spa":2}'
+        crossorigin="anonymous"></script>
+</body>
+
+</html>
