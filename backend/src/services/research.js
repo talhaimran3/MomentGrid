@@ -2,6 +2,7 @@ import { google } from 'googleapis';
 import prisma from '../config/prisma.js';
 import { decryptRefreshToken, getGoogleOAuthClient } from '../integrations/youtube/oauth.js';
 import { runTextTask } from './ai-routing.js';
+import { discoveryPlatform, discoveryFilters, verifyVideo, filterVideos, reserveDiscovery, recordDiscoveryStatus } from './discovery.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -19,6 +20,8 @@ async function youtubeForResearch(db) {
 }
 
 export async function searchVideos(input, db = prisma, makeYoutube = youtubeForResearch) {
+  discoveryPlatform(input);
+  const filters = discoveryFilters(input);
   const type = input?.type ?? "video";
   const pageToken = input?.pageToken || "";
   if (!["video", "channel"].includes(type) || typeof pageToken !== "string" || pageToken.length > 512 || !/^[A-Za-z0-9_=-]*$/.test(pageToken)) throw fail(400, "Invalid search type or page token.");
@@ -31,49 +34,63 @@ export async function searchVideos(input, db = prisma, makeYoutube = youtubeForR
     throw fail(400, 'Enter a keyword or hashtag and valid search filters.');
   }
   const youtube = await makeYoutube(db);
-  const options = { retry: false, timeout: 20000 };
-  const found = await youtube.search.list({
-    part: ['snippet'], type: [type], q: query, order, maxResults: 25,
-    ...(pageToken ? { pageToken } : {}),
-    ...(days && type === "video" ? { publishedAfter: new Date(Date.now() - days * 86400000).toISOString() } : {}),
-    ...(region ? { regionCode: region } : {})
-  }, options);
-  const nextPageToken = found.data.nextPageToken || null;
-  const checkedAt = new Date().toISOString();
-  const count = value => typeof value === 'string' && /^\d+$/.test(value) ? value : null;
-  if (type === 'channel') {
-    const ids = (found.data.items || []).map(item => item.id?.channelId)
-      .filter(id => typeof id === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(id));
-    if (!ids.length) return { channels: [], nextPageToken, checkedAt };
-    const details = await youtube.channels.list({ part: ['snippet', 'statistics'], id: ids }, options);
-    const byId = new Map((details.data.items || []).map(channel => [channel.id, channel]));
-    const channels = ids.flatMap(id => {
-      const channel = byId.get(id);
-      if (!channel?.snippet) return [];
-      return [{ id, title: channel.snippet.title, publishedAt: channel.snippet.publishedAt,
-        thumbnail: channel.snippet.thumbnails?.medium?.url || channel.snippet.thumbnails?.default?.url || null,
-        subscribers: channel.statistics?.hiddenSubscriberCount ? null : count(channel.statistics?.subscriberCount),
-        views: count(channel.statistics?.viewCount), videos: count(channel.statistics?.videoCount) }];
+  // All production callers (including daily automation) share the durable cap.
+  const day = makeYoutube === youtubeForResearch ? await reserveDiscovery(db) : null;
+  try {
+    const options = { retry: false, timeout: 20000 };
+    const found = await youtube.search.list({
+      part: ['snippet'], type: [type], q: query, order, maxResults: 25,
+      ...(pageToken ? { pageToken } : {}),
+      ...(days && type === "video" ? { publishedAfter: new Date(Date.now() - days * 86400000).toISOString() } : {}),
+      ...(region ? { regionCode: region } : {})
+    }, options);
+    async function finish(result) {
+      if (day) await recordDiscoveryStatus(db, day, 'healthy');
+      return result;
+    }
+    const nextPageToken = found.data.nextPageToken || null;
+    let checkedAt = new Date().toISOString();
+    const count = value => typeof value === 'string' && /^\d+$/.test(value) ? value : null;
+    if (type === 'channel') {
+      const ids = (found.data.items || []).map(item => item.id?.channelId)
+        .filter(id => typeof id === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(id));
+      if (!ids.length) return await finish({ channels: [], nextPageToken, checkedAt });
+      const details = await youtube.channels.list({ part: ['snippet', 'statistics'], id: ids }, options);
+      checkedAt = new Date().toISOString();
+      const byId = new Map((details.data.items || []).map(channel => [channel.id, channel]));
+      const channels = ids.flatMap(id => {
+        const channel = byId.get(id);
+        if (!channel?.snippet) return [];
+        return [{ id, title: channel.snippet.title, publishedAt: channel.snippet.publishedAt,
+          thumbnail: channel.snippet.thumbnails?.medium?.url || channel.snippet.thumbnails?.default?.url || null,
+          subscribers: channel.statistics?.hiddenSubscriberCount ? null : count(channel.statistics?.subscriberCount),
+          views: count(channel.statistics?.viewCount), videos: count(channel.statistics?.videoCount) }];
+      });
+      return await finish({ channels, nextPageToken, checkedAt });
+    }
+    const ids = [...new Set((found.data.items || []).map(item => item.id?.videoId)
+      .filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(id)))];
+    if (!ids.length) return await finish({ videos: [], nextPageToken, checkedAt });
+    const details = await youtube.videos.list({ part: ['snippet', 'statistics', 'contentDetails'], id: ids }, options);
+    checkedAt = new Date().toISOString();
+    const byId = new Map((details.data.items || []).map(video => [video.id, video]));
+    const videos = ids.flatMap(id => {
+      const video = byId.get(id);
+      if (!video?.snippet) return [];
+      return [{
+        id, title: video.snippet.title, channel: video.snippet.channelTitle,
+        publishedAt: video.snippet.publishedAt, duration: video.contentDetails?.duration || null,
+        thumbnail: video.snippet.thumbnails?.medium?.url || video.snippet.thumbnails?.default?.url || null,
+        views: count(video.statistics?.viewCount), likes: count(video.statistics?.likeCount),
+        comments: count(video.statistics?.commentCount)
+      }];
     });
-    return { channels, nextPageToken, checkedAt };
+    const verified = videos.map(video => verifyVideo(video, checkedAt));
+    return await finish({ videos: filterVideos(verified, filters, days, order, checkedAt), nextPageToken, checkedAt });
+  } catch (error) {
+    if (day) await recordDiscoveryStatus(db, day, 'check-failed').catch(() => {});
+    throw error;
   }
-  const ids = (found.data.items || []).map(item => item.id?.videoId)
-    .filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(id));
-  if (!ids.length) return { videos: [], nextPageToken, checkedAt };
-  const details = await youtube.videos.list({ part: ['snippet', 'statistics', 'contentDetails'], id: ids }, options);
-  const byId = new Map((details.data.items || []).map(video => [video.id, video]));
-  const videos = ids.flatMap(id => {
-    const video = byId.get(id);
-    if (!video?.snippet) return [];
-    return [{
-      id, title: video.snippet.title, channel: video.snippet.channelTitle,
-      publishedAt: video.snippet.publishedAt, duration: video.contentDetails?.duration || null,
-      thumbnail: video.snippet.thumbnails?.medium?.url || video.snippet.thumbnails?.default?.url || null,
-      views: count(video.statistics?.viewCount), likes: count(video.statistics?.likeCount),
-      comments: count(video.statistics?.commentCount)
-    }];
-  });
-  return { videos, nextPageToken, checkedAt };
 }
 
 export async function processResearchRun(job, db = prisma, run = runTextTask) {

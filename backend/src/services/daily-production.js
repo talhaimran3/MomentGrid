@@ -3,6 +3,7 @@ import prisma from '../config/prisma.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { prepareRun, busyStates, taskName } from './automation.js';
 import { searchVideos } from './research.js';
+import { saveDiscoverySnapshots } from './discovery.js';
 
 const dayMs = 86400000;
 
@@ -34,10 +35,10 @@ export async function tickDailyProduction(db = prisma, queue = getMediaQueue, no
         result.dailyScheduleId = current.id;
         const row = await tx.studioJob.create({data:{id:randomUUID(),projectId:project.id,kind:'workflow',state:'waiting',result}});
         await tx.studioJob.update({where:{id:current.id},data:{result:{...plan,window,createdToday:count+1,nextAt:now+60000,message:''}}});
-        return {row,discover:count === 0 ? plan.discoverQuery : ''};
+        return {row,owner:project.owner,discover:count === 0 ? plan.discoverQuery : ''};
       },{isolationLevel:'Serializable'});
       if (!claimed) continue;
-      const {row,discover} = claimed;
+      const {row,owner,discover} = claimed;
       try {
         await queue().add(taskName,{id:row.id,ticket:row.result.ticket},{jobId:row.result.ticket,attempts:3,backoff:{type:'exponential',delay:5000}});
       } catch {
@@ -46,6 +47,7 @@ export async function tickDailyProduction(db = prisma, queue = getMediaQueue, no
       if (discover) {
         try {
           const result = await searchVideos({query:discover,days:7,order:'relevance'},db);
+          await saveDiscoverySnapshots(db, owner, result.videos || []);
           // No external media is downloaded or approved by a metadata search.
           const latest = await db.studioJob.findUnique({where:{id:schedule.id}});
           if (latest) await db.studioJob.updateMany({where:{id:schedule.id,result:{equals:latest.result}},

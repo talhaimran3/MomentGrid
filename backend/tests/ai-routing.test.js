@@ -170,12 +170,17 @@ test('new usage and routing API endpoints require authentication and CSRF for mu
   const url = 'http://127.0.0.1:' + server.address().port + '/api/ai';
   const cookie = 'mg_session=' + jwt.sign({ sub: 'owner', email: 'talhatlh3@gmail.com' }, process.env.JWT_SECRET, { issuer: 'momentgrid', audience: 'momentgrid-app' });
   assert.equal((await fetch(url + '/usage')).status, 401);
+  assert.equal((await fetch(url + '/research/providers')).status, 401);
+  assert.equal((await fetch(url + '/research/history/abcdefghijk')).status, 401);
   const headers = { Cookie: cookie, 'Content-Type': 'application/json' };
   const body = JSON.stringify({ chain: [gemini], providerLimits: {} });
   assert.equal((await fetch(url + '/routing', { method: 'POST', headers, body })).status, 403);
   assert.equal((await fetch(url + '/research/search', { method: 'POST', headers, body: '{}' })).status, 403);
   const { csrfToken } = await (await fetch(url + '/providers', { headers })).json();
   headers['X-MomentGrid-AI'] = csrfToken;
+  const blocked = await fetch(url + '/research/search', { method: 'POST', headers, body: JSON.stringify({ platform: 'tiktok', query: 'trampoline' }) });
+  assert.equal(blocked.status, 409);
+  assert.match((await blocked.json()).error, /disabled/);
   assert.equal((await fetch(url + '/routing', { method: 'POST', headers, body })).status, 200);
   const response = await fetch(url + '/usage', { headers });
   assert.equal(response.status, 200);

@@ -63,3 +63,6 @@ export const markAINotificationRead = (id, csrfToken) => post('/notifications/' 
 export const markAllAINotificationsRead = csrfToken => post('/notifications/read-all', {}, csrfToken);
 export const confirmAIAssistantAction = (id, csrfToken) => post('/actions/' + encodeURIComponent(id) + '/confirm', { confirm: true }, csrfToken);
 export const cancelAIAssistantAction = (id, csrfToken) => post('/actions/' + encodeURIComponent(id) + '/cancel', {}, csrfToken);
+
+export const getDiscoveryProviders = () => request('/research/providers');
+export const getDiscoveryHistory = videoId => request('/research/history/' + encodeURIComponent(videoId));

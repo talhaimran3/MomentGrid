@@ -10,6 +10,7 @@ import { taskChain } from '../services/ai-task-routing.js';
 import { sameAIChain } from '../services/ai-chain-match.js';
 import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateChain, summarizeModelHealth } from '../services/ai-routing.js';
 import { searchVideos } from '../services/research.js';
+import { discoveryDiagnostics, discoveryHistory, saveDiscoverySnapshots, purgeDiscovery } from '../services/discovery.js';
 import { runAssistantTurn } from '../services/ai-chat.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { getMediaWorkerHealth } from '../services/assistant-monitor.js';
@@ -309,13 +310,26 @@ export function createAIRouter(env = process.env, service, db) {
     try { res.json(await saveRoutingPolicy(req.body, store)); }
     catch (error) { safeError(res, error); }
   });
+  router.get('/research/providers', async (req, res) => {
+    try { res.json(await discoveryDiagnostics(store, env)); }
+    catch { res.status(503).json({ error: 'Discovery diagnostics unavailable. Check the database migration.' }); }
+  });
+  router.get('/research/history/:videoId', async (req, res) => {
+    try { res.json({ snapshots: await discoveryHistory(store, req.user.email.toLowerCase(), req.params.videoId) }); }
+    catch (error) { safeError(res, error); }
+  });
   router.post('/research/search', async (req, res) => {
     if (!validCsrf(req)) return res.status(403).json({ error: 'Invalid research request.' });
     if (searching || Date.now() - lastSearch < 3000) return res.status(429).json({ error: 'Wait before searching again.' });
     searching = true; lastSearch = Date.now();
-    try { res.json(await searchVideos(req.body, store)); }
+    try {
+      const result = await searchVideos(req.body, store);
+      await purgeDiscovery(store);
+      await saveDiscoverySnapshots(store, req.user.email.toLowerCase(), result.videos || []);
+      res.json(result);
+    }
     catch (error) {
-      res.status(error.status || 502).json({ error: error.status === 400 || error.status === 409 ? error.message : 'YouTube search unavailable. Check the connection and API quota.' });
+      res.status(error.status || 502).json({ error: [400, 409, 429].includes(error.status) ? error.message : 'YouTube search unavailable. Check the connection and API quota.' });
     } finally { searching = false; }
   });
   router.post('/research/runs', async (req, res) => {

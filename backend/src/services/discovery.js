@@ -1,0 +1,129 @@
+const DAY = 86400000;
+export const DISCOVERY_LIMIT = 30;
+export const RETENTION_DAYS = 7;
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+export function discoveryDay(now = new Date()) {
+  // YouTube's daily quota resets at midnight Pacific time.
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+export function discoveryPlatform(input) {
+  const platform = input?.platform ?? 'youtube';
+  if (!['youtube', 'instagram', 'tiktok'].includes(platform)) throw fail(400, 'Unknown discovery platform.');
+  if (platform !== 'youtube') throw fail(409, 'This platform is disabled: authorized, reliable free public video statistics have not been validated.');
+  return platform;
+}
+
+export function discoveryFilters(input) {
+  const minimumViews = input?.minimumViews ?? '0';
+  const verifiedOnly = input?.verifiedOnly ?? false;
+  if (typeof minimumViews !== 'string' || !/^\d{1,19}$/.test(minimumViews) || typeof verifiedOnly !== 'boolean') {
+    throw fail(400, 'Enter valid minimum views and verification filters.');
+  }
+  return { minimumViews, verifiedOnly };
+}
+
+export function verifyVideo(video, checkedAt) {
+  const published = Date.parse(video.publishedAt);
+  const verified = typeof video.views === 'string' && /^\d+$/.test(video.views) && Number.isFinite(published) && published <= Date.parse(checkedAt);
+  return { ...video, platform: 'youtube', provider: 'YouTube Data API', checkedAt,
+    verification: verified ? 'official' : 'incomplete' };
+}
+
+export function filterVideos(videos, filters, days, order, checkedAt) {
+  const now = Date.parse(checkedAt);
+  const seen = new Set();
+  const result = videos.filter(video => {
+    if (seen.has(video.id)) return false;
+    seen.add(video.id);
+    if (filters.verifiedOnly && video.verification !== 'official') return false;
+    if (BigInt(filters.minimumViews) > 0n && (video.views === null || BigInt(video.views) < BigInt(filters.minimumViews))) return false;
+    const date = Date.parse(video.publishedAt);
+    if (filters.verifiedOnly && days && date < now - days * DAY) return false;
+    return true;
+  });
+  // Keep the platform's relevance/date order; sort by actual returned counts
+  // only within the current page when the user requests views.
+  if (order === 'viewCount') result.sort((a, b) => {
+    if (a.views === null) return b.views === null ? 0 : 1;
+    if (b.views === null) return -1;
+    if (BigInt(a.views) === BigInt(b.views)) return 0;
+    return BigInt(a.views) > BigInt(b.views) ? -1 : 1;
+  });
+  return result;
+}
+
+export async function reserveDiscovery(db, now = new Date()) {
+  const day = discoveryDay(now);
+  await db.discoveryQuota.createMany({ data: [{ day }], skipDuplicates: true });
+  const claimed = await db.discoveryQuota.updateMany({
+    where: { day, requests: { lt: DISCOVERY_LIMIT } },
+    data: { requests: { increment: 1 } }
+  });
+  if (!claimed.count) throw fail(429, 'Daily MomentGrid discovery limit reached. Try after midnight Pacific time.');
+  return day;
+}
+
+export async function recordDiscoveryStatus(db, day, status) {
+  await db.discoveryQuota.update({ where: { day }, data: { lastStatus: status, checkedAt: new Date() } });
+}
+
+export async function saveDiscoverySnapshots(db, owner, videos) {
+  const data = videos.filter(video => video.verification === 'official').map(video => ({
+    owner, videoId: video.id, views: video.views, likes: video.likes,
+    comments: video.comments, checkedAt: new Date(video.checkedAt)
+  }));
+  if (data.length) await db.discoverySnapshot.createMany({ data, skipDuplicates: true });
+}
+
+export async function discoveryHistory(db, owner, videoId, now = new Date()) {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw fail(400, 'Invalid YouTube video ID.');
+  return db.discoverySnapshot.findMany({
+    where: { owner, videoId, checkedAt: { gt: new Date(now.getTime() - RETENTION_DAYS * DAY) } },
+    orderBy: { checkedAt: 'desc' }, take: 50,
+    select: { views: true, likes: true, comments: true, checkedAt: true }
+  });
+}
+
+export async function purgeDiscovery(db, now = new Date()) {
+  const cutoff = new Date(now.getTime() - RETENTION_DAYS * DAY);
+  await db.discoverySnapshot.deleteMany({ where: { checkedAt: { lte: cutoff } } });
+  await db.discoveryQuota.deleteMany({ where: { day: { lt: discoveryDay(cutoff) } } });
+}
+
+export async function discoveryDiagnostics(db, env = process.env, now = new Date()) {
+  const connection = await db.youtubeConnection.findUnique({ where: { id: 'owner' }, select: { scopes: true } });
+  const configured = Boolean(env.YOUTUBE_API_KEY?.trim() || connection?.scopes?.split(/\s+/).includes('https://www.googleapis.com/auth/youtube.readonly'));
+  const quota = await db.discoveryQuota.findUnique({ where: { day: discoveryDay(now) } });
+  return {
+    providers: [
+      { id: 'youtube', name: 'YouTube', enabled: true, configured, status: !configured ? 'not-configured' : quota?.lastStatus || 'not-tested',
+        detail: 'Official Data API; raw public statistics only.', checkedAt: quota?.checkedAt ?? null },
+      { id: 'instagram', name: 'Instagram', enabled: false, status: 'blocked', detail: 'No authorized free public Reels view-count search validated. Unofficial providers are disabled.' },
+      { id: 'tiktok', name: 'TikTok', enabled: false, status: 'blocked', detail: 'Unofficial search not validated; Research API requires non-profit research approval.' }
+    ],
+    requests: quota?.requests ?? 0, limit: DISCOVERY_LIMIT, retentionDays: RETENTION_DAYS
+  };
+}
+
+// Legacy daily-production records also contain public discovery metadata.
+export function stripExpiredDailyDiscovery(result, now = new Date()) {
+  if (!result || !Object.hasOwn(result, 'discovery')) return result;
+  const checked = Date.parse(result.discoveredAt);
+  if (Number.isFinite(checked) && checked > now.getTime() - RETENTION_DAYS * DAY && checked <= now.getTime()) return result;
+  const { discovery, discoveredAt, ...rest } = result;
+  return rest;
+}
+
+export async function purgeDailyDiscovery(db, now = new Date()) {
+  const rows = await db.studioJob.findMany({ where: { kind: 'daily-production' },
+    select: { id: true, result: true } });
+  for (const row of rows) {
+    const clean = stripExpiredDailyDiscovery(row.result, now);
+    if (clean !== row.result) {
+      await db.studioJob.updateMany({ where: { id: row.id, result: { equals: row.result } }, data: { result: clean } });
+    }
+  }
+}

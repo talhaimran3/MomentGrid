@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   getAIProviders, getAIUsage, approvedTaskChain, searchResearchVideos,
-  startResearchRun, getResearchRuns, getResearchRun
+  startResearchRun, getResearchRuns, getResearchRun, getDiscoveryProviders, getDiscoveryHistory
 } from '../../api/ai.js';
 import { AttemptHistory } from '../settings/AIUsageView.jsx';
 import '../settings/ai-models.css';
@@ -24,6 +24,20 @@ function durationLabel(duration) {
 }
 
 function VideoCard({ video, selected, disabled, onToggle }) {
+  const [snapshots, setSnapshots] = useState(null);
+  const [historyError, setHistoryError] = useState('');
+  const [historyBusy, setHistoryBusy] = useState(false);
+
+  async function showHistory() {
+    if (snapshots) { setSnapshots(null); return; }
+    setHistoryBusy(true);
+    setHistoryError('');
+    try {
+      const data = await getDiscoveryHistory(video.id);
+      setSnapshots(data.snapshots);
+    } catch (err) { setHistoryError(err.message); }
+    finally { setHistoryBusy(false); }
+  }
   return <article className="mg-research-video">
     <a className="mg-research-thumb" href={'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">
       {video.thumbnail ? <img src={video.thumbnail} alt="" loading="lazy"/> : <span className="mg-research-thumb-fallback">YouTube video</span>}
@@ -32,6 +46,8 @@ function VideoCard({ video, selected, disabled, onToggle }) {
     <div className="mg-research-video-content">
       <a className="mg-research-title" href={'https://www.youtube.com/watch?v=' + video.id} target="_blank" rel="noreferrer">{video.title}</a>
       <small>{video.channel} · {video.publishedAt ? new Date(video.publishedAt).toLocaleDateString() : 'Date unavailable'}</small>
+      <small className="mg-discovery-provenance">{video.verification === 'official' ? 'Official API · views and date verified' : 'Official API · incomplete statistics'}
+        {video.checkedAt && ' · ' + new Date(video.checkedAt).toLocaleString()}</small>
       <div className="mg-research-metrics">
         <span><strong>{number(video.views)}</strong><small>Views</small></span>
         <span><strong>{number(video.likes)}</strong><small>Likes</small></span>
@@ -41,6 +57,17 @@ function VideoCard({ video, selected, disabled, onToggle }) {
         onClick={() => onToggle(video)} disabled={disabled}>
         {selected ? 'Remove from shortlist' : '＋ Add to shortlist'}
       </button>
+      <button type="button" className="mg-secondary-button" onClick={showHistory} disabled={historyBusy}>
+        {historyBusy ? 'Loading…' : snapshots ? 'Hide statistics history' : 'Statistics history'}
+      </button>
+      {historyError && <small role="alert">{historyError}</small>}
+      {snapshots && <div className="mg-discovery-history">
+        <small>Raw YouTube snapshots · last 7 days</small>
+        {snapshots.length ? snapshots.map(item => <div key={item.checkedAt}>
+          <small>{new Date(item.checkedAt).toLocaleString()}</small>
+          <span>{number(item.views)} views · {number(item.likes)} likes · {number(item.comments)} comments</span>
+        </div>) : <small>No verified snapshots yet.</small>}
+      </div>}
     </div>
   </article>;
 }
@@ -76,6 +103,10 @@ export default function ResearchPage() {
   const [order, setOrder] = useState('viewCount');
   const [days, setDays] = useState(7);
   const [region, setRegion] = useState('');
+  const [minimumViews, setMinimumViews] = useState('0');
+  const [verifiedOnly, setVerifiedOnly] = useState(true);
+  const [diagnostics, setDiagnostics] = useState(null);
+  const [diagnosticsError, setDiagnosticsError] = useState('');
   const [shortOnly, setShortOnly] = useState(false);
   const [videos, setVideos] = useState([]);
   const [checkedAt, setCheckedAt] = useState('');
@@ -112,7 +143,13 @@ export default function ResearchPage() {
     } catch (err) { setRoutingError(err.message); }
   }
 
+  async function refreshDiagnostics() {
+    try { setDiagnostics(await getDiscoveryProviders()); setDiagnosticsError(''); }
+    catch (err) { setDiagnosticsError(err.message); }
+  }
+
   useEffect(() => {
+    refreshDiagnostics();
     getAIProviders().then(data => setCsrf(data.csrfToken)).catch(err => setError(err.message));
     loadChain();
     refreshRuns();
@@ -155,7 +192,9 @@ export default function ResearchPage() {
     setError('');
     try {
       const filters = next ? submitted : {
-        query, type, order, days, region: region.trim().toUpperCase()
+        query, type, order, days, region: region.trim().toUpperCase(),
+        platform: 'youtube', minimumViews: type === 'video' ? minimumViews : '0',
+        verifiedOnly: type === 'video' && verifiedOnly
       };
       const data = await searchResearchVideos({
         ...filters, ...(next ? { pageToken: page } : {})
@@ -166,10 +205,10 @@ export default function ResearchPage() {
       setChannels(data.channels || []);
       setCheckedAt(data.checkedAt);
       setResultQuery(filters.query.trim());
-      if (!topic.trim()) setTopic(query.trim());
+      if (!topic.trim()) setTopic(filters.query.trim());
       setTab('discover');
     } catch (err) { setError(err.message); }
-    finally { setBusy(''); }
+    finally { setBusy(''); refreshDiagnostics(); }
   }
 
   function toggle(video) {
@@ -213,7 +252,7 @@ export default function ResearchPage() {
       <div>
         <span className="mg-research-eyebrow">IDEA DISCOVERY / CONTENT DEVELOPMENT</span>
         <h1>Research</h1>
-        <p>Find public YouTube videos, shortlist ideas and prepare original content with AI.</p>
+        <p>Discover public videos using verified platform statistics, shortlist ideas and prepare original content.</p>
       </div>
       <Link className="mg-secondary-button" to="/ai-models?tab=usage">AI models & usage ↗</Link>
     </header>
@@ -240,6 +279,26 @@ export default function ResearchPage() {
     {routingError && <p className="mg-ai-error" role="alert">{routingError}</p>}
 
     {tab === 'discover' && <>
+      <section className="mg-ai-panel mg-discovery-providers">
+        <div className="mg-ai-section-heading">
+          <div><h2>Discovery providers</h2><p>Only authorized, validated sources are enabled.</p></div>
+          <button type="button" className="mg-secondary-button" onClick={refreshDiagnostics}>Refresh status</button>
+        </div>
+        {diagnosticsError && <p role="alert">{diagnosticsError}</p>}
+        {diagnostics && <>
+          <div className="mg-discovery-provider-grid">
+            {diagnostics.providers.map(provider => <article key={provider.id}>
+              <strong>{provider.name}</strong>
+              <span className={'mg-research-status ' + (provider.status === 'healthy' ? 'is-completed' : provider.enabled ? '' : 'is-failed')}>
+                {provider.enabled ? provider.status.replaceAll('-', ' ') : 'Disabled'}
+              </span>
+              <small>{provider.detail}</small>
+              {provider.checkedAt && <small>Last checked {new Date(provider.checkedAt).toLocaleString()}</small>}
+            </article>)}
+          </div>
+          <small>{diagnostics.requests} / {diagnostics.limit} MomentGrid search requests today · resets midnight Pacific time. Provider quota may be lower or shared with other apps.</small>
+        </>}
+      </section>
       <form className="mg-ai-panel mg-research-search-panel" onSubmit={search}>
         <div className="mg-ai-section-heading">
           <div><span className="mg-research-panel-kicker">STEP 01 / DISCOVER</span><h2>Search YouTube</h2><p>Search public videos or channels using your connected YouTube Data API access.</p></div>
@@ -276,8 +335,14 @@ export default function ResearchPage() {
           </button>
         </div>
         <div className="mg-research-search-footer">
+          <label className="mg-ai-field">Minimum views
+            <select disabled={type === 'channel'} value={minimumViews} onChange={event => setMinimumViews(event.target.value)}>
+              {['0','10000','100000','1000000','10000000'].map(value => <option key={value} value={value}>{value === '0' ? 'Any' : number(value)}</option>)}
+            </select>
+          </label>
+          <label className="mg-ai-check"><input type="checkbox" disabled={type === 'channel'} checked={verifiedOnly} onChange={event => setVerifiedOnly(event.target.checked)}/> Verified views and publication date only</label>
           <label className="mg-ai-check"><input type="checkbox" checked={shortOnly} onChange={event => setShortOnly(event.target.checked)}/> Up to 3 minutes (not a verified Shorts classification)</label>
-          <small>Search requests use your connected YouTube Data API quota.</small>
+          <small>Filters apply to each returned page; search is not exhaustive. Requests use your connected YouTube Data API quota.</small>
         </div>
       </form>
 
@@ -302,7 +367,7 @@ export default function ResearchPage() {
           <small>More results are available. Each page uses another YouTube search request.</small>
           <button type="button" className="mg-secondary-button" disabled={!!busy || !csrf} onClick={() => search(null, true)}>Load next page →</button>
         </div>}
-        <p className="mg-research-disclaimer">Source: <a href="https://www.youtube.com/" target="_blank" rel="noreferrer">YouTube</a> Data API · <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">Terms</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Privacy</a>. Counts are snapshots and may be missing. Most-viewed results are not a certified trending chart or a prediction of future performance.</p>
+        <p className="mg-research-disclaimer">Source: <a href="https://www.youtube.com/" target="_blank" rel="noreferrer">YouTube</a> Data API · <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">Terms</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Privacy</a>. Counts are snapshots and may be missing. Most-viewed results are not a certified trending chart or a prediction of future performance. Verification means direct official API values, not an independent comparison with the public webpage. Snapshots expire after seven days.</p>
       </section>
     </>}
 
@@ -321,6 +386,11 @@ export default function ResearchPage() {
       )}</div> : <div className="mg-research-empty"><span>＋</span><strong>Your shortlist is empty</strong>
         <p>Return to Discover and add videos that are useful references for your research.</p>
         <button type="button" className="mg-primary-button" onClick={() => setTab('discover')}>Discover videos</button>
+      </div>}
+      {shortlist.length > 0 && <div className="mg-ai-actions">
+        <Link className="mg-secondary-button" to="/studio?mode=Ranking%20Videos" state={{name: topic || resultQuery}}>Open Ranking Studio ↗</Link>
+        <Link className="mg-secondary-button" to="/studio?mode=AI%20Clipping" state={{name: topic || resultQuery}}>Open Clipping Studio ↗</Link>
+        <small>Start a new project with your topic only. Import footage you own or have permission to reuse.</small>
       </div>}
       <p className="mg-research-disclaimer">Shortlist items are stored in this page session only. They are reference material for your review; they are not automatically sent to AI, downloaded or reused.</p>
     </section>}

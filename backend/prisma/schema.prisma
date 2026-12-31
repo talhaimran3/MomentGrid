@@ -281,3 +281,22 @@ model AiActionApproval {
 
   @@index([owner, status, expiresAt])
 }
+
+model DiscoveryQuota {
+  day        String    @id
+  requests   Int       @default(0)
+  lastStatus String?
+  checkedAt  DateTime?
+}
+
+model DiscoverySnapshot {
+  owner     String
+  videoId   String
+  checkedAt DateTime
+  views     String
+  likes     String?
+  comments  String?
+
+  @@id([owner, videoId, checkedAt])
+  @@index([checkedAt])
+}

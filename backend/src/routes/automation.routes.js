@@ -13,6 +13,7 @@ import { getRoutingPolicy, validateChain } from '../services/ai-routing.js';
 import { taskChain } from '../services/ai-task-routing.js';
 import { sameAIChain } from '../services/ai-chain-match.js';
 import { searchVideos } from '../services/research.js';
+import { saveDiscoverySnapshots, stripExpiredDailyDiscovery } from '../services/discovery.js';
 
 function summary(row) {
   const r = row.result;
@@ -91,11 +92,13 @@ export function createAutomationRouter(db = prisma, queue = getMediaQueue, stora
     res.json({csrfToken:token(req),runs:req.path === '/schedules' ? runs.filter(r => r.scheduledAt) : runs});
   }
   router.post('/discover',wrap(async (req,res) => {
-    res.json(await searchVideos({query:req.body?.query,days:7,order:'relevance'},db));
+    const result = await searchVideos({query:req.body?.query,days:7,order:'relevance'},db);
+    await saveDiscoverySnapshots(db, req.owner, result.videos || []);
+    res.json(result);
   }));
   router.get('/daily',wrap(async (req,res) => {
     const rows = await db.studioJob.findMany({where:{kind:'daily-production',project:{owner:req.owner}},take:10});
-    res.json({schedules:rows.map(row => ({id:row.id,state:row.state,...row.result}))});
+    res.json({schedules:rows.map(row => ({id:row.id,state:row.state,...stripExpiredDailyDiscovery(row.result)}))});
   }));
   router.post('/daily',wrap(async (req,res) => {
     const input = req.body || {};

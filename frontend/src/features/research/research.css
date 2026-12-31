@@ -113,3 +113,11 @@
   .mg-research-pagination { align-items:stretch; }
   .mg-research-pagination > button { width:100%; }
 }
+
+.mg-discovery-providers { gap: 12px; }
+.mg-discovery-provider-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.mg-discovery-provider-grid article { display: grid; gap: 6px; border: 1px solid var(--mg-border); border-radius: 10px; padding: 12px; }
+.mg-discovery-provider-grid small, .mg-discovery-provenance { color: var(--mg-muted); }
+.mg-discovery-history { display: grid; gap: 8px; max-height: 240px; overflow: auto; }
+.mg-discovery-history > div { display: grid; gap: 3px; border-top: 1px solid var(--mg-border); padding-top: 5px; }
+.mg-discovery-history span { font-size: 12px; }
