@@ -10,7 +10,7 @@ import { taskChain } from '../services/ai-task-routing.js';
 import { sameAIChain } from '../services/ai-chain-match.js';
 import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateChain, summarizeModelHealth } from '../services/ai-routing.js';
 import { searchVideos, shortlistEvidence, shortlistPrompt } from '../services/research.js';
-import { discoveryDiagnostics, discoveryHistory, saveDiscoverySnapshots, purgeDiscovery, updateDiscoverySettings } from '../services/discovery.js';
+import { discoveryDiagnostics, discoveryHistory, saveDiscoverySnapshots, purgeDiscovery, stripExpiredResearchVideo, updateDiscoverySettings } from '../services/discovery.js';
 import { runAssistantTurn } from '../services/ai-chat.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { getMediaWorkerHealth } from '../services/assistant-monitor.js';
@@ -41,7 +41,24 @@ export function createAIRouter(env = process.env, service, db) {
     return validContentType && received.length === expected.length && timingSafeEqual(received, expected);
   }
   function safeError(res, error) {
-    return res.status(error.status || 503).json({ error: error.status ? error.message : 'AI configuration unavailable.' });
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    const route = res.req?.route?.path || 'unknown';
+    const method = res.req?.method || 'unknown';
+    const id = randomUUID();
+    const rawCode = error.code || error.name || 'UnknownError';
+    const code = /^[A-Za-z0-9_]{1,60}$/.test(rawCode) ? rawCode : 'UnknownError';
+    const diagnostic = { id, route, method, code };
+    const hints = {
+      P2021: 'A database table is missing. Apply the Prisma migrations.',
+      P2022: 'A database column is missing. Apply migrations and regenerate Prisma.',
+      P1001: 'PostgreSQL is unreachable. Check the database connection.',
+      P1017: 'The database connection was closed. Retry and check PostgreSQL.',
+      PrismaClientValidationError: 'Prisma rejected the query. Regenerate the client and restart the backend.'
+    };
+    // Log only the route template and bounded error code, not query arguments or secrets.
+    console.error('[ai-request]', diagnostic);
+    const message = hints[code] || 'The backend could not complete this request. Check the diagnostic code in the terminal.';
+    return res.status(503).json({ error: method + ' ' + route + ': ' + message + ' (' + code + ')', diagnostic });
   }
   router.get('/providers', async (req, res) => {
     try {
@@ -350,10 +367,9 @@ export function createAIRouter(env = process.env, service, db) {
   router.get('/research/library', async (req, res) => {
     try {
       const owner = req.user.email.toLowerCase();
-      await purgeDiscovery(store);
       const shortlisted = await store.researchRecord.findMany({ where: { owner, shortlisted: true }, orderBy: { updatedAt: 'desc' } });
       const recent = await store.researchRecord.findMany({ where: { owner, shortlisted: false }, orderBy: { updatedAt: 'desc' }, take: 200 });
-      const records = [...shortlisted, ...recent];
+      const records = [...shortlisted, ...recent].map(row => ({ ...row, video: stripExpiredResearchVideo(row.video) }));
       res.json({ records });
     } catch (error) { safeError(res, error); }
   });
