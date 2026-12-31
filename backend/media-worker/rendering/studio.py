@@ -216,7 +216,7 @@ def render(doc, resolution, output_format="mp4", original=False):
               "listPosition": "above-video", "listTop": 13, "listBottom": None,
               "listLeft": 5, "listRight": 5, "listSpacing": 0, "reveal": True,
               "outlineWidth": 4, "outlineColor": "#000000", "outlineOpacity": 85, "listAlign": "left",
-              "titleX": 50, "titleY": None,
+              "titleX": 50, "titleY": None, "layout": "legacy", "animate": False,
               **legacy_ranking}
     if "listPosition" not in legacy_ranking:
         config["listPosition"] = "custom" if legacy_ranking.get("listBottom") is not None else "above-video"
@@ -224,7 +224,7 @@ def render(doc, resolution, output_format="mp4", original=False):
     used_ranks = {c.get("rank") for c in ranked if c.get("rank") is not None}
     free_ranks = iter(n for n in range(1, len(doc["clips"]) + 1) if n not in used_ranks)
     ranks = {c["id"]: c["rank"] if "rank" in c else next(free_ranks) for c in ranked}
-    ranked.sort(key=lambda c: ranks[c["id"]])
+    ranked.sort(key=lambda c: ranks[c["id"]], reverse=config["layout"] == "countdown")
     revealed = set()
     for index, clip in enumerate(doc["clips"]):
         source_length = clip["end"] - clip["start"]
@@ -276,13 +276,18 @@ def render(doc, resolution, output_format="mp4", original=False):
                       f"h='max(2,trunc(min({band_height},{band_width}/dar)/2)*2)',setsar=1,"
                       f"pad={band_width}:{band_height}:(ow-iw)/2:(oh-ih)/2:color=0x{design['background'][1:]}")
         zoom = clip.get("zoom", 1)
-        if zoom > 1:
+        if zoom > 1 and "zoomEnd" not in clip:
             zoom_width = round(band_width * zoom / 2) * 2
             zoom_height = round(band_height * zoom / 2) * 2
             scale += f",scale={zoom_width}:{zoom_height},crop={band_width}:{band_height}:(iw-ow)*{x}:(ih-oh)*{y}"
         # Allow only two frames of rounding at the tail, not a long frozen picture.
         scale += (f",setsar=1,fps=30:start_time=0:round=near,format=yuv420p,"
                   f"tpad=stop_mode=clone:stop_duration=0.067,trim=end_frame={frames},setpts=N/(30*TB)")
+        if "zoomEnd" in clip:
+            end_zoom = clip["zoomEnd"]
+            zoom_expr = f"{zoom}+({end_zoom}-{zoom})*min(1,on/{max(1, frames-1)})"
+            scale += (f",zoompan=z='{zoom_expr}':x='(iw-iw/zoom)*{x}':y='(ih-ih/zoom)*{y}':"
+                      f"d=1:s={band_width}x{band_height}:fps=30,setsar=1")
         brightness = clip.get("brightness", 0) / 200
         contrast = 1 + clip.get("contrast", 0) / 200
         saturation = 1 + clip.get("saturation", 0) / 100
@@ -315,7 +320,7 @@ def render(doc, resolution, output_format="mp4", original=False):
             revealed.add(clip["id"])
         text_count = 0
 
-        def label(text, y_pos, font_color, font_size, x_pos="w*0.05", font="sans-serif", border=None):
+        def label(text, y_pos, font_color, font_size, x_pos="w*0.05", font="sans-serif", border=None, animate=False, box=None):
             nonlocal text_count
             if not text:
                 return ""
@@ -326,6 +331,10 @@ def render(doc, resolution, output_format="mp4", original=False):
             if border is not None:
                 thickness, color, opacity = border
                 effects = f":borderw={max(0, round(thickness))}:bordercolor=0x{color[1:]}@{opacity / 100}"
+            if animate:
+                effects += ":alpha='min(1,0.35+t/0.15)'"
+            if box:
+                effects += f":box=1:boxcolor=0x{box[1:]}:boxborderw={max(1, round(resolution / 1080 * 12))}"
             return (f",drawtext=textfile={name}:expansion=none:font={font}:fontcolor=0x{font_color[1:]}:"
                     f"fontsize={max(1 if border is not None else 8, round(font_size))}:x={x_pos}:y={y_pos}{effects}")
 
@@ -354,8 +363,16 @@ def render(doc, resolution, output_format="mp4", original=False):
             list_bottom = height * list_bottom_percent / 100
             available = max(0, list_bottom - list_top)
             row_gap = height * config["listSpacing"] / 100
+            display_rows = [clip] if config["layout"] == "active" else ranked
+            if config["layout"] == "active":
+                gap = width * 0.006
+                bar_width = (width * 0.76 - gap * (len(ranked) - 1)) / max(1, len(ranked))
+                # Progress follows actual playback order, not sorted rank numbers.
+                for i, item in enumerate(c for c in doc["clips"] if c["id"] in ranks):
+                    tint = "0x" + config["activeColor"][1:] if item["id"] in revealed else "white@0.4"
+                    scale += f",drawbox=x={round(width*0.06+i*(bar_width+gap))}:y={round(height*0.12)}:w={max(1,round(bar_width))}:h={max(1,round(width*0.0055))}:color={tint}:t=fill"
             row_height = min(config["fontSize"] * resolution / 1080 * 1.18,
-                             max(0, (available - row_gap * max(0, len(ranked) - 1)) / max(1, len(ranked))))
+                             max(0, (available - row_gap * max(0, len(display_rows) - 1)) / max(1, len(display_rows))))
             font_size = min(config["fontSize"] * resolution / 1080, row_height / 1.18)
             list_left = width * config["listLeft"] / 100
             list_width = width * (100 - config["listLeft"] - config["listRight"]) / 100
@@ -365,23 +382,33 @@ def render(doc, resolution, output_format="mp4", original=False):
                 x_pos = f"{list_left}+({list_width}-tw)/2"
             elif config["listAlign"] == "right":
                 x_pos = f"{list_left + list_width}-tw"
-            for row, item in enumerate(ranked):
+            for row, item in enumerate(display_rows):
                 active = item["id"] == clip["id"]
                 visible = item["id"] in revealed or not config["reveal"]
                 rank_text = f"#{ranks[item['id']]}"
-                if visible:
+                if visible and config["layout"] != "active":
                     rank_text += "  " + (item.get("label") or assets[item["assetId"]]["name"])
                 color = config["activeColor"] if active else config["listColor"] if visible else config["hiddenColor"]
                 item_font = min(font_size, max(0, list_width - border * 2) / max(1, len(rank_text) * 0.68))
                 if item_font < 1:
                     continue
-                scale += label(rank_text, round(list_top + row * (row_height + row_gap)), color, item_font,
+                badge = config["layout"] == "active"
+                scale += label(rank_text, round(list_top + row * (row_height + row_gap)),
+                               "#111111" if badge else color, item_font,
                                x_pos=x_pos, font=config["font"],
-                               border=(border, config["outlineColor"], config["outlineOpacity"]))
-        if ranking and clip.get("role") == "intro":
+                               border=(0 if badge else border, config["outlineColor"], config["outlineOpacity"]),
+                               animate=active and config["animate"],
+                               box=config["activeColor"] if badge else None)
+        if ranking and clip.get("role") == "intro" and not clip.get("teaser"):
             scale += (',' + title_filter(f'title-{index}.ass', 0.30, length) if typography and design['title'] else label(design['title'], f'h*{0.30 if title_y is None else title_y / 100}', design['textColor'], design['fontSize'] * resolution / 1080, title_x, config['font']))
             scale += label(config["highlight"], "h*0.43", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
-        scale += label(clip.get("caption", ""), "h*0.85", design["textColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2")
+        if is_rank and config["layout"] != "legacy":
+            caption = clip.get("caption", "").replace("\n", " ")
+            caption_font = min(design["fontSize"] * resolution / 1080, width * 0.76 / max(1, len(caption) * 0.68))
+            scale += label(caption, "h*0.72", design["textColor"], caption_font,
+                           "w*0.44-tw/2", border=(3*resolution/1080, "#000000", 100))
+        else:
+            scale += label(clip.get("caption", ""), "h*0.85", design["textColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2")
         output = f"segment-{index}.mp4"
         volume = design["volume"] * clip.get("volume", 100) / 10000 if audio else 0
         if automatic:

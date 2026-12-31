@@ -1,7 +1,7 @@
 import { captionDefaults, groupWords } from './caption-timing.js';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { TitleText } from './Typography.jsx';
-import { rankingDefaults, videoFrame, rankingRows, rankingRowFont, moveRankingList, moveRankingTitle, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
+import { rankingDefaults, videoFrame, rankingRows, rankingRowFont, moveRankingList, moveRankingTitle, rankingTitlePosition, applyRankingDrag, rankingDisplayRows } from './studio-tools.js';
 
 function clock(seconds) {
   const time = Math.max(0, Math.floor(seconds || 0));
@@ -169,7 +169,8 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
 
   const isRank = mode === 'Ranking Videos' && clip && (!clip.role || clip.role === 'rank');
   const settings = { ...rankingDefaults, ...previewDesign.ranking };
-  const ranked = clips.filter(c => c.rank).slice().sort((a,b) => a.rank-b.rank);
+  const ranked = rankingDisplayRows(clips, settings.layout, clip?.id);
+  const progressRanks = clips.filter(c => c.rank);
   const revealed = new Set(clips.slice(0, rank + 1).map(c => c.id));
   const frame = videoFrame(previewDesign, mode, clip || {});
   const frameStyle = { top: frame.top + '%', bottom: 'auto', left: frame.left + '%', right: frame.right + '%', height: frame.height + '%' };
@@ -186,7 +187,7 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
   const bandTransform = 'translate(' + (livePosition.positionX ?? 0) + '%,' + (livePosition.positionY ?? 0) + '%)';
   const rotationTransform = 'rotate(' + (clip?.rotation ?? 0) + 'deg) scale(' + (clip?.flipX ? -1 : 1) + ',' + (clip?.flipY ? -1 : 1) + ')';
   const mediaStyle = { objectFit: frame.fit, objectPosition: frame.fit === 'contain' ? '50% 50%' : crop,
-    transform: 'scale(' + (clip?.zoom || 1) + ')', transformOrigin: startX + '% ' + startY + '%', opacity,
+    transform: 'scale(' + ((clip?.zoom || 1) + ((clip?.zoomEnd ?? clip?.zoom ?? 1) - (clip?.zoom || 1)) * progress) + ')', transformOrigin: startX + '% ' + startY + '%', opacity,
     filter:'brightness('+(1+(clip?.brightness || 0)/200)+') contrast('+(1+(clip?.contrast || 0)/200)+') saturate('+(1+(clip?.saturation || 0)/100)+')' };
   const listBounds = rankingRows(previewDesign.ranking || {}, design.ratio, ranked.length);
   const titlePosition = rankingTitlePosition(previewDesign, clip?.role === 'intro');
@@ -199,7 +200,7 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
       <div className="studio-panel-heading"><span className="studio-panel-mark">◫</span><h2>Preview</h2><div className="studio-preview-quick">
         <select className="studio-input" aria-label="Preview aspect ratio" value={design.ratio} onChange={e => setDesign(previous => ({ ...previous, ratio:e.target.value }))}><option>9:16</option><option>16:9</option><option>1:1</option></select>
         <button className="studio-button" disabled={!clip} onClick={onFillCanvas}>Fill canvas</button>
-        <button className="studio-button" disabled={!clip} onClick={() => patchClip(clip.id,{zoom:1,positionX:0,positionY:0,cropX:50,cropY:50,cropEndX:undefined,cropEndY:undefined})}>Reset view</button>
+        <button className="studio-button" disabled={!clip} onClick={() => patchClip(clip.id,{zoom:1,zoomEnd:undefined,positionX:0,positionY:0,cropX:50,cropY:50,cropEndX:undefined,cropEndY:undefined})}>Reset view</button>
       </div></div>
       <div className="studio-viewport">
         <div ref={canvas} className={'studio-canvas ratio-' + design.ratio.replace(':', '-')} style={{ background: design.background }}>
@@ -229,22 +230,28 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
           {asset && isRank && <>
             {design.title && (previewDesign.typography ? <TitleText design={previewDesign} top={2.5} dragProps={overlayDragProps('title')}/> : <div {...overlayDragProps('title')} className="studio-ranked-title studio-draggable-text" style={legacyTitleStyle}>{design.title}</div>)}
             <div className="studio-ranked-highlight" style={{ color: settings.activeColor, fontFamily: settings.font, fontSize: design.fontSize / 1080 * 100 + 'cqw' }}>{settings.highlight}</div>
+            {settings.layout === 'active' && <div className="studio-ranking-progress" style={{left:'6%',right:'18%',top:'12%'}}>
+              {progressRanks.map(item => <span key={item.id} style={{background: revealed.has(item.id) ? settings.activeColor : '#ffffff66'}}/>)}
+            </div>}
             <div className="studio-ranking-list" data-align={settings.listAlign} style={{ top: listBounds.top + '%', bottom: (100 - listBounds.bottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: settings.font, textAlign: settings.listAlign }}>
               {ranked.map(item => {
                 const visible = !settings.reveal || revealed.has(item.id);
                 const name = item.label || assets.find(a => a.id === item.assetId)?.name || 'Clip';
-                const text = '#' + item.rank + (visible ? '  ' + name.replace(/\n/g, ' ') : '');
+                const active = item.id === clip.id;
+                const text = '#' + item.rank + (visible && settings.layout !== 'active' ? '  ' + name.replace(/\n/g, ' ') : '');
                 const fontSize = rankingRowFont(listBounds.fontSize, Math.max(0, 100 - settings.listLeft - settings.listRight - rankStroke * 2), text);
                 return <div key={item.id} {...overlayDragProps('list')} style={{
                   color: item.id === clip.id ? settings.activeColor : visible ? settings.listColor : settings.hiddenColor,
                   height: listBounds.rowHeight + 'cqw', marginBottom: listBounds.gap + 'cqw',
                   fontSize: fontSize + 'cqw', WebkitTextStroke: rankStroke * 2 + 'cqw ' + rankOutline,
-                  paintOrder: 'stroke fill', textShadow: 'none', overflow: 'visible', whiteSpace: 'pre'
+                  paintOrder: 'stroke fill', textShadow: 'none', overflow: 'visible', whiteSpace: 'pre',
+                  opacity: active && settings.animate ? Math.min(1, 0.35 + elapsed / 0.15) : 1,
+                  ...(settings.layout === 'active' ? { background: settings.activeColor, color:'#111111', WebkitTextStroke:0, padding:'0 1.5cqw', borderRadius:'0.5cqw' } : {})
                 }}>{text}</div>;
               })}
             </div>
           </>}
-          {asset && mode === 'Ranking Videos' && clip?.role === 'intro' && <>
+          {asset && mode === 'Ranking Videos' && clip?.role === 'intro' && !clip.teaser && <>
             {design.title && (previewDesign.typography ? <TitleText design={previewDesign} top={30} dragProps={overlayDragProps('title')}/> : <div {...overlayDragProps('title')} className="studio-ranked-title studio-draggable-text" style={legacyTitleStyle}>{design.title}</div>)}
             <div className="studio-ranked-highlight" style={{ top:'43%', color:settings.activeColor, fontFamily:settings.font, fontSize:design.fontSize/1080*100+'cqw' }}>{settings.highlight}</div>
           </>}
@@ -259,7 +266,11 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
             background: 'rgba(0,0,0,' + style.opacity / 100 + ')', WebkitTextStroke: style.outline / 1080 * 100 + 'cqw black',
             textShadow: style.shadow / 1080 * 100 + 'cqw ' + style.shadow / 1080 * 100 + 'cqw black', paintOrder: 'stroke fill'
           }}>{activeGroup.map(word => <span key={word.id} style={{color: style.active && word.start <= absolutePosition && absolutePosition < word.end ? style.highlight : style.color}}>{word.text.trim()} </span>)}</div>}
-          {asset && clip?.caption && <div className="studio-overlay-caption" style={{bottom:'10%', color: design.textColor, fontSize: design.fontSize / 3}}>{clip.caption}</div>}
+          {asset && clip?.caption && <div className="studio-overlay-caption" style={settings.layout !== 'legacy' && isRank ? {
+            top:'72%', bottom:'auto', left:'6%', width:'76%', color:design.textColor, fontSize:rankingRowFont(design.fontSize / 1080 * 100, 76, clip.caption.replace(/\n/g, ' ')) + 'cqw', whiteSpace:'nowrap',
+            WebkitTextStroke:'0.35cqw #000', paintOrder:'stroke fill'
+          } : {bottom:'10%', color: design.textColor, fontSize: design.fontSize / 3}}>{clip.caption}</div>}
+          {isRank && settings.safeZones && <div className="studio-ranking-safe-guide" aria-hidden="true"/>}
           {asset && design.watermark && <div className="studio-watermark">{design.watermark}</div>}
         </div>
       </div>

@@ -11,7 +11,7 @@ export const rankingDefaults = {
   listPosition: 'above-video', listTop: 13, listBottom: null,
   listLeft: 5, listRight: 5, listSpacing: 0, reveal: true,
   outlineWidth: 4, outlineColor: '#000000', outlineOpacity: 85, listAlign: 'left',
-  titleX: 50, titleY: null
+  titleX: 50, titleY: null, layout: 'legacy', animate: false, safeZones: false
 };
 
 // A full-screen ranking overlays the text instead of reserving empty canvas space.
@@ -21,9 +21,50 @@ export function fullScreenRanking(settings = {}) {
     listPosition: 'custom', listTop: 13, listBottom: 43 };
 }
 
+// Explicit presets preserve the title, clips, and original audio.
+export function rankingPreset(settings, layout) {
+  if (layout === 'legacy') return { ...rankingDefaults, ...settings, layout };
+  return { ...fullScreenRanking(settings), layout, animate: true, safeZones: true,
+    activeColor: '#e4ff38', hiddenColor: '#b0b5bc', listColor: '#ffffff',
+    fontSize: layout === 'active' ? 64 : 52, outlineWidth: 4,
+    listTop: 16, listBottom: 43, listLeft: 6, listRight: 18,
+    listSpacing: 0.5, listAlign: 'left', reveal: true };
+}
+
+export function rankingDisplayRows(clips, layout, activeId) {
+  const rows = clips.filter(clip => clip.rank);
+  if (layout === 'active') return rows.filter(clip => clip.id === activeId);
+  return rows.sort((a, b) => layout === 'countdown' ? b.rank - a.rank : a.rank - b.rank);
+}
+
+export function rankingWarnings(design, clips, tracks) {
+  const settings = { ...rankingDefaults, ...design.ranking };
+  if (settings.layout === 'legacy') return [];
+  const warnings = [];
+  const ranked = clips.filter(clip => clip.rank);
+  if (ranked.some((clip, i) => i && clip.rank > ranked[i - 1].rank)) warnings.push('Ranks are not in countdown order.');
+  const bounds = rankingListBounds(settings);
+  if (bounds.top < 10 || bounds.bottom > 78 || settings.listLeft < 5 || settings.listRight < 15) warnings.push('Rank overlay may be outside the short-form safe zone.');
+  const title = rankingTitlePosition(design);
+  if (title.x < 45 || title.x > 55 || title.y > bounds.top - 8) warnings.push('Title may overlap the rank overlay or canvas edge.');
+  if (design.caption || clips.some(clip => clip.caption) || tracks.some(track => track.kind === 'Captions')) {
+    if (bounds.bottom > 65 || (design.captions?.enabled && design.captions.y < bounds.bottom)) warnings.push('Rank and caption overlays may overlap.');
+  }
+  if (design.caption && clips.some(clip => clip.caption)) warnings.push('Project and clip captions may overlap.');
+  return warnings;
+}
+
+export function teaserClip(clip, position, seconds, id) {
+  const start = Math.max(clip.start, Math.min(clip.end, clip.start + position));
+  const end = Math.min(clip.end, start + seconds * (clip.speed || 1));
+  if ((end - start) / (clip.speed || 1) < 0.5) return null;
+  return { ...clip, id, start, end, role: 'intro', rank: undefined,
+    teaser: true, caption: '', commentary: '', fade: false };
+}
+
 export function fillClipTransform() {
   return { fit: 'cover', zoom: 1, positionX: 0, positionY: 0,
-    cropX: 50, cropY: 50, cropEndX: undefined, cropEndY: undefined,
+    cropX: 50, cropY: 50, zoomEnd: undefined, cropEndX: undefined, cropEndY: undefined,
     rotation: 0, flipX: false, flipY: false };
 }
 

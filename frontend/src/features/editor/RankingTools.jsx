@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import RankingAnalysis from './RankingAnalysis.jsx';
 import { getAIUsage, approvedTaskChain } from '../../api/ai.js';
-import { clipDuration, fullScreenRanking, rankingDefaults, rankingListBounds, rankingTitlePosition, applyRankingDrag } from './studio-tools.js';
+import { clipDuration, fullScreenRanking, rankingDefaults, rankingListBounds, rankingTitlePosition, applyRankingDrag, rankingPreset } from './studio-tools.js';
 
-export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, analysisJob, onAnalyze, onApplyRecommendations, onGenerateVoiceover, voiceoverBusy, script = '', setScript = () => {} }) {
+export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, analysisJob, onAnalyze, onApplyRecommendations, onGenerateVoiceover, onTeaser, onSoundEffect, voiceoverBusy, script = '', setScript = () => {} }) {
   const [dragId, setDragId] = useState(null);
-  const [target, setTarget] = useState(60);
+  const [target, setTarget] = useState(30);
+  const [effectId, setEffectId] = useState('');
+  const [teaserSeconds, setTeaserSeconds] = useState(1);
   const [chain, setChain] = useState([]);
   const [chainLoading, setChainLoading] = useState(false);
   const [chainError, setChainError] = useState('');
@@ -22,6 +24,10 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
   const videoBottom = Math.max(0, 100 - ranking.videoTop - ranking.videoHeight);
   function change(key, value) {
     setDesign(previous => ({ ...previous, ranking: { ...rankingDefaults, ...previous.ranking, [key]: value } }));
+  }
+  function selectTemplate(layout) {
+    if (onOrder('countdown') === false) return;
+    setDesign(previous => ({ ...previous, ranking: rankingPreset(previous.ranking, layout) }));
   }
   async function loadApprovedChain() {
     setChainLoading(true);
@@ -49,12 +55,28 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
   const canGenerateCommentary = ranked.length > 0 && ranked.length <= 20 && chain.length > 0 &&
     rightsConfirmed && transcriptConsent && !busy && !chainLoading;
   return <div className="studio-tool-stack">
+    <h3>Ranking template</h3>
+    <div className="studio-tool-actions">
+      <button className="studio-button" aria-pressed={ranking.layout === 'countdown'} onClick={() => selectTemplate('countdown')}>A · Countdown list</button>
+      <button className="studio-button" aria-pressed={ranking.layout === 'active'} onClick={() => selectTemplate('active')}>B · Active rank + progress</button>
+      <button className="studio-button" aria-pressed={ranking.layout === 'legacy'} onClick={() => change('layout', 'legacy')}>Custom / classic</button>
+    </div>
+    <label className="studio-check"><input type="checkbox" checked={ranking.animate} onChange={e => change('animate', e.target.checked)}/> Animate active rank</label>
+    <label className="studio-check"><input type="checkbox" checked={ranking.safeZones} onChange={e => change('safeZones', e.target.checked)}/> Show preview safe-zone guides</label>
     <h3>Playback order</h3>
     <div className="studio-tool-actions">
       <button className="studio-button" disabled={!ranked.length} onClick={() => onOrder('countdown')}>Countdown</button>
       <button className="studio-button" disabled={!ranked.length} onClick={() => onOrder('ascending')}>Ascending</button>
       <button className="studio-button" disabled={!ranked.length} onClick={() => onOrder('shuffle')}>Shuffle</button>
     </div>
+    <p className="studio-muted studio-small">Countdown puts #1 last. Selecting A or B applies countdown order. Use the order controls to customize it.</p>
+    <h3>Opening teaser</h3>
+    <label>Teaser duration<select className="studio-input" value={teaserSeconds} onChange={e => setTeaserSeconds(Number(e.target.value))}><option value={0.5}>0.5 seconds</option><option value={1}>1 second</option></select></label>
+    <button className="studio-button" disabled={!selectedId || busy || !onTeaser} onClick={() => onTeaser(teaserSeconds)}>Add teaser from playhead</button>
+    <p className="studio-small studio-muted">Duplicates the chosen source range at the beginning without changing the original clip.</p>
+    <h3>Sound effects</h3>
+    <select className="studio-input" aria-label="Sound effect asset" value={effectId} onChange={e => setEffectId(e.target.value)}><option value="">Choose imported audio</option>{assets.filter(a => a.kind === 'audio').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+    <button className="studio-button" disabled={!effectId || busy || !onSoundEffect} onClick={() => onSoundEffect(effectId)}>Add sound at playhead</button>
     {!clips.length && <p className="studio-muted">Import clips from Media.</p>}
     {clips.map((clip, index) => <div className={'studio-ranking-card' + (selectedId === clip.id ? ' is-selected' : '')} key={clip.id}
       draggable onDragStart={e => { setDragId(clip.id); e.dataTransfer.setData('text/plain', clip.id); }} onDragEnd={() => setDragId(null)}
@@ -67,7 +89,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
       <div className="studio-tool-row">
         <button className="studio-button" disabled={!index} aria-label="Move earlier" onClick={() => onReorder(clip.id, clips[index-1].id)}>↑</button>
         <button className="studio-button" disabled={index === clips.length-1} aria-label="Move later" onClick={() => onReorder(clip.id, clips[index+1].id)}>↓</button>
-        <select className="studio-input" aria-label="Clip role" value={clip.role || 'rank'} onChange={e => onPatch(clip.id, { role: e.target.value })}>
+        <select className="studio-input" aria-label="Clip role" value={clip.role || 'rank'} onChange={e => onPatch(clip.id, { role: e.target.value, teaser: undefined })}>
           <option value="rank">Ranked clip</option><option value="intro">Intro / cover</option><option value="outro">Outro</option>
         </select>
         {clip.rank && <select className="studio-input" aria-label="Rank number" value={clip.rank} onChange={e => onRank(clip.id, Number(e.target.value))}>
@@ -123,7 +145,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <label>Font<select className="studio-input" value={ranking.font} onChange={e => change('font', e.target.value)}><option>sans-serif</option><option>serif</option><option>monospace</option></select></label>
     <label>Rank font size<input type="range" min="20" max="64" value={ranking.fontSize} onChange={e => change('fontSize', Number(e.target.value))}/></label>
     {['activeColor','hiddenColor','listColor'].map(key => <label className="studio-tool-row" key={key}>{key === 'activeColor' ? 'Active rank' : key === 'hiddenColor' ? 'Unrevealed rank' : 'Revealed rank'}<input type="color" value={ranking[key]} onChange={e => change(key, e.target.value)}/></label>)}
-    <h4>Caption list</h4>
+    <h4>{ranking.layout === 'active' ? 'Active rank placement' : 'Caption list'}</h4>
     <label>Outline width ({ranking.outlineWidth}px)<input aria-label="Rank outline width" type="range" min="0" max="12" step="1" value={ranking.outlineWidth} onChange={e => change('outlineWidth', Number(e.target.value))}/></label>
     <label className="studio-tool-row">Outline color<input aria-label="Rank outline color" type="color" value={ranking.outlineColor} onChange={e => change('outlineColor', e.target.value)}/></label>
     <label>Outline opacity ({ranking.outlineOpacity}%)<input aria-label="Rank outline opacity" type="range" min="0" max="100" step="5" value={ranking.outlineOpacity} onChange={e => change('outlineOpacity', Number(e.target.value))}/></label>

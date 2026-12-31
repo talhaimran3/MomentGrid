@@ -167,15 +167,16 @@ export default function InspectorPanel({ requestedProperty, projectId, onFillCan
               <button className="studio-button" aria-pressed={Boolean(clip.flipX)} onClick={() => patch('flipX',!clip.flipX)}>Flip horizontal</button>
               <button className="studio-button" aria-pressed={Boolean(clip.flipY)} onClick={() => patch('flipY',!clip.flipY)}>Flip vertical</button>
             </div>
-            <button className="studio-button" onClick={() => patchClip(clip.id,{zoom:1,cropX:50,cropY:50,cropEndX:undefined,cropEndY:undefined,positionX:0,positionY:0,rotation:0,opacity:100,flipX:false,flipY:false})}>Reset transform</button>
+            <button className="studio-button" onClick={() => patchClip(clip.id,{zoom:1,zoomEnd:undefined,cropX:50,cropY:50,cropEndX:undefined,cropEndY:undefined,positionX:0,positionY:0,rotation:0,opacity:100,flipX:false,flipY:false})}>Reset transform</button>
             <label className="studio-check"><input type="checkbox" checked={Boolean(clip.fade)} onChange={e => patch('fade', e.target.checked)}/> Fade in and out</label>
           </PropertySection>
 
           <PropertySection title="Crop animation" {...section('Clip','animation')}>
             <p className="studio-muted studio-small">Animate between the starting crop and ending crop with Fill/crop enabled.</p>
+            <Slider label="End zoom" value={clip.zoomEnd ?? clip.zoom ?? 1} min={1} max={2} step={0.05} unit="×" onChange={value=>patch('zoomEnd',value)}/>
             <Slider label="End horizontal crop" value={clip.cropEndX ?? clip.cropX ?? 50} onChange={value=>patch('cropEndX',value)}/>
             <Slider label="End vertical crop" value={clip.cropEndY ?? clip.cropY ?? 50} onChange={value=>patch('cropEndY',value)}/>
-            <button className="studio-button" onClick={()=>patchClip(clip.id,{cropEndX:undefined,cropEndY:undefined})}>Remove animation</button>
+            <button className="studio-button" onClick={()=>patchClip(clip.id,{cropEndX:undefined,cropEndY:undefined,zoomEnd:undefined})}>Remove animation</button>
           </PropertySection>
           <PropertySection title="Colour correction" {...section('Clip','color')}>
             {[['brightness','Brightness'],['contrast','Contrast'],['saturation','Saturation']].map(([key,label])=><Slider key={key} label={label} min={-100} max={100} value={clip[key] || 0} onChange={value=>patch(key,value)}/>)}
@@ -277,4 +278,3 @@ export default function InspectorPanel({ requestedProperty, projectId, onFillCan
     </button>}
   </aside>;
 }
-

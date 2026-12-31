@@ -16,10 +16,10 @@ import RankingTools from './RankingTools.jsx';
 import StudioEditAssistant from './StudioEditAssistant.jsx';
 import { commitStudioHistory, undoStudioHistory, redoStudioHistory } from './studio-history.js';
 import { applyRankingRecommendations } from './ranking-recommendations.js';
-import { fullScreenRanking, fillClipTransform, framingWarnings, MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
+import { fullScreenRanking, fillClipTransform, framingWarnings, rankingPreset, rankingWarnings, teaserClip, MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
 
 const initialDesign = {
-  ratio: '9:16', fit: 'contain', ranking: fullScreenRanking(), background: '#10151d', title: '', caption: '',
+  ratio: '9:16', fit: 'contain', ranking: rankingPreset({}, 'countdown'), background: '#10151d', title: '', caption: '',
   fontSize: 48, textColor: '#ffffff', watermark: '', volume: 100, muted: false
 };
 
@@ -400,7 +400,7 @@ export default function Studio() {
       if (imported.length) {
         setHistory(previous => ({
           past: [...previous.past, previous.present].slice(-50),
-          present: { ...previous.present, clips: normalizeRanks([...previous.present.clips, ...imported]) },
+          present: { ...previous.present, clips: mode === 'Ranking Videos' && !previous.present.clips.length ? orderRanks(normalizeRanks(imported), 'countdown') : normalizeRanks([...previous.present.clips, ...imported]) },
           future: []
         }));
       }
@@ -570,7 +570,7 @@ export default function Studio() {
   function rankSelected(ids) {
     if (ids.length !== clips.length && !window.confirm('Use only the selected clips in this ranking? Other clips remain in the media library. Undo can restore the previous timeline.')) return;
     if (tracks.some(t => !t.sourceClipId) && !window.confirm('Independent timed tracks are project-relative. Review their positions after changing playback order. Continue?')) return;
-    const next = normalizeRanks(clips.filter(c => ids.includes(c.id)).map(c => ({ ...c, role: 'rank' })));
+    const next = orderRanks(normalizeRanks(clips.filter(c => ids.includes(c.id)).map(c => ({ ...c, role: 'rank', teaser: undefined }))), 'countdown');
     if (next.length > MAX_RANKS) { setError('Ranking Studio supports up to 20 clips.'); return; }
     commitEdit({ clips: next, tracks: syncCaptions(tracks, next), mode: 'Ranking Videos' });
     selectClip(ids[0]);
@@ -652,9 +652,39 @@ export default function Studio() {
       submit('extract', { clipIds: ids, exportStyle });
     }
   }
+  function changeRankOrder(direction) {
+    if (tracks.some(t => !t.sourceClipId) && !window.confirm('Independent audio and text tracks stay at their current times. Review their timing after reordering. Continue?')) return false;
+    editClips(previous => orderRanks(previous, direction));
+    return true;
+  }
+
+  function addTeaser(seconds) {
+    if (!selected || asset?.kind !== 'video' || selected.role === 'intro') { setError('Select a ranked video and seek to the opening action.'); return; }
+    if (clips.length >= MAX_RANKS || duration + seconds > MAX_TIMELINE_SECONDS) { setError('Free timeline space before adding a teaser.'); return; }
+    const teaser = teaserClip(selected, position, seconds, crypto.randomUUID());
+    if (!teaser) { setError('Seek earlier so at least half a second remains.'); return; }
+    if (tracks.some(t => !t.sourceClipId) && !window.confirm('Adding a teaser shifts clips, but independent tracks stay at their current times. Continue?')) return;
+    editClips(previous => [teaser, ...previous]);
+    selectClip(teaser.id);
+    setNotice('Opening teaser added. Review the timing before export.');
+  }
+
+  function addSoundEffect(id) {
+    const source = assets.find(a => a.id === id && a.kind === 'audio');
+    if (!source || absolutePosition >= duration) { setError('Choose an audio file and seek within the timeline.'); return; }
+    const end = Math.min(duration, absolutePosition + source.duration);
+    if (end - absolutePosition < 0.01) return;
+    setTracks(previous => [...previous, { id: crypto.randomUUID(), kind: 'Audio', assetId: id,
+      start: absolutePosition, end, offset: 0, volume: 50 }]);
+  }
+
   function exportCurrent() {
     if (mode === 'AI Clipping') openDownload();
-    else if (confirmFraming(clips)) submit('render');
+    else {
+      const warnings = mode === 'Ranking Videos' ? rankingWarnings(design, clips, tracks) : [];
+      if (warnings.length && !window.confirm(warnings.join('\n') + '\nExport anyway?')) return;
+      if (confirmFraming(clips)) submit('render');
+    }
   }
   const activeJob = job && !['completed', 'failed', 'cancelled'].includes(job.state);
   const busy = loadFailed || saving || loading || importing || processing || activeJob;
@@ -691,7 +721,7 @@ export default function Studio() {
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} jobs={jobs} onCancel={cancel} onError={setError}/>}
-        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={direction => editClips(previous => orderRanks(previous,direction))} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
+        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={changeRankOrder} onTeaser={addTeaser} onSoundEffect={addSoundEffect} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
       preview={<VideoPreview onFillCanvas={fillCanvas} onMediaDimensions={(id, width, height) => setAssets(previous => previous.map(a => a.id === id && (a.width !== width || a.height !== height) ? { ...a, width, height } : a))} patchClip={patchClip} clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
         onPrevious={() => clips[selectedIndex - 1] && selectClip(clips[selectedIndex - 1].id)}
         onNext={() => clips[selectedIndex + 1] && selectClip(clips[selectedIndex + 1].id)}/>}

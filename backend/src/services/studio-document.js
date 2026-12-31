@@ -82,6 +82,8 @@ export function validateDocument(doc) {
     check(clip.cropX === undefined || number(clip.cropX, 0, 100));
     check(clip.cropY === undefined || number(clip.cropY, 0, 100));
     check(clip.zoom === undefined || number(clip.zoom, 1, 2));
+    check(clip.zoomEnd === undefined || number(clip.zoomEnd, 1, 2));
+    check(clip.teaser === undefined || (typeof clip.teaser === 'boolean' && (!clip.teaser || clip.role === 'intro')));
     for (const key of ['positionX','positionY']) check(clip[key] === undefined || number(clip[key],-100,100));
     check(clip.rotation === undefined || number(clip.rotation,-180,180));
     check(clip.opacity === undefined || number(clip.opacity,0,100));
@@ -150,7 +152,9 @@ export function validateDocument(doc) {
     const listLeft = r?.listLeft ?? 5;
     const listRight = r?.listRight ?? 5;
     const listBottom = r?.listBottom ?? (r?.videoTop > r?.listTop ? r.videoTop : 100);
-    check(r && color(r.activeColor) && color(r.hiddenColor) && color(r.listColor) &&
+    check(r && (r.layout === undefined || ['legacy', 'countdown', 'active'].includes(r.layout)) &&
+      (r.animate === undefined || typeof r.animate === 'boolean') &&
+      (r.safeZones === undefined || typeof r.safeZones === 'boolean') && color(r.activeColor) && color(r.hiddenColor) && color(r.listColor) &&
       text(r.highlight, 60) && ['sans-serif', 'serif', 'monospace'].includes(r.font) &&
       number(r.fontSize, 20, 64) && number(r.videoTop, 0, 90) &&
       number(r.videoHeight, 10, 100 - r.videoTop) &&
