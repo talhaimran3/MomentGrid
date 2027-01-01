@@ -536,7 +536,7 @@ export default function AssistantPage() {
             <div className="mg-assistant-message-body">{message.content}</div>
             {message.role === 'assistant' && <ToolBadges tools={message.tools || []}/>}
             {message.role === 'assistant' && Array.isArray(message.sources) && !!message.sources.length && <details className="mg-assistant-action"><summary>Retrieved knowledge sources ({message.sources.length})</summary>
-              <ul>{message.sources.map((source,index)=><li key={source.id+index}><strong>[{source.id}] {source.title}</strong><br/><small>{source.kind} · {source.sourceRef} · Part {source.part}</small></li>)}</ul>
+              <ul>{message.sources.map((source,index)=><li key={source.id+index}><strong>[{source.id}] {source.title}</strong><br/><small>{source.kind} · {source.sourceRef} · {source.lineStart!=null?'Lines '+source.lineStart+'–'+source.lineEnd:'Part '+source.part}{source.live?' · Read from current checkout':''}</small></li>)}</ul>
             </details>}
             {message.role === 'assistant' && message.action?.kind === 'retry-studio-job' && <section className="mg-assistant-action" aria-label="Retry approval">
               <div className="mg-assistant-action-heading"><strong>Retry failed Studio job?</strong><span className={'mg-assistant-action-status is-' + (message.action.status || 'pending')}>{message.action.status || 'pending'}</span></div>

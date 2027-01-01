@@ -72,7 +72,8 @@ export default function KnowledgePage() {
     {error&&<p role="alert" className="mg-knowledge-error">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
     <div className="mg-knowledge-metrics">
-      <article><small>Indexed chunks</small><strong>{data.chunks} / {data.limits.chunks}</strong></article>
+      <article><small>Indexed chunks</small><strong>{data.chunks} / {data.limits.chunks + (data.limits.repoChunks||0)}</strong></article>
+      <article><small>Repository files</small><strong>{data.repositoryFiles||0} / {run?.result?.repository?.available||"—"}</strong></article>
       <article><small>Vector embeddings</small><strong>{data.embedded}</strong></article>
       <article><small>Retrieval mode</small><strong>{data.mode==='hybrid'?'Hybrid':'Keyword'}</strong></article>
       <article><small>External embedding API</small><strong>Disabled</strong></article>
@@ -100,8 +101,9 @@ export default function KnowledgePage() {
         {run&&<div className="mg-knowledge-job"><strong>Latest refresh: {run.state}</strong><progress max="100" value={run.progress||0}/><small>{run.progress||0}% · {new Date(run.updatedAt).toLocaleString()}</small>
           {run.result?.error&&<p role="alert">{run.result.error}</p>}
           {run.result?.modelNote&&<p>{run.result.modelNote}</p>}
-          {run.result?.repository&&<p>Repository: {run.result.repository.status} · {run.result.repository.indexed} files read, {run.result.repository.skipped} skipped · {run.result.repository.revision||'No revision'}</p>}
+          {run.result?.repository&&<p>Repository: {run.result.repository.status} · {run.result.repository.indexed} indexed · {run.result.repository.reused||0} reused · {run.result.repository.changed??run.result.repository.indexed} changed · {run.result.repository.skipped} skipped · {run.result.repository.revision||'No revision'}</p>}
           {run.result?.capped&&<small>Index reached the configured chunk limit.</small>}
+          {run.result?.repository?.skippedExamples?.map(file=><small key={file.path}>{file.path}: {file.reason}</small>)}
         </div>}
         <h3>Refresh history</h3>
         {data.runs.map(item=><div className="mg-knowledge-row" key={item.id}><span>{new Date(item.createdAt).toLocaleString()}</span><strong>{item.state}</strong></div>)}
@@ -126,7 +128,7 @@ export default function KnowledgePage() {
           <button disabled={busy||!data.settings.enabled}>Search</button>
         </form>
         {results&&<div><p>{results.mode} · {results.sources.length} results</p>
-          {results.sources.map(source=><article className="mg-knowledge-result" key={source.id}><strong>[{source.id}] {source.title}</strong><small>{source.sourceRef} · part {source.part} · {new Date(source.indexedAt).toLocaleDateString()}</small><p>{source.excerpt}</p></article>)}
+          {results.sources.map(source=><article className="mg-knowledge-result" key={source.id}><strong>[{source.id}] {source.title}</strong><small>{source.sourceRef} · {source.lineStart!=null?'lines '+source.lineStart+'–'+source.lineEnd:'part '+source.part} · {new Date(source.indexedAt).toLocaleDateString()}</small><p>{source.excerpt}</p></article>)}
           {!results.sources.length&&<p>No relevant indexed evidence. Refresh the index or try another query.</p>}
         </div>}
       </section>

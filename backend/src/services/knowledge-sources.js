@@ -1,41 +1,5 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
-import { LIMITS, allowedRepositoryPath, digest, redactPayload, redactText } from './knowledge-safety.js';
-const run = promisify(execFile);
-const root = fileURLToPath(new URL('../../../', import.meta.url));
-const gitOptions = { cwd: root, timeout: 10000, maxBuffer: 512 * 1024,
-  env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' } };
-
-export async function repositoryDocuments(git = run) {
-  const docs = [];
-  try {
-    const commit = (await git('git', ['rev-parse', 'HEAD'], gitOptions)).stdout.trim();
-    if (!/^[a-f0-9]{40,64}$/.test(commit)) return { docs, status: 'unavailable' };
-    const tree = (await git('git', ['ls-tree','-r','-z',commit], { ...gitOptions, maxBuffer: 2 * 1024 * 1024 })).stdout;
-    const files = tree.split('\0').map(row => {
-      const [header, path] = row.split('\t');
-      const [mode, type, sha] = header.split(' ');
-      return { mode, type, sha, path };
-    }).filter(file => file.type === 'blob' && ['100644','100755'].includes(file.mode) &&
-      /^[a-f0-9]{40,64}$/.test(file.sha) && allowedRepositoryPath(file.path));
-    const order = path => path.startsWith('docs/') || path.startsWith('README') ? 0 : path.includes('/src/') ? 1 : 2;
-    files.sort((a,b) => order(a.path) - order(b.path) || a.path.localeCompare(b.path));
-    let skipped = 0;
-    const deadline = Date.now() + 30000;
-    for (const file of files.slice(0,LIMITS.repoFiles)) {
-      if (Date.now() > deadline) { skipped++; continue; }
-      try {
-        const { stdout } = await git('git', ['cat-file','blob',file.sha], gitOptions);
-        if (stdout.includes('\0')) { skipped++; continue; }
-        const content = redactText(stdout).slice(0,LIMITS.repoFileChars);
-        if (content.trim()) docs.push({ id: digest('repo:' + file.path), kind:'repository', title:file.path,
-          sourceRef:file.path + ' @ ' + commit.slice(0,12), content });
-      } catch { skipped++; }
-    }
-    return { docs, status:skipped || files.length > LIMITS.repoFiles ? 'partial' : 'ready', revision:commit.slice(0,12), available:files.length, skipped:skipped + Math.max(0,files.length-LIMITS.repoFiles) };
-  } catch { return { docs, status:'unavailable' }; }
-}
+import { LIMITS, digest, redactPayload } from './knowledge-safety.js';
+export { repositoryDocuments } from './knowledge-repository.js';
 
 function record(kind, id, title, value) {
   return { id: digest(kind + ':' + id), kind, title, sourceRef:kind + ':' + id,

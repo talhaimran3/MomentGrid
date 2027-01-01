@@ -362,6 +362,10 @@ model KnowledgeChunk {
   indexedAt   DateTime @default(now())
   embedding   Unsupported("vector(384)")?
   embeddingProvider String?
+  blobHash String?
+  lineStart Int?
+  lineEnd Int?
+  symbols String?
   @@index([owner, kind])
   @@index([owner, sourceId])
 }

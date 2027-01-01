@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 export const LIMITS = Object.freeze({ documents: 20, fileBytes: 512 * 1024, textChars: 30000,
-  repoFiles: 120, repoFileChars: 18000, chunks: 600, chunkChars: 850, resultCount: 4, refreshMinutes: 15 });
+  repoFileBytes: 512 * 1024, repoBytes: 12 * 1024 * 1024, repoChunks: 16000, chunks: 600, chunkChars: 850, resultCount: 8, refreshMinutes: 15 });
 export const EMBEDDING_PROVIDERS = Object.freeze(["onnx", "pytorch", "keyword"]);
 export const defaultKnowledgeSettings = Object.freeze({ enabled: false, repository: true, uploads: true,
   activity: true, memory: true, shareContext: false, allowRefresh: false, dailyRefresh: false, embeddingProvider: "onnx" });
@@ -37,11 +37,11 @@ export function redactPayload(value, depth = 0) {
 }
 
 export function allowedRepositoryPath(path) {
-  if (typeof path !== 'string' || path.includes('\\') || path.includes('\0') || path.split('/').some(part => part === '..' || part.startsWith('.'))) return false;
+  if (typeof path !== 'string' || redactText(path)!==path || /[\x00-\x1f\x7f]/.test(path) || path.includes('\\') || path.includes('\0') || path.split('/').some(part => part === '..' || part.startsWith('.'))) return false;
   if (/(?:^|\/)(?:node_modules|dist|build|coverage|uploads?|vendor|\.git)(?:\/|$)/i.test(path)) return false;
   if (/(?:secret|credential|password|session|\.env|\.pem|\.key|\.p12|lock\.)/i.test(path)) return false;
-  if (!/^(?:README(?:\.[a-z]+)?$|docs\/|backend\/(?:src|scripts|tests|prisma|media-worker)\/|frontend\/(?:src|tests)\/|github-workspace\/)/i.test(path)) return false;
-  return /\.(?:md|txt|js|jsx|mjs|cjs|ts|tsx|py|prisma|sql|css|json|yaml|yml)$/i.test(path);
+  if (!/^(?:README(?:\.[a-z]+)?$|AGENTS\.md$|package\.json$|compose\.ya?ml$|(?:backend|frontend)\/(?:package\.json|vite\.config\.[a-z]+)$|docs\/|backend\/(?:src|scripts|tests|prisma|media-worker)\/|frontend\/(?:src|tests)\/|github-workspace\/)/i.test(path)) return false;
+  return /\.(?:md|txt|js|jsx|mjs|cjs|ts|tsx|py|prisma|sql|css|json|yaml|yml|sh)$/i.test(path);
 }
 export function splitKnowledge(text) {
   const clean = redactText(text).trim();
@@ -80,8 +80,8 @@ export function validVector(value) {
     && value.some(n => n !== 0);
 }
 export function lexicalTerms(query) {
-  const words = redactText(query).toLowerCase().match(/[a-z0-9_]{2,40}/g) || [];
-  const ignored = new Set(['what','why','how','can','you','the','and','for','with','this','that','from','my','me','is','are','to','in','of','please','about','tell']);
+  const words = redactText(query).replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/_/g,' ').toLowerCase().match(/[a-z0-9]{2,40}/g) || [];
+  const ignored = new Set(['what','why','how','can','you','the','and','for','with','this','that','from','my','me','is','are','to','in','of','please','about','tell','which','source','sources','file','files','control','code','implementation','provide','specific','identify']);
   return [...new Set(words.filter(word => !ignored.has(word)))].slice(0, 12).join(' | ');
 }
 export function explicitRefreshIntent(message) {

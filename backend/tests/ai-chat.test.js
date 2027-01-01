@@ -148,3 +148,30 @@ test('retry approvals require a direct request rather than a question or refusal
   assert.equal(hasExplicitRetryIntent('Should I retry the job?'), false);
   assert.equal(hasExplicitRetryIntent('Do not retry that job.'), false);
 });
+
+test('source tools honor repository and context permissions',async()=>{
+  const db={knowledgeSettings:{findUnique:async()=>({enabled:true,shareContext:false,repository:true})}};
+  const denied=await executeAssistantTool('read_source_file',{path:'backend/src/services/studio-worker.js'},{owner,db});
+  assert.match(denied.error,/sharing is disabled/);
+  db.knowledgeSettings.findUnique=async()=>({enabled:true,shareContext:true,repository:false});
+  const rejected=await executeAssistantTool('trace_source_dependencies',{path:'backend/src/services/studio-worker.js'},{owner,db});
+  assert.match(rejected.error,/Repository source sharing is disabled/);
+});
+
+test('error-to-code lookup uses owner-scoped diagnostics and redacted source search',async()=>{
+  const db={knowledgeSettings:{findUnique:async()=>({enabled:true,shareContext:true,repository:true,activity:true,embeddingProvider:'keyword'})},
+    studioJob:{findFirst:async({where})=>{
+      assert.equal(where.project.owner,owner);assert.equal(where.state,'failed');assert.equal(where.id,'job-1');
+      return {id:'job-1',kind:'render',state:'failed',createdAt:now,result:{diagnostic:{stage:'Render',code:'FFPROBE_MISSING',detail:'ffprobe failed. password=hidden'}}};
+    }},
+    $queryRaw:async(strings,...params)=>{
+      assert.ok(params.includes(owner));
+      assert.ok(params.every(value=>typeof value!=='string'||!value.includes('hidden')));
+      return [{id:'chunk',kind:'repository',title:'backend/src/integrations/media/ffmpeg.js',sourceRef:'ffmpeg.js @ abc',part:1,lineStart:1,lineEnd:20,text:'runFFmpegDiagnostic',indexedAt:now}];
+    }};
+  const result=await executeAssistantTool('diagnose_workspace_error',{jobId:'job-1'},{owner,db});
+  assert.equal(result.job.id,'job-1');assert.ok(!JSON.stringify(result).includes('hidden'));
+  assert.equal(result.sources[0].title,'backend/src/integrations/media/ffmpeg.js');
+  db.knowledgeSettings.findUnique=async()=>({enabled:true,shareContext:true,repository:true,activity:false});
+  assert.match((await executeAssistantTool('diagnose_workspace_error',{jobId:'job-1'},{owner,db})).error,/Activity|activity/);
+});
