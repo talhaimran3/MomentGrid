@@ -10,7 +10,7 @@ export const plans = {
 
 export function manualUsage(input = {}) {
   const output = { plan: Object.hasOwn(plans, input.plan) ? input.plan : '', recordedAt: new Date().toISOString() };
-  for (const field of ['coreHours', 'codespaceStorage', 'actionsComputeUsd', 'actionsStorageGb', 'machineCores', 'spendingUsd']) {
+  for (const field of ['coreHours', 'codespaceStorage', 'actionsComputeUsd', 'actionsStorageGb', 'machineCores', 'spendingUsd', 'codespacesAllowanceGbMonth']) {
     const value = input[field];
     if (value === '' || value == null) output[field] = null;
     else {
@@ -35,5 +35,110 @@ export function usageSummary(input) {
     manual: input || null, allowance, remaining,
     machineHours: remaining.coreHours != null && input?.machineCores ? remaining.coreHours / input.machineCores : null,
     warnings: allowance ? Object.keys(remaining).filter(field => allowance[field] > 0 && input[field] != null && input[field] >= allowance[field] * 0.85) : []
+  };
+}
+
+
+const CODESPACES_STORAGE_SKUS = new Set([
+  'codespaces_storage',
+  'codespaces_prebuild_storage'
+]);
+
+function numericValue(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+function sumOptional(items, field) {
+  const values = items.map(item => numericValue(item[field]));
+  return values.every(value => value !== null)
+    ? values.reduce((total, value) => total + value, 0)
+    : null;
+}
+
+export function codespacesStorageUsage(report, allowanceGbMonth = 15, requestedPeriod = null) {
+  if (!report || !Array.isArray(report.usageItems)) {
+    throw new Error('GitHub returned an unexpected billing usage response.');
+  }
+
+  const allowance = numericValue(allowanceGbMonth);
+  const timePeriod = {
+    ...(requestedPeriod || {}),
+    ...(report.timePeriod || {})
+  };
+  const checkedAt = new Date().toISOString();
+  const items = report.usageItems.filter(item =>
+    String(item?.product || '').toLowerCase() === 'codespaces' &&
+    CODESPACES_STORAGE_SKUS.has(String(item?.sku || '').toLowerCase())
+  );
+
+  if (!items.length) {
+    return {
+      status: 'no_data',
+      usedGbMonth: null,
+      allowanceGbMonth: allowance,
+      remainingGbMonth: null,
+      percentUsed: null,
+      timePeriod,
+      breakdown: [],
+      checkedAt
+    };
+  }
+
+  const unsupportedUnits = [...new Set(items
+    .map(item => String(item.unitType || ''))
+    .filter(unit => !['gbmonth', 'gbmonths'].includes(unit.toLowerCase().replace(/[^a-z]/g, ''))))];
+
+  if (unsupportedUnits.length) {
+    return {
+      status: 'unsupported_unit',
+      usedGbMonth: null,
+      allowanceGbMonth: allowance,
+      remainingGbMonth: null,
+      percentUsed: null,
+      unsupportedUnits,
+      timePeriod,
+      breakdown: [],
+      checkedAt
+    };
+  }
+
+  const quantities = items.map(item => numericValue(item.grossQuantity));
+  if (quantities.some(value => value === null)) {
+    return {
+      status: 'incomplete',
+      usedGbMonth: null,
+      allowanceGbMonth: allowance,
+      remainingGbMonth: null,
+      percentUsed: null,
+      timePeriod,
+      breakdown: [],
+      checkedAt
+    };
+  }
+
+  const usedGbMonth = quantities.reduce((total, value) => total + value, 0);
+  const remainingGbMonth = allowance === null ? null : Math.max(0, allowance - usedGbMonth);
+  const percentUsed = allowance > 0 ? (usedGbMonth / allowance) * 100 : null;
+  const grouped = new Map();
+
+  for (const item of items) {
+    const sku = String(item.sku).toLowerCase();
+    const current = grouped.get(sku) || { sku, usedGbMonth: 0 };
+    current.usedGbMonth += numericValue(item.grossQuantity);
+    grouped.set(sku, current);
+  }
+
+  return {
+    status: 'available',
+    usedGbMonth,
+    allowanceGbMonth: allowance,
+    remainingGbMonth,
+    percentUsed,
+    netAmountUsd: sumOptional(items, 'netAmount'),
+    timePeriod,
+    breakdown: [...grouped.values()],
+    checkedAt
   };
 }
