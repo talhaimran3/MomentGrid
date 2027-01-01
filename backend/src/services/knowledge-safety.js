@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 
 export const LIMITS = Object.freeze({ documents: 20, fileBytes: 512 * 1024, textChars: 30000,
   repoFiles: 120, repoFileChars: 18000, chunks: 600, chunkChars: 850, resultCount: 4, refreshMinutes: 15 });
+export const EMBEDDING_PROVIDERS = Object.freeze(["onnx", "pytorch", "keyword"]);
 export const defaultKnowledgeSettings = Object.freeze({ enabled: false, repository: true, uploads: true,
-  activity: true, memory: true, shareContext: false, allowRefresh: false, dailyRefresh: false });
+  activity: true, memory: true, shareContext: false, allowRefresh: false, dailyRefresh: false, embeddingProvider: "onnx" });
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export function publicError(status, message) { return Object.assign(new Error(message), { status }); }
 

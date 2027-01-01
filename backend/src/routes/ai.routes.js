@@ -78,12 +78,14 @@ export function createAIRouter(env = process.env, service, db) {
   router.post('/knowledge/test',async(req,res)=>{
     if(!validCsrf(req))return res.status(403).json({error:'Invalid knowledge request.'});
     try{
-      if(!(await knowledgeSettings(req.user.email.toLowerCase(),store)).enabled)return res.status(409).json({error:'Enable knowledge first.'});
+      const settings=await knowledgeSettings(req.user.email.toLowerCase(),store);
+      if(!settings.enabled)return res.status(409).json({error:'Enable knowledge first.'});
+      if(settings.embeddingProvider==='keyword')return res.json({ok:true,configured:true,dimensions:0,latencyMs:0,detail:'Keyword-only mode selected.'});
       if(Date.now()-lastEmbeddingTest<15000)return res.status(429).json({error:'Wait 15 seconds between tests.'});
       lastEmbeddingTest=Date.now();
       const started=Date.now();
-      const vectors=await embedTexts(['MomentGrid local embedding health check']);
-      res.json({ok:!!vectors,configured:modelConfigured(),dimensions:vectors?.[0]?.length||0,latencyMs:Date.now()-started,
+      const vectors=await embedTexts(['MomentGrid local embedding health check'],settings.embeddingProvider);
+      res.json({ok:!!vectors,configured:modelConfigured(settings.embeddingProvider),dimensions:vectors?.[0]?.length||0,latencyMs:Date.now()-started,
         detail:vectors?'Local model returned a valid vector.':'Local model not ready. Keyword fallback remains available.'});
     }catch(error){safeError(res,error);}
   });
