@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { githubApp, WorkspaceError, positiveId } from './app-auth.js';
 import { GitWorkspace, githubUrl } from './git-workspace.js';
 import { WorkspaceState } from './state.js';
-import { plans, manualUsage, usageSummary } from './usage.js';
+import { plans, manualUsage, usageSummary, codespacesStorageUsage, codespacesComputeUsage, codespacesDailyTrend } from './usage.js';
 
 const defaultRoot = fileURLToPath(new URL('../backend/storage/github-workspace/', import.meta.url));
 const confirmations = new Set(['deleteFile', 'renameFile', 'pull', 'push', 'deleteBranch', 'renameBranch', 'merge', 'rebase', 'continue', 'abort', 'syncMerge', 'syncRebase', 'remove', 'disconnect']);
@@ -82,9 +82,10 @@ export function createWorkspaceHandler(env = process.env, app = githubApp(env)) 
       return { ok: true, output: action === 'disconnect' ? 'Installation disabled locally. Revoke access in GitHub to uninstall it.' : 'Installation enabled locally.' };
     }
     if (action === 'usage' || action === 'saveUsage') {
-      const item = await account(data.installationId, state, token);
+      const item = data.installationId ? await account(data.installationId, state, token) : null;
+      const usageKey = item ? String(item.id) : 'personal';
       if (action === 'saveUsage') {
-        try { state.usage[String(item.id)] = manualUsage(data.usage); }
+        try { state.usage[usageKey] = manualUsage(data.usage); }
         catch (error) { throw new WorkspaceError(error.message); }
         await store.save(state);
       }
@@ -97,11 +98,56 @@ export function createWorkspaceHandler(env = process.env, app = githubApp(env)) 
         if (error.status === 401) throw error;
         rateError = error instanceof WorkspaceError ? error.message : 'Rate-limit information unavailable.';
       }
-      const login = encodeURIComponent(item.login);
-      const billingUrl = item.type === 'Organization'
-        ? 'https://github.com/organizations/' + login + '/settings/billing'
-        : 'https://github.com/settings/billing';
-      return { rate, rateError, billingUrl, ...usageSummary(state.usage[String(item.id)]) };
+      let codespacesStorage = null;
+      let billingError = null;
+      let billingStatus = null;
+      let codespacesCompute = null;
+      let trend = null;
+      let trendError = null;
+      const manual = state.usage[usageKey];
+      const personalPlan = manual?.plan === 'pro' ? plans.pro : plans.free;
+      const allowance = manual?.codespacesAllowanceGbMonth ?? personalPlan.codespaceStorage;
+      const now = new Date();
+      const period = { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 };
+
+      try {
+        if (typeof app.billingUsageSummary !== 'function') {
+          throw new WorkspaceError('GitHub billing usage is not configured.', 503);
+        }
+        const report = await app.billingUsageSummary(session.identity.login, token, period);
+        codespacesStorage = codespacesStorageUsage(report, allowance, period);
+        codespacesCompute = codespacesComputeUsage(report, personalPlan.coreHours);
+        billingStatus = codespacesStorage.status;
+        if (typeof app.billingUsageReport === 'function' && codespacesStorage.status === 'available') {
+          try {
+            trend = codespacesDailyTrend(await app.billingUsageReport(session.identity.login, token, period), codespacesStorage, now);
+          } catch (error) {
+            if (error.status === 401) throw error;
+            trendError = 'Dated usage report unavailable. Monthly totals are unaffected.';
+          }
+        }
+      } catch (error) {
+        if (error.status === 401) throw error;
+        codespacesStorage = null;
+        codespacesCompute = null;
+        billingStatus = error.status === 403 ? 'denied' : error.status === 404 ? 'unavailable' : 'error';
+        if (error.status === 403) {
+          billingError = 'GitHub denied billing usage access or rate limited the request. Check API limits; if permission is missing, enable GitHub App Account permissions → Plan: Read-only, approve any permission update, then sign in to GitHub again.';
+        } else if (error.status === 404) {
+          billingError = 'GitHub did not expose a billing usage summary for this personal account. The billing endpoint may not be available for this account yet.';
+        } else {
+          billingError = error instanceof WorkspaceError ? error.message : 'Codespaces billing response could not be verified.';
+        }
+      }
+
+      return {
+        rate, rateError,
+        billingUrl: 'https://github.com/settings/billing',
+        billingAccount: session.identity.login,
+        billingError, billingStatus,
+        codespacesStorage, codespacesCompute, trend, trendError,
+        ...usageSummary(state.usage[usageKey])
+      };
     }
     const writeActions = new Set(['save', 'createFile', 'renameFile', 'deleteFile', 'stage', 'unstage', 'commit', 'push', 'createBranch', 'switchBranch', 'trackBranch', 'renameBranch', 'deleteBranch', 'merge', 'rebase', 'continue', 'abort', 'syncMerge', 'syncRebase', 'pull']);
     const needsWrite = writeActions.has(action);

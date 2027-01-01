@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { githubApp, WorkspaceError } from './app-auth.js';
 import { GitWorkspace, validatePath, branchName } from './git-workspace.js';
 import { WorkspaceState } from './state.js';
-import { manualUsage, usageSummary } from './usage.js';
+import { manualUsage, usageSummary, codespacesStorageUsage, codespacesComputeUsage, codespacesDailyTrend } from './usage.js';
 import { createWorkspaceHandler } from './routes.js';
 
 const authEnv = {
@@ -70,6 +70,28 @@ test('GitHub discovery uses user access token, user installations and repo permi
   assert.equal(calls.at(-1).options.method, 'DELETE');
   const revoked = githubApp(authEnv, async () => ({ ok: false, status: 401 }));
   await assert.rejects(revoked.user('test-token'), error => error.status === 401);
+});
+
+
+test('billing usage summary uses the signed-in personal account and current UTC month', async () => {
+  const calls = [];
+  const app = githubApp(authEnv, async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, json: async () => ({ usageItems: [] }) };
+  });
+  const report = await app.billingUsageSummary('owner', 'test-token');
+  assert.deepEqual(report.usageItems, []);
+  assert.equal(calls.length, 1);
+  const requestUrl = new URL(calls[0].url);
+  assert.equal(requestUrl.pathname, '/users/owner/settings/billing/usage/summary');
+  assert.equal(requestUrl.searchParams.get('product'), 'codespaces');
+  assert.equal(requestUrl.searchParams.get('year'), String(new Date().getUTCFullYear()));
+  assert.equal(requestUrl.searchParams.get('month'), String(new Date().getUTCMonth() + 1));
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer test-token');
+  assert.equal(calls[0].options.headers['X-GitHub-Api-Version'], '2026-03-10');
+
+  const denied = githubApp(authEnv, async () => ({ ok: false, status: 403 }));
+  await assert.rejects(denied.billingUsageSummary('owner', 'test-token'), error => error.status === 403);
 });
 
 function rawGit(cwd, ...args) {
@@ -208,6 +230,29 @@ test('manual usage estimates preserve unknown values', () => {
   assert.throws(() => manualUsage({ coreHours: -1 }));
 });
 
+
+test('Codespaces storage usage sums storage SKUs, excludes compute, and preserves missing data', () => {
+  const summary = codespacesStorageUsage({
+    timePeriod: { year: 2027, month: 1 },
+    usageItems: [
+      { product: 'Codespaces', sku: 'codespaces_storage', unitType: 'GB-month', grossQuantity: 4.25, netAmount: 0 },
+      { product: 'Codespaces', sku: 'codespaces_prebuild_storage', unitType: 'GB-months', grossQuantity: 1.75, netAmount: 0 },
+      { product: 'Codespaces', sku: 'codespaces_compute_d2', unitType: 'hours', grossQuantity: 12, netAmount: 0 },
+      { product: 'Actions', sku: 'actions_storage', unitType: 'GB', grossQuantity: 20, netAmount: 0 }
+    ]
+  }, 15);
+  assert.equal(summary.status, 'available');
+  assert.equal(summary.usedGbMonth, 6);
+  assert.equal(summary.remainingGbMonth, 9);
+  assert.equal(summary.percentUsed, 40);
+  assert.equal(summary.breakdown.length, 2);
+
+  const empty = codespacesStorageUsage({ usageItems: [] }, 15);
+  assert.equal(empty.status, 'no_data');
+  assert.equal(empty.usedGbMonth, null);
+  assert.equal(empty.remainingGbMonth, null);
+});
+
 test('workspace handler isolates GitHub identities, checks user permissions and reauthorizes each selected repository', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'mg-state-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -221,6 +266,14 @@ test('workspace handler isolates GitHub identities, checks user permissions and 
       return installationId === 1 && token === 'first-token'
         ? [{ id: 9, installationId: 1, fullName: 'owner/repo', canRead: true, canWrite: false }]
         : [{ id: 10, installationId: 2, fullName: 'other/repo', canRead: true, canWrite: true }];
+    },
+    rateLimit: async () => ({ resources: { core: { limit: 5000, remaining: 4999, used: 1, reset: 0 } } }),
+    billingUsageSummary: async username => {
+      assert.equal(username, 'first');
+      return {
+        timePeriod: { year: new Date().getUTCFullYear(), month: new Date().getUTCMonth() + 1 },
+        usageItems: [{ product: 'Codespaces', sku: 'codespaces_storage', unitType: 'GB-month', grossQuantity: 4 }]
+      };
     }
   };
   const handler = createWorkspaceHandler(env, app);
@@ -239,6 +292,13 @@ test('workspace handler isolates GitHub identities, checks user permissions and 
   assert.equal((await send({ action: 'workspace', repoId: 9 })).code, 403);
   assert.equal((await send({ action: 'select', installationId: 1, repoId: 10 })).code, 403);
   assert.equal((await send({ action: 'select', installationId: 1, repoId: 9 })).code, 200);
+  const usageResponse = await send({ action: 'usage', installationId: 1 });
+  assert.equal(usageResponse.code, 200);
+  assert.equal(usageResponse.body.billingAccount, 'first');
+  assert.equal(usageResponse.body.codespacesStorage.usedGbMonth, 4);
+  assert.equal(usageResponse.body.codespacesStorage.remainingGbMonth, 11);
+  assert.equal((await send({ action: 'usage' })).body.billingAccount, 'first');
+  assert.equal((await send({ action: 'usage', installationId: 2 })).code, 403);
   assert.equal((await send({ action: 'overview' }, second)).body.selected.length, 0);
   assert.equal((await send({ action: 'workspace', repoId: 9 }, second)).code, 403);
   // The App has write permission, but this GitHub user only has read access.
@@ -255,4 +315,81 @@ test('workspace handler isolates GitHub identities, checks user permissions and 
   assert.equal((await send({ action: 'remove', repoId: 9, confirmed: true })).code, 200);
   assert.deepEqual((await new WorkspaceState(join(dir, 'users', '11')).load()).repos, {});
   assert.deepEqual((await new WorkspaceState(join(dir, 'users', '22')).load()).repos, {});
+});
+
+test('dated billing report requests the personal user and explicit month', async () => {
+  const calls = [];
+  const app = githubApp(authEnv, async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, json: async () => ({ usageItems: [] }) };
+  });
+  await app.billingUsageReport('owner', 'test-token', { year: 2026, month: 12 });
+  const url = new URL(calls[0].url);
+  assert.equal(url.pathname, '/users/owner/settings/billing/usage');
+  assert.equal(url.searchParams.get('year'), '2026');
+  assert.equal(url.searchParams.get('month'), '12');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer test-token');
+  await assert.rejects(async () => app.billingUsageReport('../owner', 'test-token', { year: 2026, month: 12 }));
+});
+
+test('compute converts reported machine hours to core-hours, not storage', () => {
+  const report = { usageItems: [
+    { product: 'Codespaces', sku: 'codespaces_compute_d2', unitType: 'hours', grossQuantity: 10 },
+    { product: 'Codespaces', sku: 'codespaces_compute_d8', unitType: 'hour', grossQuantity: 4 },
+    { product: 'Codespaces', sku: 'codespaces_storage', unitType: 'GB-month', grossQuantity: 6 }
+  ] };
+  assert.equal(codespacesComputeUsage(report).usedCoreHours, 52);
+  assert.equal(codespacesComputeUsage(report).remainingCoreHours, 68);
+  report.usageItems[0].unitType = 'minutes';
+  assert.equal(codespacesComputeUsage(report).status, 'unsupported_unit');
+  assert.equal(codespacesComputeUsage({ usageItems: [] }).status, 'no_data');
+});
+
+test('daily trends use only reported dates and project from three complete recent days', () => {
+  const today = new Date('2027-01-05T12:00:00Z');
+  const row = (date, quantity, sku = 'Codespaces storage') => ({ date, quantity, sku, unitType: 'GB-month', product: 'Codespaces' });
+  const report = { usageItems: [row('2027-01-02', 0.5), row('2027-01-03', 0.25), row('2027-01-03', 0.25, 'Codespaces prebuild storage'), row('2027-01-04', 0.5), row('2027-01-05', 0.1)] };
+  const monthly = { status: 'available', usedGbMonth: 1.6 };
+  const trend = codespacesDailyTrend(report, monthly, today);
+  assert.equal(trend.days[0].usedGbMonth, null);
+  assert.equal(trend.days[2].usedGbMonth, 0.5);
+  assert.equal(trend.days[4].partial, true);
+  assert.equal(trend.projection.dailyRate, 0.5);
+  assert.equal(trend.projection.projectedGbMonth, 15.1);
+  assert.equal(codespacesDailyTrend({ usageItems: report.usageItems.slice(1) }, monthly, today).projection, null);
+  assert.equal(codespacesDailyTrend({ usageItems: [] }, monthly, today).projection, null);
+  assert.equal(codespacesDailyTrend({ usageItems: [{ ...report.usageItems[0], unitType: 'GB' }] }, monthly, today).status, 'unsupported_unit');
+  assert.equal(codespacesDailyTrend({ usageItems: [row('2026-12-31', 1)] }, monthly, today).status, 'incomplete');
+});
+
+test('storage fails closed for conflicting periods, unknown units and incomplete numbers', () => {
+  const item = { product: 'Codespaces', sku: 'codespaces_storage', unitType: 'GB-month', grossQuantity: 16 };
+  assert.equal(codespacesStorageUsage({ usageItems: [item] }).remainingGbMonth, 0);
+  assert.ok(codespacesStorageUsage({ usageItems: [item] }).percentUsed > 100);
+  assert.equal(codespacesStorageUsage({ usageItems: [{ ...item, grossQuantity: null }] }).status, 'incomplete');
+  assert.equal(codespacesStorageUsage({ usageItems: [{ ...item, unitType: 'GB' }] }).status, 'unsupported_unit');
+  assert.throws(() => codespacesStorageUsage({ usageItems: [item], timePeriod: { year: 2026, month: 12 } }, 15, { year: 2027, month: 1 }));
+});
+
+test('personal billing access denial preserves rate limits and does not depend on an installation', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'mg-billing-denial-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const app = {
+    installations: async () => [],
+    rateLimit: async () => ({ resources: { core: { remaining: 50, limit: 60 } } }),
+    billingUsageSummary: async (username, token) => {
+      assert.equal(username, 'owner');
+      assert.equal(token, 'fixture');
+      throw new WorkspaceError('Forbidden', 403);
+    },
+    billingUsageReport: async () => assert.fail('Do not request trends after denied summary')
+  };
+  const handler = createWorkspaceHandler({ GITHUB_WORKSPACE_DIR: dir }, app);
+  const res = { code: 200, set() {}, status(code) { this.code = code; return this; }, json(value) { this.body = value; } };
+  await handler({ body: { identityId: 1, action: 'usage' }, github: { identity: { id: 1, login: 'owner' }, accessToken: 'fixture' }, githubPostVerified: true, is: () => true }, res);
+  assert.equal(res.code, 200);
+  assert.equal(res.body.billingStatus, 'denied');
+  assert.equal(res.body.codespacesStorage, null);
+  assert.equal(res.body.rate.core.remaining, 50);
+  assert.match(res.body.billingError, /Plan: Read-only/);
 });

@@ -9,12 +9,16 @@ its GitHub account. A Google email never determines GitHub identity or access.
 1. Open your existing [GitHub App settings](https://github.com/settings/apps)
    or [register a GitHub App](https://github.com/settings/apps/new).
    Set the homepage to your MomentGrid URL.
-2. Configure these repository permissions: **Metadata: read** (automatic)
-   and **Contents: read and write**. Do not grant Administration, Actions,
-   billing, or organization-wide permissions. Leave webhooks disabled unless
-   needed for another feature. Leave "Request user authorization (OAuth)
-   during installation" disabled because MomentGrid separately initiates
-   authorization; leave expiring user authorization tokens enabled.
+2. Configure these permissions:
+   - Repository permissions: **Metadata: read** (automatic) and
+     **Contents: read and write**.
+   - Account permissions: **Plan: read-only** (required for personal
+     Codespaces billing usage summaries).
+   Do not grant Administration, Actions, or broader organization-level
+   permissions. Leave webhooks disabled unless needed for another feature.
+   Leave "Request user authorization (OAuth) during installation" disabled
+   because MomentGrid separately initiates authorization; leave expiring
+   user authorization tokens enabled.
 3. Add a **Callback URL** matching the browser-facing backend callback. For
    Codespaces with Vite's existing /api proxy, use your frontend HTTPS
    origin followed by `/api/github/auth/callback`. For the previously
@@ -156,13 +160,41 @@ its GitHub account. A Google email never determines GitHub identity or access.
 
 ## Usage information
 
-The signed-in GitHub user's REST API rate limits are fetched live. They are
-not an independent installation quota. The account's actual Codespaces,
-Actions, Copilot and billing data are not available through the minimal
-App permissions. Enter verified usage, plan, machine cores and reset date
-from the linked billing dashboard. Remaining allowances and machine hours
-are **estimates**, not spending limits. Unknown values are unavailable,
-not zero. Reference:
+The signed-in GitHub user's REST API rate limits are fetched live; they
+are not an independent installation quota.
+
+Codespaces storage is fetched for the signed-in personal GitHub user from
+`GET /users/{username}/settings/billing/usage/summary`, filtered to the
+`codespaces` product and aggregated from the `grossQuantity` values of
+the `codespaces_storage` and `codespaces_prebuild_storage` SKUs. Compute
+SKUs are excluded from storage; known compute machine-hour SKUs are multiplied by their core counts for a separate core-hour total. The request uses the current UTC metered billing month
+and GitHub API version `2026-03-10`. Metered billing periods run from the
+first through the last day of each month in UTC; Codespaces storage is
+measured hourly in GB-months.
+
+Enable the GitHub App **Account permissions → Plan: Read-only** to use this
+endpoint. It accepts GitHub App user access tokens. The usage summary API is
+in public preview and may change. If the permission is missing or GitHub
+does not make billing data available, the workspace shows the error and
+does not calculate a zero balance.
+
+The included Codespaces storage allowance defaults to 15 GB-month because
+that is the target configured for this workspace; it can be changed in
+Usage & Limits. The REST endpoint does not infer the user's plan or
+included quota. The queried billing account is the GitHub user who signed
+into MomentGrid, not the selected App installation. Organization billing
+requires a separate organization-level permission and is not included.
+
+The dated personal report (`GET /users/{username}/settings/billing/usage`) is read once per billing refresh for the same UTC month when the monthly storage summary is available. Only explicit GB-month storage quantities are charted; unknown units and missing dates remain unavailable. The estimate adds the average of the last three consecutive completed reported UTC days for the remaining calendar days (including the current partial day conservatively). It is not a guaranteed forecast; delayed data or changing storage can change it.
+
+The overview can fetch personal billing without selecting an installation. Existing manual records remain scoped to the selected installation; without one, manual figures are saved to the signed-in user's personal workspace record. The personal target follows a selected personal plan or explicit storage override (default 15 GB-month / 120 core-hours for personal Free); it does not establish the actual plan. The page uses the shared MomentGrid theme and layout. No automatic paid services, new storage databases, background polling, billing changes or shutdown actions are enabled. Review GitHub's own budget controls to enforce a spending cap.
+
+Actions usage, machine cores, spending and reset-date notes remain manual.
+Remaining estimates are not spending limits. Unknown values are unavailable,
+not zero. References:
+[GitHub billing usage API](https://docs.github.com/en/rest/billing/usage)
+[GitHub Codespaces billing](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces)
+[GitHub billing cycles](https://docs.github.com/en/billing/concepts/billing-cycles)
 [GitHub included product usage](https://docs.github.com/en/billing/reference/product-usage-included).
 
 ## Verification
