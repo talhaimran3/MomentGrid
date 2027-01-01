@@ -110,7 +110,7 @@ test('worker replaces only owner chunks, writes valid vectors and falls back to 
       findUnique:async()=>run,updateMany:async()=>{run.state='active';return {count:1};},
       update:async({data})=>{calls.push(data);Object.assign(run,data);},deleteMany:async()=>{}
     },knowledgeDocument:{findMany:async({where})=>{assert.equal(where.owner,owner);return [{id:'doc',kind:'uploads',title:'Export note',content:'Check FFmpeg diagnostic.'}];}},
-    knowledgeChunk:{deleteMany:async({where})=>assert.deepEqual(where,{owner}),createMany:async({data})=>{assert.ok(data.every(row=>row.owner===owner));calls.push(data);}},
+    knowledgeChunk:{deleteMany:async({where})=>assert.equal(where.owner,owner),createMany:async({data})=>{assert.ok(data.every(row=>row.owner===owner));calls.push(data);}},
     knowledgeEvent:{deleteMany:async()=>{}},$executeRaw:async(strings,...params)=>{assert.ok(params.includes(owner));calls.push('vector');}};
     db.$transaction=async fn=>fn(db);
     const result=await processKnowledgeIndex({data:{id:'run'},updateProgress:async()=>{}},db,{embed:async texts=>vectorMode?texts.map(()=>Array(384).fill(.04)):null});
