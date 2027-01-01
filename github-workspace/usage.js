@@ -44,6 +44,12 @@ const CODESPACES_STORAGE_SKUS = new Set([
   'codespaces_prebuild_storage'
 ]);
 
+// GitHub's live billing response uses "gigabyte-months"; this is the same unit as GB-month.
+function isStorageMonthUnit(value) {
+  const unit = String(value || '').toLowerCase().replace(/[^a-z]/g, '');
+  return ['gbmonth', 'gbmonths', 'gigabytemonth', 'gigabytemonths'].includes(unit);
+}
+
 function numericValue(value) {
   if (!['number', 'string'].includes(typeof value) || String(value).trim() === '') return null;
   const number = Number(value);
@@ -89,7 +95,7 @@ export function codespacesStorageUsage(report, allowanceGbMonth = 15, requestedP
 
   const unsupportedUnits = [...new Set(items
     .map(item => String(item.unitType || ''))
-    .filter(unit => !['gbmonth', 'gbmonths'].includes(unit.toLowerCase().replace(/[^a-z]/g, ''))))];
+    .filter(unit => !isStorageMonthUnit(unit)))];
 
   if (unsupportedUnits.length) {
     return {
@@ -149,13 +155,13 @@ export function codespacesComputeUsage(report, allowanceCoreHours = 120) {
   const items = report?.usageItems?.filter(item => String(item.product).toLowerCase() === 'codespaces' &&
     String(item.sku).toLowerCase().startsWith('codespaces_compute_')) || [];
   const machines = { codespaces_compute_d2: 2, codespaces_compute_d4: 4, codespaces_compute_d8: 8, codespaces_compute_d16: 16, codespaces_compute_d32: 32 };
-  if (!items.length) return { status: 'no_data' };
+  if (!items.length) return { status: 'no_data', allowanceCoreHours };
   let usedCoreHours = 0;
   for (const item of items) {
     const cores = machines[String(item.sku).toLowerCase()];
     const quantity = numericValue(item.grossQuantity);
     if (!cores || quantity === null || !['hour', 'hours'].includes(String(item.unitType).toLowerCase())) {
-      return { status: 'unsupported_unit' };
+      return { status: 'unsupported_unit', allowanceCoreHours };
     }
     usedCoreHours += quantity * cores;
   }
@@ -185,8 +191,7 @@ export function codespacesDailyTrend(report, monthly, now = new Date()) {
       return { status: 'incomplete', days: [], projection: null };
     }
     const value = numericValue(item.quantity);
-    const unit = String(item.unitType || '').toLowerCase().replace(/[^a-z]/g, '');
-    if (value === null || !['gbmonth', 'gbmonths'].includes(unit)) {
+    if (value === null || !isStorageMonthUnit(item.unitType)) {
       return { status: 'unsupported_unit', days: [], projection: null };
     }
     rows.set(date, (rows.get(date) || 0) + value);
