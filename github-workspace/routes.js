@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { githubApp, WorkspaceError, positiveId } from './app-auth.js';
 import { GitWorkspace, githubUrl } from './git-workspace.js';
 import { WorkspaceState } from './state.js';
-import { plans, manualUsage, usageSummary } from './usage.js';
+import { plans, manualUsage, usageSummary, codespacesStorageUsage } from './usage.js';
 
 const defaultRoot = fileURLToPath(new URL('../backend/storage/github-workspace/', import.meta.url));
 const confirmations = new Set(['deleteFile', 'renameFile', 'pull', 'push', 'deleteBranch', 'renameBranch', 'merge', 'rebase', 'continue', 'abort', 'syncMerge', 'syncRebase', 'remove', 'disconnect']);
@@ -97,11 +97,38 @@ export function createWorkspaceHandler(env = process.env, app = githubApp(env)) 
         if (error.status === 401) throw error;
         rateError = error instanceof WorkspaceError ? error.message : 'Rate-limit information unavailable.';
       }
-      const login = encodeURIComponent(item.login);
-      const billingUrl = item.type === 'Organization'
-        ? 'https://github.com/organizations/' + login + '/settings/billing'
-        : 'https://github.com/settings/billing';
-      return { rate, rateError, billingUrl, ...usageSummary(state.usage[String(item.id)]) };
+      let codespacesStorage = null;
+      let billingError = null;
+      const manual = state.usage[String(item.id)];
+      const allowance = manual?.codespacesAllowanceGbMonth ?? 15;
+      const now = new Date();
+      const period = { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 };
+
+      try {
+        if (typeof app.billingUsageSummary !== 'function') {
+          throw new WorkspaceError('GitHub billing usage is not configured.', 503);
+        }
+        const report = await app.billingUsageSummary(session.identity.login, token, period);
+        codespacesStorage = codespacesStorageUsage(report, allowance, period);
+      } catch (error) {
+        if (error.status === 401) throw error;
+        if (error.status === 403) {
+          billingError = 'GitHub denied billing usage access. Enable GitHub App Account permissions → Plan: Read-only, approve any permission update, then sign in to GitHub again.';
+        } else if (error.status === 404) {
+          billingError = 'GitHub did not expose a billing usage summary for this personal account. The billing endpoint may not be available for this account yet.';
+        } else {
+          billingError = error.message || 'Codespaces billing usage is temporarily unavailable.';
+        }
+      }
+
+      return {
+        rate, rateError,
+        billingUrl: 'https://github.com/settings/billing',
+        billingAccount: session.identity.login,
+        billingError,
+        codespacesStorage,
+        ...usageSummary(state.usage[String(item.id)])
+      };
     }
     const writeActions = new Set(['save', 'createFile', 'renameFile', 'deleteFile', 'stage', 'unstage', 'commit', 'push', 'createBranch', 'switchBranch', 'trackBranch', 'renameBranch', 'deleteBranch', 'merge', 'rebase', 'continue', 'abort', 'syncMerge', 'syncRebase', 'pull']);
     const needsWrite = writeActions.has(action);
