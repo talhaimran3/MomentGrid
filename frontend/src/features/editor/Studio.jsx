@@ -5,6 +5,7 @@ import { useSearchParams, useLocation, useNavigate, Link } from 'react-router-do
 import StudioToolbar, { MODES } from './StudioToolbar.jsx';
 import MediaPanel from './MediaPanel.jsx';
 import VideoPreview from './VideoPreview.jsx';
+import { positionAfterTrim } from './preview-playback.js';
 import { inspectMp4Video, shouldQueuePreview } from './media-compatibility.js';
 import { assetMetadata } from '../projects/project-document.js';
 import InspectorPanel from './InspectorPanel.jsx';
@@ -421,14 +422,15 @@ export default function Studio() {
   function commitEdit(present) {
     if (present.tracks.length > 1000) {
       setError('This edit exceeds the 1,000 track limit.');
-      return;
+      return false;
     }
     setHistory(previous => commitStudioHistory(previous, present));
+    return true;
   }
 
   function editClips(transform, split) {
     const next = normalizeRanks(transform(normalizeRanks(clips)));
-    commitEdit({ clips: next, tracks: syncCaptions(tracks, next, split) });
+    return commitEdit({ clips: next, tracks: syncCaptions(tracks, next, split) });
   }
 
   function undo() {
@@ -531,10 +533,10 @@ export default function Studio() {
     selectClip(clip.id);
   }
 
-  function selectClip(id) {
+  function selectClip(id, pause = false) {
     setSelectedId(id);
     setPosition(0);
-    setSeekRequest({ id, position: 0 });
+    setSeekRequest({ id, position: 0, pause });
   }
 
   function moveClip(direction) {
@@ -557,10 +559,27 @@ export default function Studio() {
     if (!selected || !asset || !Number.isFinite(value)) return;
     const start = key === 'start' ? Math.max(0, Math.min(selected.end - 0.1, value)) : selected.start;
     const end = key === 'end' ? Math.min(asset.duration, Math.max(start + 0.1, value)) : selected.end;
-    if (start < 0 || end <= start) return;
-    if (duration - clipDuration(selected) + (end-start)/(selected.speed || 1) > MAX_TIMELINE_SECONDS) { setError('Timeline limit is 10 minutes.'); return; }
-    editClips(previous => previous.map(clip => clip.id === selected.id ? { ...clip, start, end } : clip));
-    setPosition(Math.min(position, end - start));
+    trimClip(selected.id, start, end);
+  }
+
+  function trimClip(id, start, end, preview = false) {
+    const clip = clips.find(item => item.id === id);
+    const source = assets.find(item => item.id === clip?.assetId);
+    if (!source || !Number.isFinite(start) || !Number.isFinite(end) ||
+        start < 0 || end < start + 0.01 || end > source.duration) {
+      setError('Set In and Out within the source, at least 0.01 seconds apart.');
+      return;
+    }
+    const next = { ...clip, start, end };
+    if (duration - clipDuration(clip) + clipDuration(next) > MAX_TIMELINE_SECONDS) {
+      setError('Timeline limit is 10 minutes.');
+      return;
+    }
+    if ((start !== clip.start || end !== clip.end) &&
+        !editClips(previous => previous.map(item => item.id === id ? next : item))) return;
+    if (preview) selectClip(id, true);
+    else setPosition(positionAfterTrim(clip.start + position, start, end));
+    setError('');
   }
 
   const canSplit = asset?.kind === 'video' && selected && selected.end - selected.start >= 0.02 &&
@@ -822,7 +841,7 @@ export default function Studio() {
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onSaveGroup={saveGroup} groups={groups.filter(g=>g.kind==='ranking'&&g.id!==groupId)} sourceIdOverride={sourceId} editBusy={editBusy} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} jobs={jobs} onCancel={cancel} onError={setError}/>}
-        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={changeRankOrder} onTeaser={addTeaser} onSoundEffect={addSoundEffect} onSaveGroup={saveGroup} groups={groups.filter(g=>g.kind==='ranking'&&g.id!==groupId)} editBusy={editBusy} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
+        rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onTrim={(id, start, end) => trimClip(id, start, end, true)} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={changeRankOrder} onTeaser={addTeaser} onSoundEffect={addSoundEffect} onSaveGroup={saveGroup} groups={groups.filter(g=>g.kind==='ranking'&&g.id!==groupId)} editBusy={editBusy} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
       preview={<VideoPreview onNeedProxy={reportPreviewFailure} onCreateProxy={createPreview} onRefreshMedia={refreshPreviewAssets} proxyBusy={busy} proxyProgress={job?.kind === 'proxy' && job.result?.sourceId === asset?.id ? job.progress : asset?.proxyProgress} onFillCanvas={fillCanvas} onMediaDimensions={(id, width, height) => setAssets(previous => previous.map(a => a.id === id && width > 0 && height > 0 && (a.width !== width || a.height !== height) ? { ...a, width, height } : a))} patchClip={patchClip} clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
         onPrevious={() => clips[selectedIndex - 1] && selectClip(clips[selectedIndex - 1].id)}
         onNext={() => clips[selectedIndex + 1] && selectClip(clips[selectedIndex + 1].id)}/>}

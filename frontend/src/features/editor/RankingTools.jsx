@@ -4,7 +4,27 @@ import RankingAnalysis from './RankingAnalysis.jsx';
 import { getAIUsage, approvedTaskChain } from '../../api/ai.js';
 import { clipDuration, fullScreenRanking, rankingDefaults, rankingListBounds, rankingTitlePosition, applyRankingDrag, rankingPreset } from './studio-tools.js';
 
-export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, analysisJob, onAnalyze, onApplyRecommendations, onGenerateVoiceover, onTeaser, onSoundEffect, onSaveGroup, groups = [], editBusy = false, voiceoverBusy, script = '', setScript = () => {} }) {
+const fontChoices = [
+  ['sans-serif', 'Sans serif'], ['serif', 'Serif'], ['monospace', 'Monospace']
+];
+
+function ClipTrimForm({ clip, source, disabled, onTrim }) {
+  return <form onSubmit={event => {
+    event.preventDefault();
+    const { trimIn, trimOut } = event.currentTarget.elements;
+    onTrim(clip.id, trimIn.valueAsNumber, trimOut.valueAsNumber);
+  }}>
+    <div className="studio-field-row">
+      <label>In (seconds)<input className="studio-input" type="number" name="trimIn" required
+        min="0" max={source.duration} step="any" defaultValue={clip.start} disabled={disabled}/></label>
+      <label>Out (seconds)<input className="studio-input" type="number" name="trimOut" required
+        min="0" max={source.duration} step="any" defaultValue={clip.end} disabled={disabled}/></label>
+    </div>
+    <button className="studio-button" type="submit" disabled={disabled}>Apply trim</button>
+  </form>;
+}
+
+export default function RankingTools({ clips, assets, selectedId, onSelect, onPatch, onTrim, onRank, onReorder, onOrder, design, setDesign, duration, job, busy, onGenerateCommentary, onApplyCommentary, analysisJob, onAnalyze, onApplyRecommendations, onGenerateVoiceover, onTeaser, onSoundEffect, onSaveGroup, groups = [], editBusy = false, voiceoverBusy, script = '', setScript = () => {} }) {
   const [groupSelection,setGroupSelection]=useState([]);
   const [targetGroup,setTargetGroup]=useState('');
   const [dragId, setDragId] = useState(null);
@@ -27,6 +47,12 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
   const videoBottom = Math.max(0, 100 - ranking.videoTop - ranking.videoHeight);
   function change(key, value) {
     setDesign(previous => ({ ...previous, ranking: { ...rankingDefaults, ...previous.ranking, [key]: value } }));
+  }
+  function changeTitleFont(font) {
+    setDesign(previous => {
+      const settings = { ...rankingDefaults, ...previous.ranking };
+      return { ...previous, ranking: { ...settings, labelFont: settings.labelFont ?? settings.font, font } };
+    });
   }
   function selectTemplate(layout) {
     if (onOrder('countdown') === false) return;
@@ -82,13 +108,15 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <button className="studio-button" disabled={!effectId || editBusy || !onSoundEffect} onClick={() => onSoundEffect(effectId)}>Add sound at playhead</button>
     {onSaveGroup && ranked.length>0 && <><h3>Save clips to group</h3><div className="studio-tool-actions"><button className="studio-button" onClick={()=>setGroupSelection(ranked.map(c=>c.id))}>Select all</button><button className="studio-button" onClick={()=>setGroupSelection([])}>Clear</button></div><label>Destination<select className="studio-input" value={targetGroup} onChange={e=>setTargetGroup(e.target.value)}><option value="">New ranking group</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label><button className="studio-button" disabled={editBusy||!ranked.some(c=>groupSelection.includes(c.id))} onClick={()=>onSaveGroup(ranked.filter(c=>groupSelection.includes(c.id)).map(c=>c.id),targetGroup)}>Save selected clips</button></>}
     {!clips.length && <p className="studio-muted">Import clips from Media.</p>}
-    {clips.map((clip, index) => <div className={'studio-ranking-card' + (selectedId === clip.id ? ' is-selected' : '')} key={clip.id}
+    {clips.map((clip, index) => {
+      const source = assets.find(asset => asset.id === clip.assetId);
+      return <div className={'studio-ranking-card' + (selectedId === clip.id ? ' is-selected' : '')} key={clip.id}
       draggable onDragStart={e => { setDragId(clip.id); e.dataTransfer.setData('text/plain', clip.id); }} onDragEnd={() => setDragId(null)}
       onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (dragId) onReorder(dragId, clip.id); setDragId(null); }}>
       <div className="studio-tool-row">
         {onSaveGroup&&clip.rank&&<input type="checkbox" aria-label={'Select rank '+clip.rank+' for group'} checked={groupSelection.includes(clip.id)} onChange={()=>setGroupSelection(old=>old.includes(clip.id)?old.filter(id=>id!==clip.id):[...old,clip.id])}/>}
         <button className="studio-button" onClick={() => onSelect(clip.id)}>▶ {index+1}</button>
-        <strong>{clip.label || assets.find(a => a.id === clip.assetId)?.name || 'Clip'}</strong>
+        <strong>{clip.label || source?.name || 'Clip'}</strong>
         <small>{clipDuration(clip).toFixed(1)}s</small>
       </div>
       <div className="studio-tool-row">
@@ -101,10 +129,13 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
           {ranked.map((_, i) => <option value={i+1} key={i}>#{i+1}</option>)}
         </select>}
       </div>
+      {source?.kind === 'video' && onTrim && <ClipTrimForm key={clip.start + ':' + clip.end} clip={clip}
+        source={source} disabled={editBusy} onTrim={onTrim}/>}
       <input className="studio-input" aria-label="Rank label" placeholder="Rank label" maxLength={60} value={clip.label || ''} onChange={e => onPatch(clip.id, { label: e.target.value })}/>
       <input className="studio-input" aria-label="Clip caption" placeholder="Clip caption" maxLength={180} value={clip.caption || ''} onChange={e => onPatch(clip.id, { caption: e.target.value })}/>
       {clip.commentary && <p className="studio-small"><strong>AI commentary:</strong> {clip.commentary}</p>}
-    </div>)}
+    </div>;
+    })}
     <RankingAnalysis clips={clips} job={analysisJob} busy={busy} onAnalyze={onAnalyze} onApply={onApplyRecommendations}/>
     <h3>AI hook and clip commentary</h3>
     <p className="studio-muted studio-small">Uses locally transcribed speech plus your clip labels and captions. It does not visually understand the footage or predict virality.</p>
@@ -151,7 +182,12 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <label>Title vertical position ({titlePosition.y}%)<input aria-label="Ranking title vertical position" type="range" min="0" max="90" step="0.1" value={titlePosition.y} onChange={e => setDesign(previous => applyRankingDrag(previous, 'title', { y: Number(e.target.value) }))}/></label>
     <button type="button" className="studio-button" onClick={() => setDesign(previous => applyRankingDrag(previous, 'title', { x:50, y:null }))}>Reset title position</button>
     <label>Highlighted title line<input className="studio-input" maxLength={60} value={ranking.highlight} onChange={e => change('highlight', e.target.value)}/></label>
-    <label>Font<select className="studio-input" value={ranking.font} onChange={e => change('font', e.target.value)}><option>sans-serif</option><option>serif</option><option>monospace</option></select></label>
+    <label>Title and highlight font<select className="studio-input" value={ranking.font} onChange={e => changeTitleFont(e.target.value)}>
+      {fontChoices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select></label>
+    <label>Rank label font<select className="studio-input" value={ranking.labelFont ?? ranking.font} onChange={e => change('labelFont', e.target.value)}>
+      {fontChoices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select></label>
     <label>Rank font size<input type="range" min="20" max="64" value={ranking.fontSize} onChange={e => change('fontSize', Number(e.target.value))}/></label>
     {['activeColor','hiddenColor','listColor'].map(key => <label className="studio-tool-row" key={key}>{key === 'activeColor' ? 'Active rank' : key === 'hiddenColor' ? 'Unrevealed rank' : 'Revealed rank'}<input type="color" value={ranking[key]} onChange={e => change(key, e.target.value)}/></label>)}
     <h4>{ranking.layout === 'active' ? 'Active rank placement' : 'Caption list'}</h4>

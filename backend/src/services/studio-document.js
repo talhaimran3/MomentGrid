@@ -159,6 +159,7 @@ export function validateDocument(doc) {
       (r.captionSafe === undefined || typeof r.captionSafe === 'boolean') &&
       (r.safeZones === undefined || typeof r.safeZones === 'boolean') && color(r.activeColor) && color(r.hiddenColor) && color(r.listColor) &&
       text(r.highlight, 60) && ['sans-serif', 'serif', 'monospace'].includes(r.font) &&
+      (r.labelFont === undefined || ['sans-serif', 'serif', 'monospace'].includes(r.labelFont)) &&
       number(r.fontSize, 20, 64) && number(r.videoTop, 0, 90) &&
       number(r.videoHeight, 10, 100 - r.videoTop) &&
       number(videoLeft, 0, 90 - videoRight) && number(videoRight, 0, 90 - videoLeft) &&

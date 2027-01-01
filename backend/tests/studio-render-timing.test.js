@@ -222,6 +222,37 @@ test('ranking outline and alignment are burned into the exported video', options
   }
 });
 
+test('changing the rank label font changes its exported glyphs independently of the title', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-rank-font-'));
+  try {
+    ffmpeg(cwd, ['-f', 'lavfi', '-i', 'color=white:size=180x320:rate=30:duration=0.6',
+      '-c:v', 'libx264', '-threads', '1', '-f', 'mp4', 'media-0']);
+    const doc = document([0.5]);
+    doc.mode = 'Ranking Videos';
+    doc.clips[0] = { ...doc.clips[0], rank: 1, label: 'Wide Rank Label' };
+    doc.design.title = 'Same Title Font';
+    doc.design.ranking = { font: 'sans-serif', labelFont: 'sans-serif', fontSize: 64 };
+    const sample = (y, height) => ffmpeg(cwd, ['-i', 'output.mp4', '-frames:v', '1',
+      '-vf', 'crop=180:' + height + ':0:' + y + ',format=gray', '-f', 'rawvideo', '-']);
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
+    render(cwd);
+    const ink = raster => raster.map(value => value > 100 ? 255 : 0);
+    const originalTitle = ink(sample(4, 26));
+    const rankMasks = [ink(sample(42, 50))];
+    for (const font of ['serif', 'monospace']) {
+      doc.design.ranking.labelFont = font;
+      await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
+      render(cwd);
+      assert.deepEqual(ink(sample(4, 26)), originalTitle);
+      const mask = ink(sample(42, 50));
+      assert.ok(rankMasks.every(previous => !previous.equals(mask)));
+      rankMasks.push(mask);
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test('dragged title and list positions are used by the export worker', options, async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'studio-ranking-drag-'));
   try {

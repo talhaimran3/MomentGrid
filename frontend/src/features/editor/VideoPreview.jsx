@@ -1,8 +1,15 @@
 import { captionDefaults, groupWords } from './caption-timing.js';
-import { useMemo, useEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { needsCompatiblePreview, previewSource } from './media-compatibility.js';
+import { watchVideoBoundary } from './preview-playback.js';
 import { TitleText } from './Typography.jsx';
 import { rankingDefaults, videoFrame, rankingRows, rankingRowFont, moveRankingList, moveRankingTitle, rankingTitlePosition, applyRankingDrag, rankingDisplayRows, RANKING_CAPTION_MIN_Y } from './studio-tools.js';
+
+const rankLabelFontFamilies = {
+  'sans-serif': 'Arial, "DejaVu Sans", sans-serif',
+  serif: '"Times New Roman", "DejaVu Serif", serif',
+  monospace: 'Consolas, "DejaVu Sans Mono", monospace'
+};
 
 function clock(seconds) {
   const time = Math.max(0, Math.floor(seconds || 0));
@@ -87,7 +94,7 @@ export default function VideoPreview({ onNeedProxy, onCreateProxy, onRefreshMedi
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
   const [playSequence, setPlaySequence] = useState(false);
-  const advance = useRef(false);
+  const advance = useRef(null);
   const audioElements = useRef(new Map());
   const style = design.captions || captionDefaults;
   const groups = useMemo(() => groupWords(tracks, style.grouping), [tracks, style.grouping]);
@@ -147,26 +154,32 @@ export default function VideoPreview({ onNeedProxy, onCreateProxy, onRefreshMedi
     finally { setRefreshing(false); }
   }
 
-  useEffect(() => {
-    const continuePlaying = advance.current;
+  useLayoutEffect(() => {
+    const continuePlaying = advance.current === clip?.id;
     setPlaying(continuePlaying && asset?.kind === 'image');
     setError('');
     setBuffering(false);
-    if (video.current) {
-      video.current.pause();
-      if (video.current.readyState >= 1) video.current.currentTime = (clip?.start || 0) + position;
-    } else if (continuePlaying && asset?.kind === 'image') {
-      advance.current = false;
-    }
-  }, [clip?.id]);
+    if (!continuePlaying || asset?.kind === 'image') advance.current = null;
+  }, [clip?.id, source]);
 
   useEffect(() => {
-    if (asset?.kind === 'image' && seekRequest?.scrub && seekRequest.id === clip?.id) setPlaying(false);
-    if (video.current && clip && video.current.readyState >= 1) {
-      video.current.currentTime = clip.start + Math.min(position, clip.end - clip.start);
-    }
-  }, [seekRequest, clip?.start, clip?.end]);
+    if (seekRequest?.id !== clip?.id || !seekRequest?.pause) return;
+    video.current?.pause();
+    setPlaying(false);
+  }, [seekRequest, clip?.id]);
 
+  useEffect(() => {
+    const scrubbing = seekRequest?.scrub && seekRequest.id === clip?.id;
+    if (asset?.kind === 'image' && scrubbing) setPlaying(false);
+    const element = video.current;
+    if (element && clip && element.readyState >= 1) {
+      if (scrubbing && position >= duration) element.pause();
+      const time = clip.start + Math.min(position, duration);
+      if (Math.abs(element.currentTime - time) > 0.001) element.currentTime = time;
+    }
+  }, [seekRequest, clip?.id, clip?.start, clip?.end]);
+
+  const advanceSequence = useEffectEvent(nextInSequence);
   useEffect(() => {
     if (video.current) { video.current.volume = design.volume * (clip?.volume ?? 100) / 10000; video.current.playbackRate = clip?.speed || 1; }
   }, [design.volume, clip?.id, clip?.volume, clip?.speed]);
@@ -193,18 +206,43 @@ export default function VideoPreview({ onNeedProxy, onCreateProxy, onRefreshMedi
     const timer = setInterval(() => {
       const next = Math.min(duration, initial + (performance.now() - started) / 1000 * (clip?.speed || 1));
       onPosition(next);
-      if (next >= duration) { setPlaying(false); if (playSequence && rank < count - 1) { advance.current = true; onNext(); } }
+      if (next >= duration) {
+        clearInterval(timer);
+        setPlaying(false);
+        advanceSequence();
+      }
     }, 80);
     return () => clearInterval(timer);
-  }, [asset?.kind, clip?.id, clip?.speed, playing, duration, playSequence, rank, count]);
+  }, [asset?.kind, clip?.id, clip?.speed, playing, duration]);
 
-  function stopAtBoundary() {
+  function nextInSequence() {
+    if (playSequence && nextClip && !advance.current) {
+      advance.current = nextClip.id;
+      onNext();
+    }
+  }
+
+  function finishVideo(element) {
+    if (element !== video.current || element.seeking || advance.current) return;
+    const reachedEndDuringPlayback = !element.paused || element.ended;
+    element.pause();
+    setPlaying(false);
+    onPosition(duration);
+    if (reachedEndDuringPlayback) nextInSequence();
+  }
+
+  const finishFromClock = useEffectEvent(finishVideo);
+  useEffect(() => {
     const element = video.current;
-    if (!element || !clip || element.seeking) return;
+    if (!playing || !element || !clip) return;
+    return watchVideoBoundary(element, clip.end, finishFromClock);
+  }, [playing, clip?.id, clip?.end, source]);
+
+  function updateVideoPosition(event) {
+    const element = event.currentTarget;
+    if (element !== video.current || !clip || element.seeking) return;
     if (element.currentTime >= clip.end || element.ended) {
-      element.pause();
-      onPosition(duration);
-      if (playSequence && rank < count - 1 && !advance.current && (playing || element.ended)) { advance.current = true; onNext(); }
+      finishVideo(element);
       return;
     }
     onPosition(Math.max(0, element.currentTime - clip.start));
@@ -269,17 +307,23 @@ export default function VideoPreview({ onNeedProxy, onCreateProxy, onRefreshMedi
           <div className="studio-media-rotation" style={{ transform: rotationTransform, background: design.background }}>
           {asset?.kind === 'video' && <video ref={video} key={clip.id + ':' + source} src={source || undefined} playsInline preload="auto" muted={design.muted}
             style={mediaStyle}
-            onLoadedMetadata={() => {
-              if (!video.current) return;
-              if (!usingProxy && video.current.videoWidth && video.current.videoHeight) onMediaDimensions?.(asset.id, video.current.videoWidth, video.current.videoHeight);
-              video.current.currentTime = clip.start + position;
-              video.current.volume = design.volume * (clip.volume ?? 100) / 10000;
-              video.current.playbackRate = clip.speed || 1;
-              if (advance.current) { advance.current = false; video.current.play().catch(() => setError('Press Play to continue.')); }
+            onLoadedMetadata={event => {
+              const element = event.currentTarget;
+              if (element !== video.current) return;
+              if (!usingProxy && element.videoWidth && element.videoHeight) onMediaDimensions?.(asset.id, element.videoWidth, element.videoHeight);
+              element.currentTime = clip.start + Math.min(position, duration);
+              element.volume = design.volume * (clip.volume ?? 100) / 10000;
+              element.playbackRate = clip.speed || 1;
+              if (advance.current === clip.id) {
+                advance.current = null;
+                element.play().catch(() => {
+                  if (video.current === element) setError('Press Play to continue.');
+                });
+              }
             }}
             onLoadedData={() => { if (video.current?.videoWidth) setError(''); }} onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); setBuffering(false); }}
             onWaiting={() => setBuffering(true)} onStalled={() => setBuffering(true)}
-            onPlaying={() => setBuffering(false)} onCanPlay={() => setBuffering(false)} onTimeUpdate={stopAtBoundary} onEnded={stopAtBoundary}
+            onPlaying={() => setBuffering(false)} onCanPlay={() => setBuffering(false)} onTimeUpdate={updateVideoPosition} onEnded={updateVideoPosition}
             onError={() => previewFailed('Video could not be decoded or the media URL is unavailable.')} />}
           {asset?.kind === 'image' && <img src={asset.url} alt={asset.name} onLoad={e => onMediaDimensions?.(asset.id, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} onError={() => setError("This image could not be decoded.")} style={mediaStyle}/>}
           </div></div></div>}
@@ -290,7 +334,7 @@ export default function VideoPreview({ onNeedProxy, onCreateProxy, onRefreshMedi
             {settings.layout === 'active' && <div className="studio-ranking-progress" style={{left:'6%',right:'18%',top:'12%'}}>
               {progressRanks.map(item => <span key={item.id} style={{background: revealed.has(item.id) ? settings.activeColor : '#ffffff66'}}/>)}
             </div>}
-            <div className="studio-ranking-list" data-align={settings.listAlign} style={{ top: listBounds.top + '%', bottom: (100 - listBounds.bottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: settings.font, textAlign: settings.listAlign }}>
+            <div className="studio-ranking-list" data-align={settings.listAlign} style={{ top: listBounds.top + '%', bottom: (100 - listBounds.bottom) + '%', left: settings.listLeft + '%', right: settings.listRight + '%', fontFamily: rankLabelFontFamilies[settings.labelFont] ?? settings.font, textAlign: settings.listAlign }}>
               {ranked.map(item => {
                 const visible = !settings.reveal || revealed.has(item.id);
                 const name = item.label || assets.find(a => a.id === item.assetId)?.name || 'Clip';
@@ -353,10 +397,13 @@ export default function VideoPreview({ onNeedProxy, onCreateProxy, onRefreshMedi
         <input aria-label="Preview seek" type="range" min="0" max={duration || 1} step="any" value={Math.min(position, duration)} disabled={!asset} onChange={event => {
           const value = Number(event.target.value);
           if (asset?.kind === 'image') setPlaying(false);
-          if (video.current) video.current.currentTime = clip.start + value;
+          if (video.current) {
+            if (value >= duration) video.current.pause();
+            video.current.currentTime = clip.start + value;
+          }
           onPosition(value);
         }} />
-        <div className="studio-playback-row"><span>{clock(elapsed)} / {clock(length)}</span><div className="studio-play-buttons"><button className="studio-button studio-icon-button" onClick={() => { advance.current = false; onPrevious(); }} disabled={rank <= 0} aria-label="Previous clip">◀|</button><button className="studio-button studio-play" onClick={togglePlay} disabled={!asset} aria-label={playing ? 'Pause' : 'Play'}>{playing ? 'Ⅱ' : '▶'}</button><button className="studio-button studio-icon-button" onClick={() => { advance.current = false; onNext(); }} disabled={rank < 0 || rank >= count - 1} aria-label="Next clip">|▶</button></div><div className="studio-preview-volume">
+        <div className="studio-playback-row"><span>{clock(elapsed)} / {clock(length)}</span><div className="studio-play-buttons"><button className="studio-button studio-icon-button" onClick={() => { advance.current = null; onPrevious(); }} disabled={rank <= 0} aria-label="Previous clip">◀|</button><button className="studio-button studio-play" onClick={togglePlay} disabled={!asset} aria-label={playing ? 'Pause' : 'Play'}>{playing ? 'Ⅱ' : '▶'}</button><button className="studio-button studio-icon-button" onClick={() => { advance.current = null; onNext(); }} disabled={rank < 0 || rank >= count - 1} aria-label="Next clip">|▶</button></div><div className="studio-preview-volume">
           <button className="studio-button studio-icon-button" aria-label={design.muted ? 'Unmute video' : 'Mute video'} title={design.muted ? 'Unmute video' : 'Mute video'} onClick={() => setDesign(previous => ({ ...previous, muted: !previous.muted }))}>{design.muted ? '🔇' : '🔊'}</button>
           <input aria-label="Video volume" title="Video volume (also applies to export)" type="range" min="0" max="100" value={design.muted ? 0 : design.volume} onChange={e => { const volume = Number(e.target.value); setDesign(previous => ({ ...previous, volume, muted: false })); }}/>
           <span>{design.muted ? 0 : design.volume}%</span>

@@ -19,17 +19,23 @@ before(async () => {
 after(async () => { await server?.close(); });
 
 test('Ranking Tools exposes list and video layout controls', () => {
-  const design = { title: 'Top moments', ranking: { ...rankingDefaults } };
+  const design = { title: 'Top moments', ranking: { ...rankingDefaults, labelFont: 'serif' } };
   const props = {
     clips: [{ id: 'clip-1', assetId: 'asset-1', start: 0, end: 3, rank: 1, label: 'First' }],
-    assets: [{ id: 'asset-1', name: 'Sample.mp4' }],
+    assets: [{ id: 'asset-1', name: 'Sample.mp4', kind: 'video', duration: 12 }],
     selectedId: 'clip-1',
     onSelect: () => {}, onPatch: () => {}, onRank: () => {}, onReorder: () => {}, onOrder: () => {},
+    onTrim: () => {},
     design, setDesign: () => {}, duration: 3,
     job: { kind: 'ranking-commentary', state: 'completed', result: { hook: 'Test hook', clips: [], evidence: 'Test evidence' } }
   };
   const safeHtml = renderToStaticMarkup(createElement(RankingTools, props));
   assert.ok(safeHtml.includes('Keep rank labels above footage and captions'));
+  assert.match(safeHtml, /Rank label font<select[^>]*>[^]*?<option value="serif" selected="">Serif<\/option>/);
+  assert.match(safeHtml, /Title and highlight font<select[^>]*><option value="sans-serif" selected="">Sans serif<\/option>/);
+  assert.match(safeHtml, /In \(seconds\)<input[^>]*name="trimIn"[^>]*value="0"/);
+  assert.match(safeHtml, /Out \(seconds\)<input[^>]*name="trimOut"[^>]*value="3"/);
+  assert.ok(safeHtml.includes('Apply trim'));
   assert.ok(!safeHtml.includes('Rank list position'));
   const html = renderToStaticMarkup(createElement(RankingTools, {
     ...props, design: { ...design, ranking: { ...design.ranking, captionSafe: false } }

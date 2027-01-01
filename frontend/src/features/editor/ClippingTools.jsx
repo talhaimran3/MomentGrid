@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getAIUsage, approvedTaskChain } from '../../api/ai.js';
 import { rangesForInterval } from './studio-tools.js';
+import { watchVideoBoundary } from './preview-playback.js';
 
 export default function ClippingTools({ assets, clips, selectedId, onSelect, onAddRanges, onExport, onScenes, onMoments, onRankSelected, onSaveGroup, groups = [], sourceIdOverride, busy, editBusy = busy, job, jobs = [], onCancel, onError, momentsOnly = false }) {
   const videos = assets.filter(a => a.kind === 'video');
@@ -20,6 +21,7 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
   const [sceneIds, setSceneIds] = useState([]);
   const video = useRef(null);
   const rangePreview = useRef(null);
+  const stopRangeWatch = useRef(null);
   const momentJob = job?.kind === 'moments' && (!job.result?.sourceId || job.result.sourceId === source?.id)
     ? job
     : jobs.find(item => item.kind === 'moments' && item.result?.sourceId === source?.id);
@@ -30,6 +32,7 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
     setStart(0);
     setEnd(Math.min(source?.duration || 0, momentsOnly ? 600 : 30));
     rangePreview.current = null;
+    return () => stopRangeWatch.current?.();
   }, [source?.id, momentsOnly]);
   useEffect(() => { setSceneIds([]); }, [job?.id, source?.id]);
   useEffect(() => { setMomentIds([]); }, [momentJob?.id, source?.id]);
@@ -49,10 +52,26 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
     return added;
   }
   function previewRange(from, to) {
-    if (!video.current) return;
+    const element = video.current;
+    if (!element) return;
     rangePreview.current = to;
-    video.current.currentTime = from;
-    video.current.play().catch(error => onError(error.message));
+    element.currentTime = from;
+    if (!element.paused) watchRange(element);
+    element.play().catch(error => { if (video.current === element) onError(error.message); });
+  }
+
+  function stopRange(element) {
+    if (element !== video.current || rangePreview.current === null || element.seeking) return;
+    if (!element.ended && element.currentTime < rangePreview.current) return;
+    rangePreview.current = null;
+    element.pause();
+  }
+
+  function watchRange(element) {
+    stopRangeWatch.current?.();
+    if (rangePreview.current !== null) {
+      stopRangeWatch.current = watchVideoBoundary(element, rangePreview.current, stopRange);
+    }
   }
 
   function nextWindow() {
@@ -72,7 +91,8 @@ export default function ClippingTools({ assets, clips, selectedId, onSelect, onA
         {videos.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
       </select></label>
       <video className="studio-source-preview" key={source.id} ref={video} src={source.url} controls playsInline preload="metadata"
-        onTimeUpdate={() => { if (rangePreview.current !== null && video.current.currentTime >= rangePreview.current) { video.current.pause(); rangePreview.current = null; } }}/>
+        onPlay={event => watchRange(event.currentTarget)} onPause={() => stopRangeWatch.current?.()}
+        onTimeUpdate={event => stopRange(event.currentTarget)} onEnded={event => stopRange(event.currentTarget)}/>
       <small>Source duration: {Math.round(source.duration)}s</small>
       <div className="studio-field-row">
         <label>In (seconds)<input className="studio-input" type="number" min="0" max={source.duration} step=".1" value={start} onChange={e => setStart(e.target.valueAsNumber)}/></label>

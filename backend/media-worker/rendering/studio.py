@@ -3,6 +3,7 @@ import json
 import re
 import os
 from pathlib import Path
+from shutil import copyfile
 import subprocess
 import sys
 import wave
@@ -11,6 +12,25 @@ from quality_control import measure, duplicate_pairs, check_narration
 FFMPEG = os.environ.get("FFMPEG_PATH", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE_PATH", "ffprobe")
 FORMATS = "mov,matroska,webm,mp3,wav,ogg,flac,aac,avi,mpegts,png_pipe,jpeg_pipe,webp_pipe,gif,bmp_pipe,image2"
+
+
+def prepare_rank_label_font(family):
+    if not family:
+        return None
+    if os.name == "nt":
+        folder = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+        fonts = {"sans-serif": "arialbd.ttf", "serif": "timesbd.ttf", "monospace": "consolab.ttf"}
+    else:
+        folder = Path("/usr/share/fonts/truetype/dejavu")
+        fonts = {"sans-serif": "DejaVuSans-Bold.ttf", "serif": "DejaVuSerif-Bold.ttf",
+                 "monospace": "DejaVuSansMono-Bold.ttf"}
+    source = folder / fonts[family]
+    if not source.is_file():
+        return None
+    # A relative path avoids drive letters and spaces in FFmpeg's filter syntax.
+    filename = "rank-label-font.ttf"
+    copyfile(source, filename)
+    return filename
 
 
 def run(args):
@@ -249,6 +269,8 @@ def render(doc, resolution, output_format="mp4", original=False):
               **legacy_ranking}
     if "listPosition" not in legacy_ranking:
         config["listPosition"] = "custom" if legacy_ranking.get("listBottom") is not None else "above-video"
+    label_family = config.get("labelFont", config["font"])
+    label_fontfile = prepare_rank_label_font(config.get("labelFont")) if ranking else None
     ranked = [c for c in doc["clips"] if c.get("role", "rank") == "rank"]
     used_ranks = {c.get("rank") for c in ranked if c.get("rank") is not None}
     free_ranks = iter(n for n in range(1, len(doc["clips"]) + 1) if n not in used_ranks)
@@ -358,7 +380,8 @@ def render(doc, resolution, output_format="mp4", original=False):
             revealed.add(clip["id"])
         text_count = 0
 
-        def label(text, y_pos, font_color, font_size, x_pos="w*0.05", font="sans-serif", border=None, animate=False, box=None):
+        def label(text, y_pos, font_color, font_size, x_pos="w*0.05", font="sans-serif",
+                  border=None, animate=False, box=None, fontfile=None):
             nonlocal text_count
             if not text:
                 return ""
@@ -373,7 +396,8 @@ def render(doc, resolution, output_format="mp4", original=False):
                 effects += ":alpha='min(1,0.35+t/0.15)'"
             if box:
                 effects += f":box=1:boxcolor=0x{box[1:]}:boxborderw={max(1, round(resolution / 1080 * 12))}"
-            return (f",drawtext=textfile={name}:expansion=none:font={font}:fontcolor=0x{font_color[1:]}:"
+            font_option = f"fontfile={fontfile}" if fontfile else f"font={font}"
+            return (f",drawtext=textfile={name}:expansion=none:{font_option}:fontcolor=0x{font_color[1:]}:"
                     f"fontsize={max(1 if border is not None else 8, round(font_size))}:x={x_pos}:y={y_pos}{effects}")
 
         title_x = f"w*{config['titleX'] / 100}-tw/2"
@@ -437,7 +461,7 @@ def render(doc, resolution, output_format="mp4", original=False):
                 badge = config["layout"] == "active"
                 scale += label(rank_text, round(list_top + row * (row_height + row_gap)),
                                "#111111" if badge else color, item_font,
-                               x_pos=x_pos, font=config["font"],
+                               x_pos=x_pos, font=label_family, fontfile=label_fontfile,
                                border=(0 if badge else border, config["outlineColor"], config["outlineOpacity"]),
                                animate=active and config["animate"],
                                box=config["activeColor"] if badge else None)
