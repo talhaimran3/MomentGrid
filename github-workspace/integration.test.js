@@ -272,7 +272,7 @@ test('workspace handler isolates GitHub identities, checks user permissions and 
       assert.equal(username, 'first');
       return {
         timePeriod: { year: new Date().getUTCFullYear(), month: new Date().getUTCMonth() + 1 },
-        usageItems: [{ product: 'Codespaces', sku: 'codespaces_storage', unitType: 'GB-month', grossQuantity: 4 }]
+        usageItems: [{ product: 'Codespaces', sku: 'codespaces_storage', unitType: 'gigabyte-months', grossQuantity: 4 }]
       };
     }
   };
@@ -392,4 +392,26 @@ test('personal billing access denial preserves rate limits and does not depend o
   assert.equal(res.body.codespacesStorage, null);
   assert.equal(res.body.rate.core.remaining, 50);
   assert.match(res.body.billingError, /Plan: Read-only/);
+});
+
+test('live GitHub gigabyte-months unit is accepted in monthly summaries and daily reports', () => {
+  const row = { product: 'Codespaces', sku: 'codespaces_storage', unitType: 'gigabyte-months', grossQuantity: 4.5 };
+  const prebuild = { ...row, sku: 'codespaces_prebuild_storage', grossQuantity: 1.5 };
+  const monthly = codespacesStorageUsage({ usageItems: [row, prebuild] }, 15);
+  assert.equal(monthly.status, 'available');
+  assert.equal(monthly.usedGbMonth, 6);
+  assert.equal(monthly.remainingGbMonth, 9);
+  assert.equal(monthly.percentUsed, 40);
+  assert.equal(monthly.breakdown.length, 2);
+  const daily = codespacesDailyTrend({ usageItems: [
+    { ...row, date: '2027-01-01', quantity: 0.2 },
+    { ...prebuild, date: '2027-01-01', quantity: 0.3 }
+  ] }, monthly, new Date('2027-01-01T06:46:41Z'));
+  assert.equal(daily.status, 'available');
+  assert.equal(daily.days[0].usedGbMonth, 0.5);
+  assert.equal(daily.days[0].partial, true);
+  assert.equal(daily.projection, null);
+  assert.deepEqual(codespacesStorageUsage({ usageItems: [{ ...row, unitType: 'gigabyte-hours' }] }).unsupportedUnits, ['gigabyte-hours']);
+  assert.equal(codespacesDailyTrend({ usageItems: [{ ...row, unitType: 'gigabyte-hours', date: '2027-01-01', quantity: 1 }] }, monthly, new Date('2027-01-01T06:46:41Z')).status, 'unsupported_unit');
+  assert.deepEqual(codespacesComputeUsage({ usageItems: [] }), { status: 'no_data', allowanceCoreHours: 120 });
 });

@@ -36,3 +36,15 @@ test('denied or missing billing does not render a fabricated zero meter or forec
   assert.ok(!html.includes('0% used'));
   assert.ok(render(null, true).includes('Working…'));
 });
+
+test('unknown storage units and absent compute rows are explicitly displayed', () => {
+  const html = render({
+    billingStatus: 'unsupported_unit',
+    codespacesStorage: { status: 'unsupported_unit', allowanceGbMonth: 15, unsupportedUnits: ['gigabyte-hours'] },
+    codespacesCompute: { status: 'no_data', allowanceCoreHours: 120 }
+  });
+  assert.ok(html.includes('gigabyte-hours'));
+  assert.ok(html.includes('No compute line items reported'));
+  assert.ok(html.includes('120 core-hours'));
+  assert.ok(!html.includes('role="meter"'));
+});
