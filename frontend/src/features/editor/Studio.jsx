@@ -18,7 +18,7 @@ import RankingTools from './RankingTools.jsx';
 import StudioEditAssistant from './StudioEditAssistant.jsx';
 import { commitStudioHistory, undoStudioHistory, redoStudioHistory } from './studio-history.js';
 import { applyRankingRecommendations } from './ranking-recommendations.js';
-import { fullScreenRanking, fillClipTransform, framingWarnings, rankingPreset, rankingWarnings, teaserClip, MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
+import { fullScreenRanking, fillClipTransform, framingWarnings, needsRankingCountdown, rankingPreset, rankingWarnings, teaserClip, MAX_SOURCE_SECONDS, MAX_SOURCE_BYTES, MAX_TIMELINE_SECONDS, MAX_RANKS, clipDuration, timelineDuration, normalizeRanks, assignRank, orderRanks, locateTimelinePosition, splitBoundary, splitVideoClip } from './studio-tools.js';
 
 const initialDesign = {
   ratio: '9:16', fit: 'contain', ranking: rankingPreset({}, 'countdown'), background: '#10151d', title: '', caption: '',
@@ -765,6 +765,9 @@ export default function Studio() {
     if (mode === 'AI Clipping') openDownload();
     else {
       const warnings = mode === 'Ranking Videos' ? rankingWarnings(design, clips, tracks) : [];
+      if (mode === 'Ranking Videos' && needsRankingCountdown(clips) && tracks.some(track => !track.sourceClipId)) {
+        warnings.push('The export counts down to #1. Independent audio and text tracks keep their current timeline positions.');
+      }
       if (warnings.length && !window.confirm(warnings.join('\n') + '\nExport anyway?')) return;
       if (confirmFraming(clips)) submit('render');
     }

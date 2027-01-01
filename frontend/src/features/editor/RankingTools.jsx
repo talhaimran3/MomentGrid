@@ -72,7 +72,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
       <button className="studio-button" disabled={!ranked.length} onClick={() => onOrder('ascending')}>Ascending</button>
       <button className="studio-button" disabled={!ranked.length} onClick={() => onOrder('shuffle')}>Shuffle</button>
     </div>
-    <p className="studio-muted studio-small">Countdown puts #1 last. Selecting A or B applies countdown order. Use the order controls to customize it.</p>
+    <p className="studio-muted studio-small">Exports play from the highest rank number down to #1. Choose Countdown to preview that order.</p>
     <h3>Opening teaser</h3>
     <label>Teaser duration<select className="studio-input" value={teaserSeconds} onChange={e => setTeaserSeconds(Number(e.target.value))}><option value={0.5}>0.5 seconds</option><option value={1}>1 second</option></select></label>
     <button className="studio-button" disabled={!selectedId || editBusy || !onTeaser} onClick={() => onTeaser(teaserSeconds)}>Add teaser from playhead</button>
@@ -160,7 +160,8 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     <label>Outline opacity ({ranking.outlineOpacity}%)<input aria-label="Rank outline opacity" type="range" min="0" max="100" step="5" value={ranking.outlineOpacity} onChange={e => change('outlineOpacity', Number(e.target.value))}/></label>
     <label>Text alignment<select aria-label="Rank text alignment" className="studio-input" value={ranking.listAlign} onChange={e => change('listAlign', e.target.value)}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
     <h4>Rank list layout</h4>
-    <label>Rank list position<select aria-label="Rank list position" className="studio-input" value={listBounds.position} onChange={event => {
+    <label className="studio-check"><input type="checkbox" checked={ranking.captionSafe} onChange={e => change('captionSafe', e.target.checked)}/> Keep rank labels above footage and captions</label>
+    {!ranking.captionSafe && <><label>Rank list position<select aria-label="Rank list position" className="studio-input" value={listBounds.position} onChange={event => {
       const listPosition = event.target.value;
       setDesign(previous => ({
         ...previous,
@@ -181,6 +182,7 @@ export default function RankingTools({ clips, assets, selectedId, onSelect, onPa
     {listBounds.position === 'custom' && <>
       <label>Rank list top ({listTop}%)<input aria-label="Rank list top" className="studio-input" type="range" step="0.1" min="0" max={Math.max(0, listBottom - 1)} value={listTop} onChange={e => change('listTop', Number(e.target.value))}/></label>
       <label>Rank list bottom ({listBottom}%)<input aria-label="Rank list bottom" className="studio-input" type="range" step="0.1" min={listTop + 1} max="100" value={listBottom} onChange={e => change('listBottom', Number(e.target.value))}/></label>
+    </>}
     </>}
     <label>Rank list left ({ranking.listLeft}%)<input aria-label="Rank list left" className="studio-input" type="range" step="0.1" min="0" max={90 - ranking.listRight} value={ranking.listLeft} onChange={e => change('listLeft', Number(e.target.value))}/></label>
     <label>Rank list right ({ranking.listRight}%)<input aria-label="Rank list right" className="studio-input" type="range" step="0.1" min="0" max={90 - ranking.listLeft} value={ranking.listRight} onChange={e => change('listRight', Number(e.target.value))}/></label>

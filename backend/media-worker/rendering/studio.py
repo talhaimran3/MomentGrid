@@ -73,7 +73,7 @@ def verify_export(path, width, height, frames):
             raise ValueError("Discontinuous export timestamps")
 
 
-def transcript_filter(doc, width, height, resolution):
+def transcript_filter(doc, width, height, resolution, min_y=0):
     words = sorted((t for t in doc["tracks"] if t.get("kind") == "Captions" and (t.get("sourceClipId") or t.get("sourceJob"))), key=lambda t: t["start"])
     s = doc["design"].get("captions", {})
     if not words or not s.get("enabled", True):
@@ -90,6 +90,7 @@ def transcript_filter(doc, width, height, resolution):
     safe = s.get("safe", True)
     if safe:
         y = min(78, max(10, y))
+    y = max(min_y, y)
     margin = round(width * (0.10 if safe else 0.02))
     opacity = s.get("opacity", 45)
     alpha = round(255 * (1 - opacity / 100))
@@ -156,6 +157,33 @@ def original_dimensions(stream, resolution):
     return max(2, round(width * factor / 2) * 2), max(2, round(height * factor / 2) * 2)
 
 
+def countdown_document(doc, ranked, ranks):
+    clips = doc["clips"]
+    ordered = ([clip for clip in clips if clip.get("role") == "intro"]
+               + sorted(ranked, key=lambda clip: ranks[clip["id"]], reverse=True)
+               + [clip for clip in clips if clip.get("role") == "outro"])
+    if ordered == clips:
+        return doc
+
+    def offsets(items):
+        positions = {}
+        position = 0
+        for clip in items:
+            positions[clip["id"]] = position
+            position += (clip["end"] - clip["start"]) / clip.get("speed", 1)
+        return positions
+
+    before, after = offsets(clips), offsets(ordered)
+    tracks = []
+    for track in doc["tracks"]:
+        clip_id = track.get("sourceClipId")
+        if clip_id in before:
+            shift = after[clip_id] - before[clip_id]
+            track = {**track, "start": max(0, track["start"] + shift), "end": track["end"] + shift}
+        tracks.append(track)
+    return {**doc, "clips": ordered, "tracks": tracks}
+
+
 def render(doc, resolution, output_format="mp4", original=False):
     design = doc["design"]
     sources = inspect_sources(doc)
@@ -217,7 +245,7 @@ def render(doc, resolution, output_format="mp4", original=False):
               "listPosition": "above-video", "listTop": 13, "listBottom": None,
               "listLeft": 5, "listRight": 5, "listSpacing": 0, "reveal": True,
               "outlineWidth": 4, "outlineColor": "#000000", "outlineOpacity": 85, "listAlign": "left",
-              "titleX": 50, "titleY": None, "layout": "legacy", "animate": False,
+              "titleX": 50, "titleY": None, "layout": "legacy", "animate": False, "captionSafe": True,
               **legacy_ranking}
     if "listPosition" not in legacy_ranking:
         config["listPosition"] = "custom" if legacy_ranking.get("listBottom") is not None else "above-video"
@@ -225,7 +253,14 @@ def render(doc, resolution, output_format="mp4", original=False):
     used_ranks = {c.get("rank") for c in ranked if c.get("rank") is not None}
     free_ranks = iter(n for n in range(1, len(doc["clips"]) + 1) if n not in used_ranks)
     ranks = {c["id"]: c["rank"] if "rank" in c else next(free_ranks) for c in ranked}
+    if ranking:
+        doc = countdown_document(doc, ranked, ranks)
     ranked.sort(key=lambda c: ranks[c["id"]], reverse=config["layout"] == "countdown")
+    caption_safe = ranking and config["captionSafe"]
+    reserve_rank_band = caption_safe and config["videoTop"] < 36
+    video_top = 36 if reserve_rank_band else config["videoTop"]
+    video_height = (max(10, config["videoTop"] + config["videoHeight"] - video_top)
+                    if reserve_rank_band else config["videoHeight"])
     revealed = set()
     for index, clip in enumerate(doc["clips"]):
         source_length = clip["end"] - clip["start"]
@@ -251,11 +286,13 @@ def render(doc, resolution, output_format="mp4", original=False):
             video_left_px = round(width * config["videoLeft"] / 100 / 2) * 2
             video_right_px = round(width * config["videoRight"] / 100 / 2) * 2
             band_width = max(2, round((width - video_left_px - video_right_px) / 2) * 2)
-            band_height = max(2, round(height * config["videoHeight"] / 100 / 2) * 2)
-            top = min(height - band_height, round(height * config["videoTop"] / 100 / 2) * 2)
+            band_height = max(2, round(height * video_height / 100 / 2) * 2)
+            top = min(height - band_height, round(height * video_top / 100 / 2) * 2)
         else:
             video_left_px, band_width, band_height, top = 0, width, height, 0
         fit = (config["videoFit"] or clip.get("fit", design["fit"])) if is_rank else clip.get("fit", design["fit"])
+        if is_rank and reserve_rank_band:
+            fit = "contain"
         x = clip.get("cropX", 50) / 100
         y = clip.get("cropY", 50) / 100
         scale = f"trim=duration={source_length},setpts=(PTS-STARTPTS)/{speed}"
@@ -346,7 +383,9 @@ def render(doc, resolution, output_format="mp4", original=False):
             scale += label(config["highlight"], "h*0.075", config["activeColor"], design["fontSize"] * resolution / 1080, "(w-tw)/2", config["font"])
             video_top_percent = config["videoTop"]
             video_bottom_percent = min(100, video_top_percent + config["videoHeight"])
-            if config["listPosition"] == "below-video":
+            if caption_safe:
+                list_top_percent, list_bottom_percent = 14, 34
+            elif config["listPosition"] == "below-video":
                 list_top_percent, list_bottom_percent = video_bottom_percent, 100
             elif config["listPosition"] == "over-video":
                 list_top_percent, list_bottom_percent = video_top_percent, video_bottom_percent
@@ -365,6 +404,8 @@ def render(doc, resolution, output_format="mp4", original=False):
             available = max(0, list_bottom - list_top)
             row_gap = height * config["listSpacing"] / 100
             display_rows = [clip] if config["layout"] == "active" else ranked
+            if caption_safe and len(display_rows) > 1:
+                row_gap = min(row_gap, available / (2 * (len(display_rows) - 1)))
             if config["layout"] == "active":
                 gap = width * 0.006
                 bar_width = (width * 0.76 - gap * (len(ranked) - 1)) / max(1, len(ranked))
@@ -503,7 +544,7 @@ def render(doc, resolution, output_format="mp4", original=False):
                 voices.append(label)
             else:
                 labels.append(label)
-    captions = transcript_filter(doc, width, height, resolution)
+    captions = transcript_filter(doc, width, height, resolution, min_y=46 if caption_safe else 0)
     if captions:
         video_filters.append(captions)
     if video_filters:
