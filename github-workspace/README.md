@@ -9,12 +9,16 @@ its GitHub account. A Google email never determines GitHub identity or access.
 1. Open your existing [GitHub App settings](https://github.com/settings/apps)
    or [register a GitHub App](https://github.com/settings/apps/new).
    Set the homepage to your MomentGrid URL.
-2. Configure these repository permissions: **Metadata: read** (automatic)
-   and **Contents: read and write**. Do not grant Administration, Actions,
-   billing, or organization-wide permissions. Leave webhooks disabled unless
-   needed for another feature. Leave "Request user authorization (OAuth)
-   during installation" disabled because MomentGrid separately initiates
-   authorization; leave expiring user authorization tokens enabled.
+2. Configure these permissions:
+   - Repository permissions: **Metadata: read** (automatic) and
+     **Contents: read and write**.
+   - Account permissions: **Plan: read-only** (required for personal
+     Codespaces billing usage summaries).
+   Do not grant Administration, Actions, or broader organization-level
+   permissions. Leave webhooks disabled unless needed for another feature.
+   Leave "Request user authorization (OAuth) during installation" disabled
+   because MomentGrid separately initiates authorization; leave expiring
+   user authorization tokens enabled.
 3. Add a **Callback URL** matching the browser-facing backend callback. For
    Codespaces with Vite's existing /api proxy, use your frontend HTTPS
    origin followed by `/api/github/auth/callback`. For the previously
