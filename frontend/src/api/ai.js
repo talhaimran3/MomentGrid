@@ -73,3 +73,16 @@ export const getResearchLibrary = () => request('/research/library');
 export const saveResearchShortlist = (body, csrfToken) => post('/research/shortlist', body, csrfToken);
 
 export const saveResearchObservations = (body, csrfToken) => post('/research/observations', body, csrfToken);
+
+
+export const getKnowledgeStatus = () => request('/knowledge');
+export const getKnowledgeFacts = () => request('/knowledge/facts');
+export const saveKnowledgeSettings = (body, csrfToken) => post('/knowledge/settings',body,csrfToken);
+export const addKnowledgeDocument = (body,csrfToken) => post('/knowledge/documents',body,csrfToken);
+export const removeKnowledgeDocument = (id,csrfToken) => request('/knowledge/documents/'+encodeURIComponent(id),{
+  method:'DELETE',headers:{'X-MomentGrid-AI':csrfToken}
+});
+export const refreshKnowledge = csrfToken => post('/knowledge/refresh',{},csrfToken);
+export const searchKnowledge = (query,csrfToken) => post('/knowledge/search',{query},csrfToken);
+export const testKnowledgeModel = csrfToken => post('/knowledge/test',{},csrfToken);
+export const purgeKnowledge = csrfToken => post('/knowledge/purge',{confirm:true},csrfToken);

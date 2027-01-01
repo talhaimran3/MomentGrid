@@ -58,7 +58,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     res.json({ csrfToken: token(req), storage: summary, projects: projects.map(p => ({ id: p.id, name: p.document.name, folder: p.document.folder || '', mode: p.document.mode, mediaCount: p.document.assets.length, groupCount: groupSummaries(p.document).length, updatedAt: p.updatedAt, storage: byProject.get(p.id) })) });
   }));
   router.post('/edit-assistant', wrap(async (req, res) => {
-    res.json(await planStudioEdit(req.body || {}, db));
+    res.json(await planStudioEdit(req.body || {}, db, req.user.email.toLowerCase()));
   }));
   router.post('/', wrap(async (req, res) => {
     validateWorkspaceDocument(req.body);

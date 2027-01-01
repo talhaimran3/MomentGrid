@@ -3,6 +3,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react
 import ResearchPage from "./features/research/ResearchPage.jsx";
 import AIModelsPage from "./features/settings/AIModelsPage.jsx";
 import AssistantPage from "./features/assistant/AssistantPage.jsx";
+import KnowledgePage from "./features/knowledge/KnowledgePage.jsx";
 import ConnectionsPage from "./features/settings/ConnectionsPage.jsx";
 import AppLayout from "./layouts/AppLayout.jsx";
 import JobTray from "./features/projects/JobTray.jsx";
@@ -215,6 +216,7 @@ export default function App() {
         <Route path="/publishing" element={<AppLayout email={session.email}><PublishingPage /></AppLayout>} />
         <Route path="/projects" element={<AppLayout email={session.email}><Suspense fallback={<p className="mg-page-loading" role="status">Loading projects…</p>}><Projects /></Suspense></AppLayout>} />
         <Route path="/assistant" element={<AppLayout email={session.email}><AssistantPage /></AppLayout>} />
+        <Route path="/knowledge" element={<AppLayout email={session.email}><KnowledgePage /></AppLayout>} />
         <Route path="/ai-models" element={<AppLayout email={session.email}><AIModelsPage /></AppLayout>} />
         <Route path="/studio" element={<Suspense fallback={<p className="mg-page-loading" role="status">Loading Studio…</p>}><StudioEntry /></Suspense>} />
         <Route

@@ -1,0 +1,26 @@
+.mg-knowledge { display:grid; gap:16px; padding:12px; color:inherit; }
+.mg-knowledge h1,.mg-knowledge h2,.mg-knowledge h3,.mg-knowledge p { margin:0; }
+.mg-knowledge-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.mg-knowledge-head p,.mg-knowledge-hint,.mg-knowledge small { opacity:.8; font-size:12px; line-height:1.5; }
+.mg-knowledge-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.mg-knowledge-metrics article { border:1px solid #8884; border-radius:9px; padding:12px; display:grid; gap:5px; }
+.mg-knowledge-metrics strong { font-size:20px; }
+.mg-knowledge-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.mg-knowledge-grid section { display:grid; align-content:start; gap:12px; min-width:0; padding:16px; }
+.mg-knowledge-check { display:flex; align-items:flex-start; gap:9px; cursor:pointer; }
+.mg-knowledge-check span { display:grid; gap:3px; }
+.mg-knowledge-check input { margin:4px 0 0; }
+.mg-knowledge-buttons,.mg-knowledge-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.mg-knowledge-row { justify-content:space-between; border-top:1px solid #8883; padding:8px 0; }
+.mg-knowledge-row span { min-width:0; overflow-wrap:anywhere; display:grid; gap:3px; }
+.mg-knowledge form { display:grid; gap:8px; }
+.mg-knowledge form label { display:grid; gap:4px; font-size:13px; }
+.mg-knowledge form input,.mg-knowledge form textarea,.mg-knowledge form select { padding:9px; border:1px solid #8885; color:inherit; background:transparent; border-radius:6px; width:100%; box-sizing:border-box; }
+.mg-knowledge button { padding:8px 12px; border:1px solid #8885; border-radius:6px; color:inherit; background:transparent; cursor:pointer; }
+.mg-knowledge button.mg-primary-button { background:#315b81; color:#fff; }
+.mg-knowledge button:disabled { opacity:.5; cursor:not-allowed; }
+.mg-knowledge-job,.mg-knowledge-result { border:1px solid #8884; padding:10px; border-radius:6px; display:grid; gap:8px; overflow-wrap:anywhere; }
+.mg-knowledge-job progress { width:100%; accent-color:#3886bb; }
+.mg-knowledge-result p { white-space:pre-wrap; font-size:12px; max-height:180px; overflow:auto; }
+.mg-knowledge-error,.mg-knowledge-danger { color:#c04448!important; }
+@media(max-width:850px){.mg-knowledge-grid { grid-template-columns:1fr; }.mg-knowledge-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }}
