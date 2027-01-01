@@ -12,6 +12,9 @@ import { getAIUsage, getRoutingPolicy, saveRoutingPolicy, runTextTask, validateC
 import { searchVideos, shortlistEvidence, shortlistPrompt } from '../services/research.js';
 import { discoveryDiagnostics, discoveryHistory, saveDiscoverySnapshots, purgeDiscovery, stripExpiredResearchVideo, updateDiscoverySettings } from '../services/discovery.js';
 import { runAssistantTurn } from '../services/ai-chat.js';
+import { workspaceFacts } from '../services/knowledge-sources.js';
+import { embedTexts, modelConfigured } from '../services/knowledge-local.js';
+import { knowledgeStatus, knowledgeSettings, saveKnowledgeSettings, addKnowledgeDocument, deleteKnowledgeDocument, queueKnowledgeRefresh, searchKnowledge, purgeKnowledge } from '../services/knowledge-engine.js';
 import { getMediaQueue } from '../queues/media.queue.js';
 import { getMediaWorkerHealth } from '../services/assistant-monitor.js';
 import { retryStudioJob } from '../services/studio-jobs.js';
@@ -60,6 +63,61 @@ export function createAIRouter(env = process.env, service, db) {
     const message = hints[code] || 'The backend could not complete this request. Check the diagnostic code in the terminal.';
     return res.status(503).json({ error: method + ' ' + route + ': ' + message + ' (' + code + ')', diagnostic });
   }
+  router.get('/knowledge', async (req,res)=>{
+    try{res.json({...await knowledgeStatus(req.user.email.toLowerCase(),store),csrfToken:csrfToken(req)});}
+    catch(error){safeError(res,error);}
+  });
+  let lastEmbeddingTest=0;
+  router.get('/knowledge/facts',async(req,res)=>{
+    try{
+      const owner=req.user.email.toLowerCase();
+      if(!(await knowledgeSettings(owner,store)).enabled)return res.status(409).json({error:'Enable knowledge first.'});
+      res.json(await workspaceFacts(owner,store));
+    }catch(error){safeError(res,error);}
+  });
+  router.post('/knowledge/test',async(req,res)=>{
+    if(!validCsrf(req))return res.status(403).json({error:'Invalid knowledge request.'});
+    try{
+      if(!(await knowledgeSettings(req.user.email.toLowerCase(),store)).enabled)return res.status(409).json({error:'Enable knowledge first.'});
+      if(Date.now()-lastEmbeddingTest<15000)return res.status(429).json({error:'Wait 15 seconds between tests.'});
+      lastEmbeddingTest=Date.now();
+      const started=Date.now();
+      const vectors=await embedTexts(['MomentGrid local embedding health check']);
+      res.json({ok:!!vectors,configured:modelConfigured(),dimensions:vectors?.[0]?.length||0,latencyMs:Date.now()-started,
+        detail:vectors?'Local model returned a valid vector.':'Local model not ready. Keyword fallback remains available.'});
+    }catch(error){safeError(res,error);}
+  });
+  router.post('/knowledge/settings',async(req,res)=>{
+    if(!validCsrf(req))return res.status(403).json({error:'Invalid knowledge request.'});
+    try{res.json({settings:await saveKnowledgeSettings(req.user.email.toLowerCase(),req.body,store)});}
+    catch(error){safeError(res,error);}
+  });
+  router.post('/knowledge/documents',async(req,res)=>{
+    if(!validCsrf(req))return res.status(403).json({error:'Invalid knowledge request.'});
+    try{res.status(201).json({document:await addKnowledgeDocument(req.user.email.toLowerCase(),req.body,store)});}
+    catch(error){safeError(res,error);}
+  });
+  router.delete('/knowledge/documents/:id',async(req,res)=>{
+    if(!validCsrf(req))return res.status(403).json({error:'Invalid knowledge request.'});
+    try{res.json(await deleteKnowledgeDocument(req.user.email.toLowerCase(),req.params.id,store));}
+    catch(error){safeError(res,error);}
+  });
+  router.post('/knowledge/refresh',async(req,res)=>{
+    if(!validCsrf(req))return res.status(403).json({error:'Invalid knowledge request.'});
+    try{res.status(202).json(await queueKnowledgeRefresh(req.user.email.toLowerCase(),store,getMediaQueue()));}
+    catch(error){safeError(res,error);}
+  });
+  router.post('/knowledge/search',async(req,res)=>{
+    if(!validCsrf(req))return res.status(403).json({error:'Invalid knowledge request.'});
+    if(typeof req.body?.query!=='string'||!req.body.query.trim()||req.body.query.length>400)return res.status(400).json({error:'Enter a search of 1 to 400 characters.'});
+    try{res.json(await searchKnowledge(req.user.email.toLowerCase(),req.body.query,store));}
+    catch(error){safeError(res,error);}
+  });
+  router.post('/knowledge/purge',async(req,res)=>{
+    if(!validCsrf(req)||req.body?.confirm!==true)return res.status(403).json({error:'Confirm knowledge deletion.'});
+    try{res.json(await purgeKnowledge(req.user.email.toLowerCase(),store));}
+    catch(error){safeError(res,error);}
+  });
   router.get('/providers', async (req, res) => {
     try {
       const providers = aiProviders(await resolveAIEnvironment(env, db));
@@ -141,7 +199,7 @@ export function createAIRouter(env = process.env, service, db) {
           consentedProvider: true, createdAt: true, updatedAt: true,
           messages: {
             orderBy: { createdAt: 'asc' }, take: 100,
-            select: { id: true, role: true, content: true, tools: true, action: true, createdAt: true }
+            select: { id: true, role: true, content: true, tools: true, sources: true, action: true, createdAt: true }
           }
         }
       });

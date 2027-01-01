@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { syncDailyKnowledge } from './services/knowledge-engine.js';
+import { getMediaQueue } from './queues/media.queue.js';
 import { createApp } from './app.js';
 import { tickDailyProduction } from './services/daily-production.js';
 import prisma from './config/prisma.js';
@@ -33,3 +35,20 @@ async function cleanDiscovery() {
 void cleanDiscovery();
 const discoveryTimer = setInterval(() => { void cleanDiscovery(); }, 60 * 60 * 1000);
 discoveryTimer.unref();
+
+
+// Only explicitly opted-in accounts are scheduled, once per day at most.
+let knowledgeSyncRunning=false;
+async function tickKnowledge(){
+  if(knowledgeSyncRunning)return;
+  knowledgeSyncRunning=true;
+  try{
+    const cutoff=new Date(Date.now()-30*86400000);
+    await prisma.knowledgeEvent.deleteMany({where:{createdAt:{lt:cutoff}}});
+    await prisma.knowledgeRun.deleteMany({where:{createdAt:{lt:cutoff},state:{in:['completed','failed']}}});
+    await syncDailyKnowledge(prisma,getMediaQueue);
+  }catch{/* Optional feature stays isolated if the migration is not deployed yet. */}
+  finally{knowledgeSyncRunning=false;}
+}
+const knowledgeTimer=setInterval(()=>void tickKnowledge(),60*60*1000);
+knowledgeTimer.unref();

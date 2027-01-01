@@ -1,3 +1,5 @@
+import prisma from './config/prisma.js';
+import { recordKnowledgeEvent } from './services/knowledge-engine.js';
 import { createAutomationRouter } from './routes/automation.routes.js';
 import express from 'express';
 import cors from 'cors';
@@ -22,6 +24,19 @@ export function createApp(github = githubApp()) {
     credentials: true
   }));
   app.use(express.json({ limit: '1mb' }));
+  // Capture only authenticated route templates and status, never URL parameters,
+  // request/response bodies, headers, query strings or credentials.
+  app.use((req,res,next)=>{
+    const area=req.path.split('/')[2];
+    if(req.path.startsWith('/api/') && ['ai','studio','workspace','automation','publishing','youtube','github'].includes(area)){
+      res.once('finish',()=>{
+        if(req.user?.email && (res.statusCode>=400 || ['POST','PUT','PATCH','DELETE'].includes(req.method))) {
+          void recordKnowledgeEvent(req.user.email.toLowerCase(),area,req.route?.path,req.method,res.statusCode,prisma).catch(()=>{});
+        }
+      });
+    }
+    next();
+  });
   // Do not let Express's development error page echo malformed credential JSON.
   app.use((error, req, res, next) => {
     if (!req.path.startsWith('/api/ai/')) return next(error);

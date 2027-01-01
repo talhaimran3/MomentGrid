@@ -219,6 +219,7 @@ model AiChatMessage {
   role      String
   content   String   @db.Text
   tools     Json?
+  sources   Json?
   action    Json?
   createdAt DateTime @default(now())
   thread    AiChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
@@ -322,4 +323,66 @@ model ResearchRecord {
   updatedAt DateTime @updatedAt
   @@id([owner, videoId])
   @@index([updatedAt])
+}
+
+model KnowledgeSettings {
+  owner           String   @id
+  enabled         Boolean  @default(false)
+  repository      Boolean  @default(true)
+  uploads         Boolean  @default(true)
+  activity        Boolean  @default(true)
+  memory          Boolean  @default(true)
+  shareContext    Boolean  @default(false)
+  allowRefresh    Boolean  @default(false)
+  dailyRefresh    Boolean  @default(false)
+  updatedAt       DateTime @updatedAt
+}
+
+model KnowledgeDocument {
+  id        String   @id
+  owner     String
+  kind      String
+  title     String
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([owner, updatedAt])
+}
+
+model KnowledgeChunk {
+  id          String   @id
+  owner       String
+  sourceId    String
+  kind        String
+  title       String
+  sourceRef   String
+  part        Int
+  text        String   @db.Text
+  indexedAt   DateTime @default(now())
+  embedding   Unsupported("vector(384)")?
+  @@index([owner, kind])
+  @@index([owner, sourceId])
+}
+
+model KnowledgeRun {
+  id         String   @id
+  owner      String
+  state      String   @default("waiting")
+  progress   Int      @default(0)
+  result     Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  @@index([owner, createdAt])
+}
+
+model KnowledgeEvent {
+  id          String   @id
+  owner       String
+  area        String
+  route       String
+  method      String
+  status      Int
+  occurrences Int      @default(1)
+  createdAt   DateTime @default(now())
+  @@index([owner, createdAt])
 }

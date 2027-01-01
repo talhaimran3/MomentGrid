@@ -1,3 +1,5 @@
+import prisma from '../config/prisma.js';
+import { processKnowledgeIndex } from '../services/knowledge-engine.js';
 import { processAutomation, taskName } from '../services/automation.js';
 import { processResearchRun } from '../services/research.js';
 import { processPublishingAnalysis, processPublishingUpload } from '../services/publishing-worker.js';
@@ -7,6 +9,7 @@ import { runPythonDiagnostic } from '../integrations/media/python-analysis.js';
 import { runFFmpegDiagnostic } from '../integrations/media/ffmpeg.js';
 
 export async function processMediaJob(job, recordRenderCheck = async () => {}) {
+  if (job.name === 'knowledge-index') return processKnowledgeIndex(job,prisma);
   if (job.name === taskName) return processAutomation(job);
   if (job.name === 'research-analysis') return processResearchRun(job);
   if (job.name === 'publishing-analysis') return processPublishingAnalysis(job);
