@@ -234,7 +234,7 @@ test('dragged title and list positions are used by the export worker', options, 
     doc.design.title = 'Title';
     doc.design.fontSize = 80;
     doc.design.textColor = '#ff0000';
-    doc.design.ranking = {videoTop:0,videoHeight:100,listPosition:'custom',listTop:20,listBottom:45,
+    doc.design.ranking = {captionSafe:false,videoTop:0,videoHeight:100,listPosition:'custom',listTop:20,listBottom:45,
       listLeft:30,listRight:5,titleX:65,titleY:60,activeColor:'#0000ff',outlineWidth:0,fontSize:64};
     await writeFile(join(cwd,'document.json'),JSON.stringify(doc));
     execFileSync('python',[renderer,'540'],{cwd,stdio:'pipe'});
@@ -298,7 +298,7 @@ test('same-ratio source and full-screen ranking fill vertically; custom band sta
     assert.ok(padded.framing.marginsPercent.left > 5);
     assert.ok(padded.warnings.some(message => message.includes('Possible borders')));
     assert.equal(padded.blockers.length, 0);
-    doc.design.ranking = { videoTop: 0, videoHeight: 100, videoFit: 'cover', listPosition: 'custom', listTop: 13, listBottom: 43 };
+    doc.design.ranking = { captionSafe: false, videoTop: 0, videoHeight: 100, videoFit: 'cover', listPosition: 'custom', listTop: 13, listBottom: 43 };
     await writeFile(join(cwd, 'document.json'), JSON.stringify(doc));
     render(cwd);
     assert.equal((await quality()).framing.detected, false);
@@ -352,11 +352,14 @@ test('both ranking templates render countdown, teaser, progress and animated zoo
       '-c:v','libx264','-threads','1','-f','mp4','media-'+i]);
     const doc = document([1,1]);
     doc.mode = 'Ranking Videos';
-    doc.clips[0] = {...doc.clips[0], rank:2, label:'Second', zoom:1, zoomEnd:1.15, caption:'Too confident'};
-    doc.clips[1] = {...doc.clips[1], rank:1, label:'First'};
-    doc.clips.unshift({...doc.clips[1], id:'teaser', role:'intro', rank:undefined, teaser:true, end:0.5});
+    doc.clips[0] = {...doc.clips[0], rank:1, label:'First'};
+    doc.clips[1] = {...doc.clips[1], rank:2, label:'Second', zoom:1, zoomEnd:1.15, caption:'Too confident'};
+    doc.clips.unshift({...doc.clips[0], id:'teaser', role:'intro', rank:undefined, teaser:true, end:0.5});
+    doc.tracks.push({ kind:'Captions', text:'Linked to first', start:0.6, end:0.8,
+      sourceClipId:'0', sourceStart:0.1, sourceEnd:0.3 });
     doc.design.title = 'Top 2';
     doc.design.fit = 'cover';
+    doc.design.captions = { y:24 };
     for (const layout of ['countdown','active']) {
       doc.design.ranking = {layout, animate:true, videoTop:0, videoHeight:100, videoFit:'cover',
         listPosition:'custom', listTop:16, listBottom:43, listLeft:6,listRight:18,fontSize:64};
@@ -366,6 +369,11 @@ test('both ranking templates render countdown, teaser, progress and animated zoo
       assert.equal(probe.streams[0].nb_frames,'75');
       const labels = await readFile(join(cwd,'segment-text-1-1.txt'),'utf8');
       assert.equal(labels,layout === 'active' ? '#2' : '#2  Second');
+      const lastRank = await readFile(join(cwd, layout === 'active' ? 'segment-text-2-1.txt' : 'segment-text-2-2.txt'),'utf8');
+      assert.equal(lastRank, layout === 'active' ? '#1' : '#1  First');
+      const subtitles = await readFile(join(cwd,'captions.ass'),'utf8');
+      assert.match(subtitles, /0:00:01\.60,0:00:01\.80/);
+      assert.ok(subtitles.includes('\\pos(90,147)'));
     }
   } finally { await rm(cwd,{recursive:true,force:true}); }
 });

@@ -156,6 +156,7 @@ export function validateDocument(doc) {
     const listBottom = r?.listBottom ?? (r?.videoTop > r?.listTop ? r.videoTop : 100);
     check(r && (r.layout === undefined || ['legacy', 'countdown', 'active'].includes(r.layout)) &&
       (r.animate === undefined || typeof r.animate === 'boolean') &&
+      (r.captionSafe === undefined || typeof r.captionSafe === 'boolean') &&
       (r.safeZones === undefined || typeof r.safeZones === 'boolean') && color(r.activeColor) && color(r.hiddenColor) && color(r.listColor) &&
       text(r.highlight, 60) && ['sans-serif', 'serif', 'monospace'].includes(r.font) &&
       number(r.fontSize, 20, 64) && number(r.videoTop, 0, 90) &&

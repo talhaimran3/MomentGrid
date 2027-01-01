@@ -11,12 +11,16 @@ export const rankingDefaults = {
   listPosition: 'above-video', listTop: 13, listBottom: null,
   listLeft: 5, listRight: 5, listSpacing: 0, reveal: true,
   outlineWidth: 4, outlineColor: '#000000', outlineOpacity: 85, listAlign: 'left',
-  titleX: 50, titleY: null, layout: 'legacy', animate: false, safeZones: false
+  titleX: 50, titleY: null, layout: 'legacy', animate: false, safeZones: false, captionSafe: true
 };
+
+const captionSafeRankBand = { top: 14, bottom: 34 };
+const captionSafeVideoTop = 36;
+export const RANKING_CAPTION_MIN_Y = 46;
 
 // A full-screen ranking overlays the text instead of reserving empty canvas space.
 export function fullScreenRanking(settings = {}) {
-  return { ...rankingDefaults, ...settings, videoTop: 0, videoHeight: 100,
+  return { ...rankingDefaults, ...settings, captionSafe: false, videoTop: 0, videoHeight: 100,
     videoLeft: 0, videoRight: 0, videoFit: 'cover',
     listPosition: 'custom', listTop: 13, listBottom: 43 };
 }
@@ -24,7 +28,7 @@ export function fullScreenRanking(settings = {}) {
 // Explicit presets preserve the title, clips, and original audio.
 export function rankingPreset(settings, layout) {
   if (layout === 'legacy') return { ...rankingDefaults, ...settings, layout };
-  return { ...fullScreenRanking(settings), layout, animate: true, safeZones: true,
+  return { ...fullScreenRanking(settings), layout, animate: true, safeZones: true, captionSafe: true,
     activeColor: '#e4ff38', hiddenColor: '#b0b5bc', listColor: '#ffffff',
     fontSize: layout === 'active' ? 64 : 52, outlineWidth: 4,
     listTop: 16, listBottom: 43, listLeft: 6, listRight: 18,
@@ -37,17 +41,20 @@ export function rankingDisplayRows(clips, layout, activeId) {
   return rows.sort((a, b) => layout === 'countdown' ? b.rank - a.rank : a.rank - b.rank);
 }
 
+export function needsRankingCountdown(clips) {
+  const countdown = orderRanks(normalizeRanks(clips), 'countdown');
+  return countdown.some((clip, index) => clip.id !== clips[index]?.id);
+}
+
 export function rankingWarnings(design, clips, tracks) {
   const settings = { ...rankingDefaults, ...design.ranking };
   if (settings.layout === 'legacy') return [];
   const warnings = [];
-  const ranked = clips.filter(clip => clip.rank);
-  if (ranked.some((clip, i) => i && clip.rank > ranked[i - 1].rank)) warnings.push('Ranks are not in countdown order.');
-  const bounds = rankingListBounds(settings);
+  const bounds = settings.captionSafe ? captionSafeRankBand : rankingListBounds(settings);
   if (bounds.top < 10 || bounds.bottom > 78 || settings.listLeft < 5 || settings.listRight < 15) warnings.push('Rank overlay may be outside the short-form safe zone.');
   const title = rankingTitlePosition(design);
   if (title.x < 45 || title.x > 55 || title.y > bounds.top - 8) warnings.push('Title may overlap the rank overlay or canvas edge.');
-  if (design.caption || clips.some(clip => clip.caption) || tracks.some(track => track.kind === 'Captions')) {
+  if (!settings.captionSafe && (design.caption || clips.some(clip => clip.caption) || tracks.some(track => track.kind === 'Captions'))) {
     if (bounds.bottom > 65 || (design.captions?.enabled && design.captions.y < bounds.bottom)) warnings.push('Rank and caption overlays may overlap.');
   }
   if (design.caption && clips.some(clip => clip.caption)) warnings.push('Project and clip captions may overlap.');
@@ -71,12 +78,14 @@ export function fillClipTransform() {
 export function videoFrame(design, mode, clip) {
   const ranked = mode === 'Ranking Videos' && (!clip.role || clip.role === 'rank');
   const settings = { ...rankingDefaults, ...design.ranking };
+  const reserveRankBand = ranked && settings.captionSafe && settings.videoTop < captionSafeVideoTop;
+  const height = Math.max(10, settings.videoTop + settings.videoHeight - captionSafeVideoTop);
   return {
     left: ranked ? settings.videoLeft : 0,
     right: ranked ? settings.videoRight : 0,
-    top: ranked ? settings.videoTop : 0,
-    height: ranked ? settings.videoHeight : 100,
-    fit: (ranked && settings.videoFit) || clip.fit || design.fit
+    top: reserveRankBand ? captionSafeVideoTop : ranked ? settings.videoTop : 0,
+    height: reserveRankBand ? height : ranked ? settings.videoHeight : 100,
+    fit: reserveRankBand ? 'contain' : (ranked && settings.videoFit) || clip.fit || design.fit
   };
 }
 
@@ -84,7 +93,7 @@ export function videoFrame(design, mode, clip) {
 export function framingWarnings(design, mode, clips, assets) {
   const ratio = { '9:16': 9 / 16, '16:9': 16 / 9, '1:1': 1 }[design.ratio];
   return clips.flatMap((clip, index) => {
-    const frame = videoFrame(design, mode, clip);
+    const frame = videoFrame({ ...design, ranking: { ...design.ranking, captionSafe: false } }, mode, clip);
     const width = (100 - frame.left - frame.right) / 100;
     const height = frame.height / 100;
     let coverage = width * height;
@@ -144,6 +153,7 @@ export function moveRankingList(settings, dx, dy) {
   const top = clampPosition(bounds.top + dy, 0, 100 - height);
   const left = clampPosition(config.listLeft + dx, 0, 90);
   const right = clampPosition(config.listRight - dx, 0, 90 - left);
+  if (config.captionSafe) return { listLeft: left, listRight: right };
   return { listPosition: 'custom', listTop: top, listBottom: Math.min(100, top + height),
     listLeft: left, listRight: right };
 }
@@ -178,11 +188,13 @@ export function applyRankingDrag(design, kind, patch) {
 // Positions are percentages of the canvas; font sizes use its shorter edge.
 export function rankingRows(settings, ratio, rows) {
   const config = { ...rankingDefaults, ...settings };
-  const bounds = rankingListBounds(settings);
+  const bounds = config.captionSafe ? captionSafeRankBand : rankingListBounds(settings);
   const aspectHeight = ratio === '9:16' ? 16 / 9 : ratio === '16:9' ? 9 / 16 : 1;
   const pixelScale = Math.min(1, aspectHeight) / 1080 * 100;
   const available = Math.max(0, bounds.bottom - bounds.top) * aspectHeight;
-  const gap = config.listSpacing * aspectHeight;
+  const gap = config.captionSafe && rows > 1
+    ? Math.min(config.listSpacing * aspectHeight, available / (2 * (rows - 1)))
+    : config.listSpacing * aspectHeight;
   const rowHeight = Math.min(config.fontSize * pixelScale * 1.18,
     Math.max(0, (available - gap * Math.max(0, rows - 1)) / Math.max(1, rows)));
   return { ...bounds, rowHeight, gap, pixelScale,

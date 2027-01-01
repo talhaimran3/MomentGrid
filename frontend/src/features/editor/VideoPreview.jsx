@@ -2,7 +2,7 @@ import { captionDefaults, groupWords } from './caption-timing.js';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { needsCompatiblePreview, previewSource } from './media-compatibility.js';
 import { TitleText } from './Typography.jsx';
-import { rankingDefaults, videoFrame, rankingRows, rankingRowFont, moveRankingList, moveRankingTitle, rankingTitlePosition, applyRankingDrag, rankingDisplayRows } from './studio-tools.js';
+import { rankingDefaults, videoFrame, rankingRows, rankingRowFont, moveRankingList, moveRankingTitle, rankingTitlePosition, applyRankingDrag, rankingDisplayRows, RANKING_CAPTION_MIN_Y } from './studio-tools.js';
 
 function clock(seconds) {
   const time = Math.max(0, Math.floor(seconds || 0));
@@ -317,7 +317,8 @@ export default function VideoPreview({ onNeedProxy, onCreateProxy, onRefreshMedi
           {asset && activeTracks.filter(t => t.kind === 'Overlay').map(t => <div key={t.id} className="studio-overlay-title" style={{top: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
           {asset && activeTracks.filter(t => t.kind === 'Captions' && !t.sourceClipId && !t.sourceJob).map(t => <div key={t.id} className="studio-overlay-caption" style={{bottom: '20%', color: design.textColor, fontSize: design.fontSize / 3}}>{t.text}</div>)}
           {asset && style.enabled && activeGroup && <div className="studio-overlay-caption" style={{
-            top: captionY + '%', bottom: 'auto', transform: 'translate(-50%,-50%)', left: '50%',
+            top: (mode === 'Ranking Videos' && settings.captionSafe ? Math.max(RANKING_CAPTION_MIN_Y, captionY) : captionY) + '%',
+            bottom: 'auto', transform: 'translate(-50%,-50%)', left: '50%',
             width: 'max-content', maxWidth: style.safe ? '80%' : '96%', fontFamily: style.font,
             fontSize: style.size / 1080 * 100 + 'cqw', fontWeight: style.bold ? 700 : 400, color: style.color,
             background: 'rgba(0,0,0,' + style.opacity / 100 + ')', WebkitTextStroke: style.outline / 1080 * 100 + 'cqw black',

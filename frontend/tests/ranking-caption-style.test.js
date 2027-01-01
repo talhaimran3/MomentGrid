@@ -20,7 +20,7 @@ test('rank styling accepts valid values and rejects invalid filter inputs', () =
     design:{ratio:'9:16',fit:'contain',background:'#000000',textColor:'#ffffff',title:'',caption:'',
       watermark:'',fontSize:48,volume:100,muted:false,ranking:{...rankingDefaults}} };
   assert.equal(validateDocument(doc), 0);
-  for (const [key, value] of [['outlineWidth', -1], ['outlineWidth', 13], ['outlineColor', 'red:movie'],
+  for (const [key, value] of [['captionSafe', 'yes'], ['outlineWidth', -1], ['outlineWidth', 13], ['outlineColor', 'red:movie'],
     ['outlineOpacity', 101], ['listAlign', 'bottom'], ['outlineColor', null], ['titleX', 101], ['titleY', -1]]) {
     const bad = structuredClone(doc);
     bad.design.ranking[key] = value;
@@ -31,7 +31,7 @@ test('rank styling accepts valid values and rejects invalid filter inputs', () =
 });
 
 test('dragging the ranking list retains its height, uses custom margins and stays inside the canvas', () => {
-  const initial = { ...rankingDefaults };
+  const initial = { ...rankingDefaults, captionSafe: false };
   const before = rankingListBounds(initial);
   const patch = moveRankingList(initial, 20, 12);
   assert.equal(patch.listPosition, 'custom');

@@ -20,13 +20,19 @@ after(async () => { await server?.close(); });
 
 test('Ranking Tools exposes list and video layout controls', () => {
   const design = { title: 'Top moments', ranking: { ...rankingDefaults } };
-  const html = renderToStaticMarkup(createElement(RankingTools, {
+  const props = {
     clips: [{ id: 'clip-1', assetId: 'asset-1', start: 0, end: 3, rank: 1, label: 'First' }],
     assets: [{ id: 'asset-1', name: 'Sample.mp4' }],
     selectedId: 'clip-1',
     onSelect: () => {}, onPatch: () => {}, onRank: () => {}, onReorder: () => {}, onOrder: () => {},
     design, setDesign: () => {}, duration: 3,
     job: { kind: 'ranking-commentary', state: 'completed', result: { hook: 'Test hook', clips: [], evidence: 'Test evidence' } }
+  };
+  const safeHtml = renderToStaticMarkup(createElement(RankingTools, props));
+  assert.ok(safeHtml.includes('Keep rank labels above footage and captions'));
+  assert.ok(!safeHtml.includes('Rank list position'));
+  const html = renderToStaticMarkup(createElement(RankingTools, {
+    ...props, design: { ...design, ranking: { ...design.ranking, captionSafe: false } }
   }));
   for (const label of [
     'Rank list position', 'Above video', 'Below video', 'Over video',
