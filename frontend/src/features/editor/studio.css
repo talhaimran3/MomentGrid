@@ -395,3 +395,7 @@
 .studio-ranking-progress { position:absolute; display:flex; gap:0.6cqw; height:0.55cqw; pointer-events:none; }
 .studio-ranking-progress span { flex:1; }
 .studio-tool-actions button[aria-pressed="true"] { border-color:var(--studio-accent, #60a5fa); font-weight:700; }
+
+.studio-preview-status { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+.studio-preview-status p { margin:0; flex-basis:100%; font-size:11px; }
+.studio-preview-status small { color:var(--studio-muted); }

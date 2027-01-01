@@ -19,7 +19,7 @@ export function prepareRun(project, input) {
   const duration = validateDocument(doc);
   const { mode, resolution, sourceId, start = 0, end } = input;
   if (input.rightsConfirmed !== true) fail(400, 'Confirm source permission before processing.');
-  if (![720,1080].includes(resolution)) fail(400, 'Choose 720p or 1080p.');
+  if (![480,720,1080].includes(resolution)) fail(400, 'Choose 480p, 720p or 1080p.');
   const config = { mode, resolution };
   let used;
   if (mode === 'timeline') {

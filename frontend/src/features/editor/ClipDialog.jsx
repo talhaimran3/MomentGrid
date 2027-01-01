@@ -38,7 +38,7 @@ export default function ClipDialog({ dialog, setDialog, clip, asset, job, busy, 
           <option value="mp4">MP4 (H.264)</option><option value="webm">WebM (VP9)</option>
         </select></label>
         <label>Resolution<select className="studio-input" value={dialog.resolution} disabled={Boolean(running || job?.state === 'completed') || busy} onChange={e => change('resolution', Number(e.target.value))}>
-          <option value={720}>720p</option><option value={1080}>1080p</option>
+          <option value={480}>480p</option><option value={720}>720p</option><option value={1080}>1080p</option>
         </select></label>
       </div>
       {error && <p className="studio-error" role="alert">{error}</p>}

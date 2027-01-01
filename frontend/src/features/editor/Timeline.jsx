@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { clipDuration, timelineDuration } from './studio-tools.js';
 
+import { previewSource } from './media-compatibility.js';
 import TrackEditor from './TrackEditor.jsx';
 function Wave({url}) {
  const [peaks,setPeaks]=useState([]);
@@ -70,7 +71,7 @@ export default function Timeline({ clips, assets, selectedId, onSelect, onMove, 
                   onDragOver={event => { if (videoDrag.current) event.preventDefault(); }}
                   onDrop={event => { event.preventDefault(); if (videoDrag.current && videoDrag.current !== clip.id) onReorder(videoDrag.current, clip.id); videoDrag.current = null; }}
                   onClick={() => {setTrackId(null);onSelect(clip.id)}}>
-                  <small>{ranking && clip.rank ? "#" + clip.rank : String(index + 1).padStart(2, "0")} · {clipDuration(clip).toFixed(1)}s</small><strong title={asset?.name}>{clip.label || asset?.name || 'Media'}</strong><div className="mg-filmstrip">{asset?.kind==="image"?<img src={asset.url} alt=""/>:asset?.url?<video src={asset.url+"#t="+clip.start} muted preload="metadata" playsInline/>:null}</div>
+                  <small>{ranking && clip.rank ? "#" + clip.rank : String(index + 1).padStart(2, "0")} · {clipDuration(clip).toFixed(1)}s</small><strong title={asset?.name}>{clip.label || asset?.name || 'Media'}</strong><div className="mg-filmstrip">{asset?.kind==="image"?<img src={asset.url} alt=""/>:previewSource(asset)?<video key={previewSource(asset)} src={previewSource(asset)+"#t="+clip.start} muted preload="metadata" playsInline onLoadedMetadata={event => { if (clip.start > 0) event.currentTarget.currentTime = clip.start; }}/>:null}</div>
                 </button>;
               })}
             </div>

@@ -162,8 +162,9 @@ def render(doc, resolution, output_format="mp4", original=False):
     automatic = design.get("autoMix", False)
     voices = []
     narration = []
-    width, height = {"9:16": (resolution, resolution * 16 // 9),
-                     "16:9": (resolution * 16 // 9, resolution),
+    long_edge = round(resolution * 16 / 9 / 2) * 2
+    width, height = {"9:16": (resolution, long_edge),
+                     "16:9": (long_edge, resolution),
                      "1:1": (resolution, resolution)}[design["ratio"]]
     if original:
         if len(doc["clips"]) != 1 or doc["tracks"]:
@@ -529,7 +530,7 @@ def render(doc, resolution, output_format="mp4", original=False):
         args += ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "4", "-crf", "32",
                  "-b:v", "0", "-c:a", "libopus", "output.webm"]
     elif output_format == "mp4":
-        args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "output.mp4"]
+        args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "output.mp4"]
     else:
         raise ValueError("Unsupported output format")
     if narration:

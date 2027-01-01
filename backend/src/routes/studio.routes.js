@@ -12,7 +12,7 @@ import { getMediaQueue } from '../queues/media.queue.js';
 import { retryStudioJob } from '../services/studio-jobs.js';
 import { planStudioEdit } from '../services/studio-assistant.js';
 import { PROJECT_RESERVE, workspaceStorage, reserveWorkspaceStorage, jobStorageAllowance } from '../services/studio-storage.js';
-import { MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection, originalDocumentsForSelection, updateProjectDetails } from '../services/studio-document.js';
+import { EXPORT_RESOLUTIONS, MAX_FILE, MAX_PROJECT_MEDIA, MAX_SOURCE_DURATION, MAX_DURATION, validMime, validId, assetKey, outputKey, clipKey, zipKey, voiceoverKey, proxyKey, validateDocument, validateSelection, originalDocumentsForSelection, updateProjectDetails } from '../services/studio-document.js';
 
 import { scopedDocument, groupSummaries, validateWorkspaceDocument, mergeScope, createEditGroup, assetInUse } from '../services/studio-groups.js';
 
@@ -133,10 +133,20 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
     const assets = await Promise.all(item.document.assets.map(async a => ({
       ...a, url: saved.has(a.id) ? await storage().createDownloadUrl(assetKey(item.id, a.id)) : null
     })));
-    const proxies = await db.studioJob.findMany({where:{projectId:item.id,kind:'proxy',state:'completed'},orderBy:{createdAt:'desc'},take:20});
+    const proxies = await db.studioJob.findMany({where:{projectId:item.id,kind:'proxy'},orderBy:{createdAt:'desc'},take:20});
     for (const asset of assets) {
-      const proxy=proxies.find(job=>job.result?.sourceId===asset.id);
-      if(proxy) asset.proxyUrl=await storage().createDownloadUrl(proxyKey(item.id,proxy.id));
+      const related = proxies.filter(job => job.result?.sourceId === asset.id);
+      const proxy = related.find(job => job.state === 'completed');
+      const latest = proxy || related[0];
+      if (latest) {
+        asset.proxyState = latest.state;
+        asset.proxyProgress = latest.progress;
+        if (latest.result?.diagnostic) asset.proxyDiagnostic = latest.result.diagnostic.code;
+      }
+      if (proxy) {
+        asset.proxyUrl = await storage().createDownloadUrl(proxyKey(item.id,proxy.id));
+        if (!asset.codec && ['h264','hevc','av1','vp9','mpeg4','prores'].includes(proxy.result?.sourceCodec)) asset.codec = proxy.result.sourceCodec;
+      }
     }
     const jobs = await db.studioJob.findMany({ where: { projectId: item.id, groupId: groupId(req), kind: { notIn: ['workflow', 'workflow-template','daily-production','project-version','design-preset'] } }, orderBy: { createdAt: 'desc' }, take: 20 });
     const edit = scopedDocument(item.document, groupId(req));
@@ -305,7 +315,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       if(await db.studioJob.findFirst({where:{projectId:item.id,kind:'proxy',state:'completed',result:{path:['sourceId'],equals:sourceId}}})) fail(409,'A proxy already exists.');
     }
     if (kind === 'voiceover' && (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000)) fail(400, 'Enter voiceover text between 1 and 5,000 characters.');
-    if (['render', 'extract'].includes(kind) && ![720, 1080].includes(resolution)) fail(400, 'Unsupported resolution.');
+    if (['render', 'extract'].includes(kind) && !EXPORT_RESOLUTIONS.includes(resolution)) fail(400, 'Unsupported resolution.');
     if (kind === 'render' && doc.mode === 'Ranking Videos' && doc.design.ratio !== '9:16') {
       fail(400, 'Choose a 9:16 canvas before exporting a vertical Ranking Studio MP4.');
     }
@@ -373,10 +383,10 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       const needed = new Set(ids.filter(Boolean));
       if ([...needed].some(id=>!fresh.assets.some(asset=>asset.id===id&&asset.ready))) fail(409,'Source media is unavailable.');
       await reserveWorkspaceStorage(tx, jobStorageAllowance(kind));
-      await tx.studioJob.create({ data: { id, projectId: item.id, groupId:scope, kind } });
+      await tx.studioJob.create({ data: { id, projectId: item.id, groupId:scope, kind, ...(kind === 'proxy' ? { result: { sourceId } } : {}) } });
     }, { isolationLevel: 'Serializable' });
     try { await queue().add('studio-' + kind, { projectId: item.id, id, doc, clipId, clipIds, resolution, format, ...(kind === 'extract' ? { exportStyle } : {}), sourceId, scanStart, scanEnd, text: voiceoverText, ...(transcribeCaptions === true && kind === 'voiceover' ? { transcribeCaptions: true } : {}), ...(['moments', 'ranking-commentary', 'ranking-analysis'].includes(kind) ? { chain: approvedChain } : {}) }, { jobId: id, attempts: 1 }); }
-    catch { await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic: { stage: 'Queue submission', code: 'QUEUE_UNAVAILABLE', detail: 'Queue unavailable. Check Redis and worker configuration.' } } } }); fail(503, 'Queue unavailable. Try again later.'); }
+    catch { await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { ...(kind === 'proxy' ? { sourceId } : {}), diagnostic: { stage: 'Queue submission', code: 'QUEUE_UNAVAILABLE', detail: 'Queue unavailable. Check Redis and worker configuration.' } } } }); fail(503, 'Queue unavailable. Try again later.'); }
     res.json({ id });
   }));
   router.post('/:id/jobs/:jobId/retry', wrap(async (req, res) => {
@@ -397,7 +407,7 @@ export function createStudioRouter(db = prisma, storage = createR2Storage, queue
       try {
         const queued = await queue().getJob(job.id);
         if (queued && await queued.getState() === 'failed') {
-          job = await db.studioJob.update({ where: { id: job.id }, data: { state: 'failed', result: job.result || { diagnostic: { stage: 'Queue processing', code: 'QUEUE_FAILED', detail: 'Job failed before worker diagnostics were saved. Check worker terminal.' } } } });
+          job = await db.studioJob.update({ where: { id: job.id }, data: { state: 'failed', result: { ...job.result, diagnostic: job.result?.diagnostic || { stage: 'Queue processing', code: 'QUEUE_FAILED', detail: 'Job failed before worker diagnostics were saved. Check worker terminal.' } } } });
         }
       } catch { /* Durable status remains available if Redis is temporarily down. */ }
     }

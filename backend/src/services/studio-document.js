@@ -1,5 +1,6 @@
 export const MAX_FILE = 400 * 1024 * 1024;
 export const MAX_PROJECT_MEDIA = 500 * 1024 * 1024;
+export const EXPORT_RESOLUTIONS = [480, 720, 1080];
 export const MAX_OUTPUT = 250 * 1024 * 1024;
 export const MAX_SOURCE_DURATION = 4 * 60 * 60;
 export const MAX_DURATION = 600;
@@ -60,6 +61,7 @@ export function validateDocument(doc) {
       check(Number.isInteger(asset.width) && Number.isInteger(asset.height) &&
         number(asset.width, 1, 32768) && number(asset.height, 1, 32768));
     }
+    if (asset.codec !== undefined) check(asset.kind === 'video' && ['h264','hevc','av1','vp9','mpeg4','prores'].includes(asset.codec));
     if (asset.license !== undefined) check(['original','licensed','authorized','public-domain'].includes(asset.license));
     if (asset.sourceNote !== undefined) check(text(asset.sourceNote,500));
     byId.set(asset.id, asset);

@@ -369,3 +369,18 @@ test('both ranking templates render countdown, teaser, progress and animated zoo
     }
   } finally { await rm(cwd,{recursive:true,force:true}); }
 });
+
+
+test('exports all three portrait resolutions with even dimensions', options, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-resolution-'));
+  try {
+    ffmpeg(cwd, ['-f','lavfi','-i','testsrc2=size=720x1280:rate=30','-t','0.6','-c:v','libx264','-threads','2','-f','mp4','media-0']);
+    await writeFile(join(cwd, 'document.json'), JSON.stringify(document([0.6])));
+    for (const [resolution, height] of [[480,854],[720,1280],[1080,1920]]) {
+      execFileSync('python', [renderer, String(resolution)], { cwd, stdio:'pipe' });
+      const probe = JSON.parse(execFileSync('ffprobe', ['-v','error','-select_streams','v:0',
+        '-show_entries','stream=codec_name,width,height','-of','json','output.mp4'], { cwd }));
+      assert.deepEqual(probe.streams[0], { codec_name:'h264', width:resolution, height });
+    }
+  } finally { await rm(cwd, { recursive:true, force:true }); }
+});
