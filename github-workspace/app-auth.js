@@ -43,12 +43,12 @@ export function githubApp(env = process.env, fetchRequest = fetch) {
     return response;
   }
 
-  async function request(path, token) {
+  async function request(path, token, apiVersion = '2022-11-28') {
     const response = await jsonRequest('https://api.github.com' + path, {
       headers: {
         Authorization: 'Bearer ' + token,
         Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28'
+        'X-GitHub-Api-Version': apiVersion
       }
     });
     if (!response.ok) {
@@ -155,6 +155,27 @@ export function githubApp(env = process.env, fetchRequest = fetch) {
       }));
     },
     branches: (fullName, access) => pages('/repos/' + fullName + '/branches', access),
-    rateLimit: access => request('/rate_limit', access)
+    rateLimit: access => request('/rate_limit', access),
+    billingUsageSummary: (username, token, period = {}) => {
+      if (typeof username !== 'string' || !/^[a-zA-Z0-9-]{1,39}$/.test(username)) {
+        throw new WorkspaceError('A valid GitHub username is required for billing usage.');
+      }
+      const now = new Date();
+      const year = Number.isInteger(period.year) ? period.year : now.getUTCFullYear();
+      const month = Number.isInteger(period.month) ? period.month : now.getUTCMonth() + 1;
+      if (year < 2008 || year > now.getUTCFullYear() || month < 1 || month > 12) {
+        throw new WorkspaceError('Invalid billing period.');
+      }
+      const query = new URLSearchParams({
+        year: String(year),
+        month: String(month),
+        product: 'codespaces'
+      });
+      return request(
+        '/users/' + encodeURIComponent(username) + '/settings/billing/usage/summary?' + query.toString(),
+        token,
+        '2026-03-10'
+      );
+    }
   };
 }
