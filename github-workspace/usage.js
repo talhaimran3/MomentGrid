@@ -45,7 +45,7 @@ const CODESPACES_STORAGE_SKUS = new Set([
 ]);
 
 function numericValue(value) {
-  if (value == null || value === '') return null;
+  if (!['number', 'string'].includes(typeof value) || String(value).trim() === '') return null;
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
 }
@@ -63,10 +63,11 @@ export function codespacesStorageUsage(report, allowanceGbMonth = 15, requestedP
   }
 
   const allowance = numericValue(allowanceGbMonth);
-  const timePeriod = {
-    ...(requestedPeriod || {}),
-    ...(report.timePeriod || {})
-  };
+  const timePeriod = { ...(requestedPeriod || {}), ...(report.timePeriod || {}) };
+  if (requestedPeriod && ['year', 'month'].some(key =>
+    report.timePeriod?.[key] != null && report.timePeriod[key] !== requestedPeriod[key])) {
+    throw new Error('GitHub returned a different billing period.');
+  }
   const checkedAt = new Date().toISOString();
   const items = report.usageItems.filter(item =>
     String(item?.product || '').toLowerCase() === 'codespaces' &&
@@ -141,4 +142,67 @@ export function codespacesStorageUsage(report, allowanceGbMonth = 15, requestedP
     breakdown: [...grouped.values()],
     checkedAt
   };
+}
+
+// Only documented machine SKUs and explicit hour units can be converted to core-hours.
+export function codespacesComputeUsage(report, allowanceCoreHours = 120) {
+  const items = report?.usageItems?.filter(item => String(item.product).toLowerCase() === 'codespaces' &&
+    String(item.sku).toLowerCase().startsWith('codespaces_compute_')) || [];
+  const machines = { codespaces_compute_d2: 2, codespaces_compute_d4: 4, codespaces_compute_d8: 8, codespaces_compute_d16: 16, codespaces_compute_d32: 32 };
+  if (!items.length) return { status: 'no_data' };
+  let usedCoreHours = 0;
+  for (const item of items) {
+    const cores = machines[String(item.sku).toLowerCase()];
+    const quantity = numericValue(item.grossQuantity);
+    if (!cores || quantity === null || !['hour', 'hours'].includes(String(item.unitType).toLowerCase())) {
+      return { status: 'unsupported_unit' };
+    }
+    usedCoreHours += quantity * cores;
+  }
+  return {
+    status: 'available', usedCoreHours, allowanceCoreHours, netAmountUsd: sumOptional(items, 'netAmount'),
+    remainingCoreHours: Math.max(0, allowanceCoreHours - usedCoreHours),
+    percentUsed: allowanceCoreHours > 0 ? usedCoreHours / allowanceCoreHours * 100 : null
+  };
+}
+
+// The dated report uses quantity, not grossQuantity. Missing days stay unknown.
+export function codespacesDailyTrend(report, monthly, now = new Date()) {
+  if (!Array.isArray(report?.usageItems)) throw new Error('Unexpected dated billing report.');
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth() + 1;
+  const today = now.getUTCDate();
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const prefix = year + '-' + String(month).padStart(2, '0') + '-';
+  const rows = new Map();
+  const aliases = { 'codespaces storage': 'codespaces_storage', 'codespaces prebuild storage': 'codespaces_prebuild_storage' };
+  for (const item of report.usageItems) {
+    const name = String(item.sku || '').toLowerCase();
+    if (String(item.product).toLowerCase() !== 'codespaces' || !CODESPACES_STORAGE_SKUS.has(aliases[name] || name)) continue;
+    const date = String(item.date || '');
+    const day = Number(date.slice(-2));
+    if (date !== prefix + String(day).padStart(2, '0') || day < 1 || day > today) {
+      return { status: 'incomplete', days: [], projection: null };
+    }
+    const value = numericValue(item.quantity);
+    const unit = String(item.unitType || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (value === null || !['gbmonth', 'gbmonths'].includes(unit)) {
+      return { status: 'unsupported_unit', days: [], projection: null };
+    }
+    rows.set(date, (rows.get(date) || 0) + value);
+  }
+  const days = Array.from({ length: today }, (_, i) => {
+    const date = prefix + String(i + 1).padStart(2, '0');
+    return { date, usedGbMonth: rows.get(date) ?? null, partial: i + 1 === today };
+  });
+  // Use three consecutive completed days, never extrapolate from missing days or today's partial usage.
+  const recent = days.slice(0, -1).slice(-3);
+  let projection = null;
+  if (monthly?.status === 'available' && recent.length === 3 && recent.every(day => day.usedGbMonth !== null)) {
+    const dailyRate = recent.reduce((sum, day) => sum + day.usedGbMonth, 0) / 3;
+    // Include a conservative full day for the current, potentially partial billing day.
+    const projectedGbMonth = monthly.usedGbMonth + dailyRate * (daysInMonth - today + 1);
+    projection = { dailyRate, projectedGbMonth, sampleDays: 3 };
+  }
+  return { status: rows.size ? 'available' : 'no_data', days, projection };
 }

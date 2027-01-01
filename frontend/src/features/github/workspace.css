@@ -1,5 +1,3 @@
-.nav-link { display: block; padding: 11px 13px; border-radius: 8px; font-size: 14px; text-decoration: none; margin-top: 5px; }
-.nav-link:hover { background: #213454; }
 .gh-page { --gh-panel: #fff; --gh-line: #dfe5ee; --gh-muted: #65738a; min-width: 0; }
 .gh-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; background: var(--gh-panel); padding: 15px; border: 1px solid var(--gh-line); border-radius: 10px; margin: 20px 0 14px; }
 .gh-toolbar label, .gh-form label { display: grid; gap: 5px; flex: 1; min-width: 190px; color: var(--gh-muted); font-size: 12px; font-weight: 600; }
@@ -42,7 +40,6 @@
 .gh-warning { color: #b26a13; }
 @media (max-width: 1150px) { .gh-explorer { grid-template-columns: minmax(155px, 1fr) minmax(270px, 3fr); } .gh-explorer > :last-child { grid-column: 1/-1; } }
 @media (max-width: 720px) { .gh-explorer { grid-template-columns: 1fr; } .gh-files { max-height: 280px; } .gh-toolbar label { min-width: 100%; } .gh-code { min-height: 300px; } }
-@media (prefers-color-scheme: dark) { .gh-page { --gh-panel: #182339; --gh-line: #33415b; --gh-muted: #a9b9d1; background: #10192a; color: #e8edf5; } .gh-panel a { color: #93b4ff; } }
 
 .gh-signin { max-width: 540px; margin-top: 24px; padding: 28px; }
 .gh-signin .refresh-button { margin-right: 8px; }
@@ -55,3 +52,79 @@
 .gh-storage-track { height: 10px; margin: 8px 0 14px; overflow: hidden; border-radius: 999px; background: #e7edf5; }
 .gh-storage-fill { height: 100%; border-radius: inherit; background: #2f855a; transition: width 0.2s ease; }
 .gh-storage-fill.warning { background: #d97706; }
+
+/* Inherit MomentGrid's explicit light/dark theme, not the device theme. */
+.gh-page {
+  --gh-panel: var(--mg-panel, #fff);
+  --gh-line: var(--mg-border, #dfe5ee);
+  --gh-muted: var(--mg-muted, #65738a);
+  --gh-active: var(--mg-active, #edf1f6);
+  --gh-blue: #3159a5;
+  --gh-safe: #247447;
+  --gh-watch: #896007;
+  --gh-warn: #a34d13;
+  --gh-danger: #b32636;
+  color: var(--mg-text, #20242a);
+  background: transparent;
+  max-width: 1500px;
+  margin: 0 auto;
+  width: 100%;
+  font-size: 13px;
+}
+[data-theme="dark"] .gh-page {
+  --gh-blue: #a8c4ff; --gh-safe: #85d3a6; --gh-watch: #e6c36c;
+  --gh-warn: #f4b17f; --gh-danger: #ff9ba5;
+}
+.gh-page .page-heading { align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.gh-page .page-heading h1 { font-size: clamp(23px, 3vw, 30px); letter-spacing: -.035em; margin: 0 0 4px; line-height: 1.2; }
+.gh-page .page-heading p { color: var(--gh-muted); font-size: 13px; }
+.gh-toolbar { margin: 0 0 12px; padding: 12px; align-items: center; }
+.gh-tabs { padding: 4px; margin: 0 0 14px; background: var(--gh-panel); border: 1px solid var(--gh-line); border-radius: 9px; gap: 3px; }
+.gh-page .gh-tabs button { border: 0; background: transparent; padding: 9px 11px; font-weight: 600; color: var(--gh-muted); }
+.gh-page .gh-tabs button.active, .gh-page button.active { background: var(--gh-active); color: var(--mg-text, #20242a); border-color: var(--gh-line); }
+.gh-page button:not(:disabled):hover { background: var(--gh-active); }
+.gh-page button.refresh-button { background: var(--mg-accent, #20242a); color: var(--mg-inverse, white); border: 1px solid var(--gh-line); padding: 8px 12px; font-size: 12px; }
+.gh-page button.refresh-button:not(:disabled):hover { opacity: .85; background: var(--mg-accent, #20242a); }
+.gh-page button:disabled { opacity: .55; cursor: not-allowed; }
+.gh-page :is(button, input, select, a, summary):focus-visible { outline: 2px solid var(--gh-blue); outline-offset: 2px; }
+.gh-panel { padding: 14px; border-radius: 11px; }
+.gh-panel h2 { font-size: 15px; letter-spacing: -.015em; margin-bottom: 8px; }
+.gh-panel p { margin: 7px 0; }
+.gh-panel a { color: var(--gh-blue); }
+.gh-panel-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.gh-panel-heading h2, .gh-panel-heading p, .gh-panel-heading .gh-actions { margin: 0; }
+.gh-billing-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 9px; }
+.gh-billing-card { border: 1px solid var(--gh-line); padding: 12px; border-radius: 9px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.gh-billing-card > strong { font-size: clamp(19px, 2vw, 26px); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.gh-billing-card strong span { font-size: 12px; color: var(--gh-muted); letter-spacing: normal; font-weight: 500; }
+.gh-billing-card small, .gh-meter-label span { color: var(--gh-muted); font-size: 11px; }
+.gh-meter-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px; font-size: 11px; }
+.gh-storage-track { background: var(--gh-active); margin: 6px 0 0; height: 7px; }
+.gh-storage-fill.safe, .gh-trend-bar { background: var(--gh-safe); }
+.gh-storage-fill.watch { background: var(--gh-watch); }
+.gh-storage-fill.warning { background: var(--gh-warn); }
+.gh-storage-fill.danger { background: var(--gh-danger); }
+.gh-tone-safe { color: var(--gh-safe); }.gh-tone-watch { color: var(--gh-watch); }.gh-tone-warning,.gh-warning { color: var(--gh-warn); }.gh-tone-danger { color: var(--gh-danger); }
+.gh-alert { border: 1px solid var(--gh-line); border-left: 3px solid var(--gh-warn); padding: 9px 11px; border-radius: 7px; color: var(--gh-warn); background: var(--gh-active); }
+.gh-two-column { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.gh-trend { overflow-x: auto; }
+.gh-trend-bars { display: flex; align-items: end; gap: 5px; min-width: min-content; }
+.gh-trend-day { flex: 1; min-width: 22px; text-align: center; color: var(--gh-muted); }
+.gh-trend-slot { height: 105px; display: flex; align-items: end; background: var(--gh-active); border-radius: 3px; overflow: hidden; }
+.gh-trend-bar { width: 100%; border-radius: 3px; }
+.gh-trend-bar.partial { opacity: .5; }
+.gh-trend-missing { width: 100%; background: repeating-linear-gradient(135deg, transparent 0 5px, var(--gh-line) 5px 6px); }
+.gh-page details summary { cursor: pointer; }
+.gh-row { min-width: 0; }
+.gh-grow { min-width: 0; }
+.gh-output, .gh-code { background: #151b24; }
+.gh-page .notice { background: var(--gh-active); border-color: var(--gh-line); color: inherit; }
+.gh-page > .gh-panel, .gh-page > .gh-explorer, .gh-billing-page { animation: gh-enter .18s ease-out; }
+@keyframes gh-enter { from { opacity: .6; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .gh-page *, .gh-page *::before { animation: none !important; transition: none !important; } }
+@media (max-width: 1250px) { .gh-billing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .gh-two-column { grid-template-columns: 1fr; } .gh-toolbar label { min-width: 0; flex-basis: 100%; } .gh-panel { padding: 12px; } }
+@media (max-width: 430px) { .gh-billing-grid { grid-template-columns: 1fr; } .gh-form { grid-template-columns: 1fr; } .gh-form label { min-width: 0; } }
+.gh-page .gh-subtabs { margin-top: -7px; background: transparent; border-color: transparent; }
+.gh-page .gh-subtabs button { font-size: 11px; }
+.gh-page .gh-tabs { scrollbar-width: thin; }

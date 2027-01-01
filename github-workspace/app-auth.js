@@ -176,6 +176,17 @@ export function githubApp(env = process.env, fetchRequest = fetch) {
         token,
         '2026-03-10'
       );
+    },
+    billingUsageReport: (username, token, period) => {
+      if (typeof username !== 'string' || !/^[a-zA-Z0-9-]{1,39}$/.test(username)) {
+        throw new WorkspaceError('A valid GitHub username is required for billing usage.');
+      }
+      const { year, month } = period;
+      if (!Number.isInteger(year) || year < 2008 || !Number.isInteger(month) || month < 1 || month > 12) {
+        throw new WorkspaceError('Invalid billing period.');
+      }
+      const query = new URLSearchParams({ year: String(year), month: String(month) });
+      return request('/users/' + encodeURIComponent(username) + '/settings/billing/usage?' + query, token, '2026-03-10');
     }
   };
 }

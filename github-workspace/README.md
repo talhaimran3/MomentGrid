@@ -167,7 +167,7 @@ Codespaces storage is fetched for the signed-in personal GitHub user from
 `GET /users/{username}/settings/billing/usage/summary`, filtered to the
 `codespaces` product and aggregated from the `grossQuantity` values of
 the `codespaces_storage` and `codespaces_prebuild_storage` SKUs. Compute
-SKUs are excluded. The request uses the current UTC metered billing month
+SKUs are excluded from storage; known compute machine-hour SKUs are multiplied by their core counts for a separate core-hour total. The request uses the current UTC metered billing month
 and GitHub API version `2026-03-10`. Metered billing periods run from the
 first through the last day of each month in UTC; Codespaces storage is
 measured hourly in GB-months.
@@ -184,6 +184,10 @@ Usage & Limits. The REST endpoint does not infer the user's plan or
 included quota. The queried billing account is the GitHub user who signed
 into MomentGrid, not the selected App installation. Organization billing
 requires a separate organization-level permission and is not included.
+
+The dated personal report (`GET /users/{username}/settings/billing/usage`) is read once per billing refresh for the same UTC month when the monthly storage summary is available. Only explicit GB-month storage quantities are charted; unknown units and missing dates remain unavailable. The estimate adds the average of the last three consecutive completed reported UTC days for the remaining calendar days (including the current partial day conservatively). It is not a guaranteed forecast; delayed data or changing storage can change it.
+
+The overview can fetch personal billing without selecting an installation. Existing manual records remain scoped to the selected installation; without one, manual figures are saved to the signed-in user's personal workspace record. The personal target follows a selected personal plan or explicit storage override (default 15 GB-month / 120 core-hours for personal Free); it does not establish the actual plan. The page uses the shared MomentGrid theme and layout. No automatic paid services, new storage databases, background polling, billing changes or shutdown actions are enabled. Review GitHub's own budget controls to enforce a spending cap.
 
 Actions usage, machine cores, spending and reset-date notes remain manual.
 Remaining estimates are not spending limits. Unknown values are unavailable,
