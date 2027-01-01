@@ -128,3 +128,49 @@ test('revoked AI sharing is checked again after embedding',async()=>{
   const result=await searchKnowledge(owner,'export',db,{forAI:true,embed:async()=>[Array(384).fill(.04)]});
   assert.deepEqual(result,{mode:'disabled',sources:[]});
 });
+
+test('embedding provider choices reject unknown or cloud providers',async()=>{
+  const {saveKnowledgeSettings}=await import('../src/services/knowledge-engine.js');
+  const db={...settingsDb({embeddingProvider:'pytorch'}),knowledgeSettings:{
+    ...settingsDb({embeddingProvider:'pytorch'}).knowledgeSettings,
+    upsert:async({update})=>update
+  }};
+  assert.equal((await saveKnowledgeSettings(owner,{embeddingProvider:'onnx'},db)).embeddingProvider,'onnx');
+  assert.equal((await saveKnowledgeSettings(owner,{},db)).embeddingProvider,'pytorch');
+  await assert.rejects(saveKnowledgeSettings(owner,{embeddingProvider:'cloud'},db),/Invalid embedding provider/);
+});
+
+test('keyword provider never invokes any embedding model',async()=>{
+  const db={...settingsDb({embeddingProvider:'keyword'}),$queryRaw:async(strings,...params)=>{
+    assert.ok(strings.join('').includes('WITH candidates'));
+    assert.ok(params.includes('keyword'));
+    return [];
+  }};
+  const result=await searchKnowledge(owner,'video export',db,{embed:async()=>{throw new Error('must not embed');}});
+  assert.equal(result.mode,'keyword');
+});
+
+test('provider change during query suppresses older vectors',async()=>{
+  let reads=0;
+  const db={knowledgeSettings:{findUnique:async()=>({...defaults,embeddingProvider:++reads===1?'onnx':'pytorch'})},
+    $queryRaw:async(strings,...params)=>{
+      if(strings.join('').includes('SELECT EXISTS(SELECT 1 FROM "KnowledgeChunk"'))return [{ready:true}];
+      assert.ok(params.includes(null));
+      assert.ok(strings.join('').includes('k."embeddingProvider" IS DISTINCT FROM'));
+      return [];
+    }};
+  const result=await searchKnowledge(owner,'export',db,{forAI:true,embed:async(_,provider)=>{
+    assert.equal(provider,'onnx');return [Array(384).fill(.04)];
+  }});
+  assert.equal(result.mode,'keyword');
+});
+
+test('real optional ONNX inference produces normalized vectors and relevant ranking',{skip:process.env.TEST_KNOWLEDGE_ONNX!=='1'},async()=>{
+  const {embedTexts}=await import('../src/services/knowledge-local.js');
+  const vectors=await embedTexts(['FFmpeg export failed due to video codec','Video rendering error caused by FFmpeg','A recipe for apple pie'],'onnx');
+  assert.equal(vectors?.length,3);
+  const dot=(a,b)=>a.reduce((sum,n,i)=>sum+n*b[i],0);
+  assert.equal(vectors[0].length,384);
+  assert.ok(Math.abs(dot(vectors[0],vectors[0])-1)<0.001);
+  assert.ok(dot(vectors[0],vectors[1])>dot(vectors[0],vectors[2])+0.2);
+});

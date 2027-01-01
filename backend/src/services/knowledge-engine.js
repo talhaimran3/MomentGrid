@@ -1,16 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { defaultKnowledgeSettings, LIMITS, digest, makeChunks, lexicalTerms, publicError, redactText, validVector } from './knowledge-safety.js';
+import { defaultKnowledgeSettings, EMBEDDING_PROVIDERS, LIMITS, digest, makeChunks, lexicalTerms, publicError, redactText, validVector } from './knowledge-safety.js';
 import { embedTexts, extractKnowledgeFile, modelConfigured } from './knowledge-local.js';
 import { repositoryDocuments, activityDocuments, conversationDocuments } from './knowledge-sources.js';
 
 export async function knowledgeSettings(owner, db) {
   if (!db.knowledgeSettings) return { ...defaultKnowledgeSettings };
-  return await db.knowledgeSettings.findUnique({where:{owner}}) || { ...defaultKnowledgeSettings };
+  return { ...defaultKnowledgeSettings, ...await db.knowledgeSettings.findUnique({where:{owner}}) };
 }
 export async function saveKnowledgeSettings(owner, body, db) {
   const current = await knowledgeSettings(owner,db);
   const next = {};
   for (const key of Object.keys(defaultKnowledgeSettings)) {
+    if (key === "embeddingProvider") {
+      if (body?.[key] !== undefined && !EMBEDDING_PROVIDERS.includes(body[key])) throw publicError(400,"Invalid embedding provider.");
+      next[key] = body?.[key] ?? current[key];
+      continue;
+    }
     if (body?.[key] !== undefined && typeof body[key] !== 'boolean') throw publicError(400,'Invalid knowledge setting.');
     next[key] = body?.[key] ?? current[key];
   }
@@ -18,17 +23,18 @@ export async function saveKnowledgeSettings(owner, body, db) {
   return db.knowledgeSettings.upsert({where:{owner},create:{owner,...next},update:next});
 }
 export async function knowledgeStatus(owner, db) {
-  const [settings,documents,runs,chunks,stats] = await Promise.all([
-    knowledgeSettings(owner,db),
+  const settings = await knowledgeSettings(owner,db);
+  const [documents,runs,chunks,stats] = await Promise.all([
     db.knowledgeDocument.findMany({where:{owner},take:LIMITS.documents,orderBy:{updatedAt:'desc'},
       select:{id:true,kind:true,title:true,updatedAt:true}}),
     db.knowledgeRun.findMany({where:{owner},take:5,orderBy:{createdAt:'desc'}}),
     db.knowledgeChunk.count({where:{owner}}),
-    db.$queryRaw`SELECT COUNT(*)::int AS embedded FROM "KnowledgeChunk" WHERE "owner"=${owner} AND "embedding" IS NOT NULL`
+    db.$queryRaw`SELECT COUNT(*)::int AS embedded FROM "KnowledgeChunk" WHERE "owner"=${owner} AND "embedding" IS NOT NULL AND "embeddingProvider"=${settings.embeddingProvider}`
   ]);
   return {settings,documents,runs,chunks,embedded:stats[0]?.embedded || 0,
-    embeddingModel:'sentence-transformers/all-MiniLM-L6-v2',dimensions:384,modelConfigured:modelConfigured(),
-    limits:LIMITS,mode:stats[0]?.embedded ? 'hybrid' : 'keyword',cloudEmbedding:false};
+    embeddingModel:settings.embeddingProvider === 'keyword' ? 'PostgreSQL full-text search' : 'sentence-transformers/all-MiniLM-L6-v2',dimensions:384,modelConfigured:modelConfigured(settings.embeddingProvider),
+    providers:EMBEDDING_PROVIDERS.map(id=>({id,configured:modelConfigured(id)||id==='keyword'})),
+    limits:LIMITS,mode:stats[0]?.embedded && modelConfigured(settings.embeddingProvider) ? 'hybrid' : 'keyword',cloudEmbedding:false};
 }
 
 export async function addKnowledgeDocument(owner, body, db) {
@@ -104,13 +110,14 @@ export async function processKnowledgeIndex(job,db,{embed=embedTexts,repository=
     const memory=settings.memory?await conversationDocuments(owner,db):[];
     const rows=makeChunks(owner,[...manual,...activity,...memory,...repo.docs]);
     await update(35);
-    const vectors=await embed(rows.map(row=>row.text));
-    const valid=Array.isArray(vectors)&&vectors.length===rows.length&&vectors.every(validVector);
+    const provider=settings.embeddingProvider;
+    const vectors=provider==='keyword'?null:await embed(rows.map(row=>row.text),provider);
+    const valid=rows.length>0&&Array.isArray(vectors)&&vectors.length===rows.length&&vectors.every(validVector);
     await update(75);
-    const result={chunks:rows.length,embedded:valid?rows.length:0,mode:valid?'hybrid':'keyword',
+    const result={embeddingProvider:provider,chunks:rows.length,embedded:valid?rows.length:0,mode:valid?'hybrid':'keyword',
       repository:{status:repo.status,revision:repo.revision||null,available:repo.available||0,indexed:repo.docs.length,skipped:repo.skipped||0},
       sourceCounts:{uploads:manual.length,activity:activity.length,memory:memory.length},
-      capped:rows.length>=LIMITS.chunks,modelNote:valid?'Local 384-dimensional embeddings ready.':'Local model unavailable or not configured; keyword search remains available.'};
+      capped:rows.length>=LIMITS.chunks,modelNote:valid?'Local 384-dimensional embeddings ready.':provider==='keyword'?'Keyword-only indexing selected.':'Local model unavailable or not configured; keyword search remains available.'};
     await db.$transaction(async tx=>{
       const latest=await tx.knowledgeSettings.findUnique({where:{owner}});
       if (!latest?.enabled || latest.updatedAt.getTime()!==settings.updatedAt.getTime()) throw publicError(409,'Knowledge settings changed; refresh again.');
@@ -120,7 +127,7 @@ export async function processKnowledgeIndex(job,db,{embed=embedTexts,repository=
       if(rows.length) await tx.knowledgeChunk.createMany({data:rows});
       if(valid && rows.length){
         const payload=JSON.stringify(rows.map((row,i)=>({id:row.id,embedding:JSON.stringify(vectors[i])})));
-        await tx.$executeRaw`UPDATE "KnowledgeChunk" AS k SET "embedding" = v.embedding::vector
+        await tx.$executeRaw`UPDATE "KnowledgeChunk" AS k SET "embedding" = v.embedding::vector, "embeddingProvider" = ${provider}
           FROM jsonb_to_recordset(${payload}::jsonb) AS v(id text, embedding text)
           WHERE k.id = v.id AND k.owner = ${owner}`;
       }
@@ -142,18 +149,20 @@ export async function searchKnowledge(owner, query, db,{forAI=false,embed=embedT
   const clean=redactText(query).trim().slice(0,400);
   if (!clean) return {mode:'keyword',sources:[]};
   const terms=lexicalTerms(clean);
-  const available=await db.$queryRaw`SELECT EXISTS(SELECT 1 FROM "KnowledgeChunk" WHERE "owner"=${owner} AND embedding IS NOT NULL) AS ready`;
-  const vectors=available[0]?.ready ? await embed([clean]) : null;
-  const vector=validVector(vectors?.[0])?JSON.stringify(vectors[0]):null;
+  const provider=settings.embeddingProvider;
+  const available=provider==='keyword'?[]:await db.$queryRaw`SELECT EXISTS(SELECT 1 FROM "KnowledgeChunk" WHERE "owner"=${owner} AND embedding IS NOT NULL AND "embeddingProvider"=${provider}) AS ready`;
+  const vectors=available[0]?.ready ? await embed([clean],provider) : null;
+  let vector=validVector(vectors?.[0])?JSON.stringify(vectors[0]):null;
   settings=await knowledgeSettings(owner,db);
   if (!settings.enabled || (forAI && !settings.shareContext)) return {mode:'disabled',sources:[]};
+  if (settings.embeddingProvider!==provider) vector=null;
   // Only fixed, parameterized SQL. Recheck owner and current source settings at lookup.
   // A deleted upload/conversation cannot be retrieved from an old index.
   const rows=await db.$queryRaw`
     WITH candidates AS (
       SELECT k.id,k."sourceId",k.kind,k.title,k."sourceRef",k.part,k.text,k."indexedAt",
         CASE WHEN ${terms}='' THEN 0 ELSE ts_rank(to_tsvector('english',k.text),to_tsquery('english',${terms})) END AS lexical,
-        CASE WHEN k.embedding IS NULL OR ${vector}::text IS NULL THEN 0 ELSE 1-(k.embedding <=> ${vector}::vector) END AS semantic
+        CASE WHEN k.embedding IS NULL OR k."embeddingProvider" IS DISTINCT FROM ${provider} OR ${vector}::text IS NULL OR NOT EXISTS (SELECT 1 FROM "KnowledgeSettings" s WHERE s.owner=k.owner AND s."embeddingProvider"=${provider}) THEN 0 ELSE 1-(k.embedding <=> ${vector}::vector) END AS semantic
       FROM "KnowledgeChunk" k
       WHERE k.owner=${owner} AND EXISTS (SELECT 1 FROM "KnowledgeSettings" s WHERE s.owner=k.owner AND s.enabled AND (NOT ${forAI} OR s."shareContext")) AND (
         (k.kind='repository' AND ${settings.repository}) OR

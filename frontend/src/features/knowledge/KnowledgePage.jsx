@@ -16,6 +16,7 @@ const controls = [
   ['allowRefresh','Allow assistant to refresh the index on an explicit request'],
   ['dailyRefresh','Refresh daily in the background']
 ];
+const providerLabels = {onnx:'Quantized ONNX (recommended)',pytorch:'PyTorch MiniLM (optional)',keyword:'PostgreSQL keyword search'};
 const active = run => ['waiting','active'].includes(run?.state);
 
 export default function KnowledgePage() {
@@ -82,11 +83,17 @@ export default function KnowledgePage() {
         <hr/>
         {controls.map(([key,label])=><label className="mg-knowledge-check" key={key}><input type="checkbox" checked={settings[key]} onChange={e=>toggle(key,e.target.checked)}/><span>{label}</span></label>)}
         <p className="mg-knowledge-hint">No arbitrary SQL, file access, shell execution, media deletion, publishing or paid inference. Existing retry approvals remain in force. Redaction is best effort; do not index secrets.</p>
-        <button className="mg-primary-button" disabled={busy} onClick={()=>action(async()=>{await saveKnowledgeSettings(settings,token);await load(true);setNotice('Settings saved.');})}>Save settings</button>
+        <button className="mg-primary-button" disabled={busy} onClick={()=>action(async()=>{await saveKnowledgeSettings(settings,token);await load(true);setModelTest(null);setResults(null);setNotice('Settings saved. Refresh the index if the embedding provider changed.');})}>Save settings</button>
       </section>
       <section className="mg-dashboard-panel"><h2>Embedding & indexing</h2>
-        <p><strong>{data.embeddingModel}</strong><br/>384 dimensions · local CPU · offline inference</p>
-        <p>{data.modelConfigured?'Local model directory configured. Run a test to verify.':'Local model is not configured. Keyword search works without it.'}</p>
+        <label>Embedding provider
+          <select value={settings.embeddingProvider||'onnx'} onChange={e=>toggle('embeddingProvider',e.target.value)} disabled={busy}>
+            {(data.providers||[]).map(provider=><option value={provider.id} key={provider.id}>{providerLabels[provider.id]} — {provider.configured?'configured':'setup required'}</option>)}
+          </select>
+        </label>
+        <p><strong>{providerLabels[data.settings.embeddingProvider]}</strong><br/>{data.settings.embeddingProvider==='keyword'?'No embedding model required':'384 dimensions · local CPU · offline inference'}</p>
+        <p className="mg-knowledge-hint">Save settings before testing or refreshing. Changing provider requires a new index; keyword search remains available. No external embedding API is used.</p>
+        <p>{data.settings.embeddingProvider==='keyword'?'Keyword-only mode is active.':data.modelConfigured?'Local model files configured. Run a test to verify.':'Local model is not configured. Keyword search works without it.'}</p>
         <div className="mg-knowledge-buttons"><button disabled={busy||!data.settings.enabled} onClick={()=>action(async()=>setModelTest(await testKnowledgeModel(token)))}>Test local model</button>
           <button className="mg-primary-button" disabled={busy||!data.settings.enabled||active(run)} onClick={()=>action(async()=>{await refreshKnowledge(token);await load();setNotice('Index refresh queued. You can continue working.');})}>Refresh index</button></div>
         {modelTest&&<p role="status">{modelTest.detail} {modelTest.latencyMs} ms</p>}

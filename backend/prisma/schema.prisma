@@ -335,6 +335,7 @@ model KnowledgeSettings {
   shareContext    Boolean  @default(false)
   allowRefresh    Boolean  @default(false)
   dailyRefresh    Boolean  @default(false)
+  embeddingProvider String @default("onnx")
   updatedAt       DateTime @updatedAt
 }
 
@@ -360,6 +361,7 @@ model KnowledgeChunk {
   text        String   @db.Text
   indexedAt   DateTime @default(now())
   embedding   Unsupported("vector(384)")?
+  embeddingProvider String?
   @@index([owner, kind])
   @@index([owner, sourceId])
 }
