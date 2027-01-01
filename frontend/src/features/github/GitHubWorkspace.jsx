@@ -5,7 +5,6 @@ import './workspace.css';
 const sections = ['Overview', 'Repositories', 'File Explorer', 'Branches', 'Commit History', 'Changes & Diffs', 'Git Operations', 'Sync & Rebase', 'Usage & Limits', 'Settings'];
 const metrics = [
   ['coreHours', 'Codespaces compute (core-hours)'],
-  ['codespaceStorage', 'Codespaces storage (GB-month)'],
   ['actionsComputeUsd', 'Actions compute (USD)'],
   ['actionsStorageGb', 'Actions storage (GB)']
 ];
@@ -378,9 +377,31 @@ function WorkspaceContent({ identity, authWarning, onSignOut, onExpired }) {
         <button disabled={busy || !accountId} onClick={() => loadUsage()}>Load usage</button>
         {usage && <><h3>Signed-in GitHub user API limits</h3>{usage.rateError && <p role="alert">{usage.rateError}</p>}
           {usage.rate && Object.entries(usage.rate).map(([key, value]) => <div className="gh-row" key={key}><strong>{key}</strong><span>{format(value.used)} used · {format(value.remaining)} / {format(value.limit)} remaining · reset {value.reset ? new Date(value.reset * 1000).toLocaleString() : 'Unavailable'}</span>{value.limit > 0 && value.remaining / value.limit < 0.15 && <strong className="gh-warning">Low allowance</strong>}</div>)}
-          <h3>Codespaces, Actions and billing</h3><p className="gh-muted">Account plan, consumption and reset date are not automatically exposed by this least-privilege installation. Values below are manually supplied. Copilot usage is unavailable.</p>
-          <a href={usage.billingUrl} target="_blank" rel="noreferrer">Open GitHub billing</a> · <a href="https://docs.github.com/en/billing/reference/product-usage-included" target="_blank" rel="noreferrer">Plan allowances</a>
+          <h3>Codespaces storage · GitHub billing data</h3>
+          {usage.billingError && <p role="alert" className="gh-warning">{usage.billingError}</p>}
+          {usage.codespacesStorage?.status === 'available' && <>
+            <div className="gh-metrics">
+              <div><small>Storage consumed this month</small><strong>{format(usage.codespacesStorage.usedGbMonth)} GB-month</strong></div>
+              <div><small>Remaining of {format(usage.codespacesStorage.allowanceGbMonth)} GB-month</small><strong>{format(usage.codespacesStorage.remainingGbMonth)} GB-month</strong></div>
+              <div><small>Included allowance consumed</small><strong className={usage.codespacesStorage.percentUsed >= 85 ? 'gh-warning' : ''}>{format(usage.codespacesStorage.percentUsed)}%</strong></div>
+              {usage.codespacesStorage.netAmountUsd != null && <div><small>Billable storage amount after discounts</small><strong>\u0024{format(usage.codespacesStorage.netAmountUsd)}</strong></div>}
+            </div>
+            <div className="gh-storage-track" role="meter" aria-label="Codespaces storage allowance used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, Math.max(0, usage.codespacesStorage.percentUsed ?? 0))}>
+              <div className={usage.codespacesStorage.percentUsed >= 85 ? 'gh-storage-fill warning' : 'gh-storage-fill'} style={{ width: Math.min(100, Math.max(0, usage.codespacesStorage.percentUsed ?? 0)) + '%' }} />
+            </div>
+            <h4>Storage breakdown</h4>
+            {usage.codespacesStorage.breakdown.map(item => <div className="gh-row" key={item.sku}><strong>{item.sku}</strong><span>{format(item.usedGbMonth)} GB-month</span></div>)}
+            <p className="gh-muted">Personal billing account: @{usage.billingAccount}. Billing month: {usage.codespacesStorage.timePeriod?.year && usage.codespacesStorage.timePeriod?.month ? usage.codespacesStorage.timePeriod.year + '-' + String(usage.codespacesStorage.timePeriod.month).padStart(2, '0') + ' UTC' : 'current UTC month'}. Retrieved {usage.codespacesStorage.checkedAt ? new Date(usage.codespacesStorage.checkedAt).toLocaleString() : '—'}.</p>
+          </>}
+          {usage.codespacesStorage?.status === 'no_data' && <p className="gh-muted">GitHub returned no Codespaces storage line items for this month. MomentGrid is not treating missing line items as zero usage, so remaining storage is not calculated.</p>}
+          {usage.codespacesStorage?.status === 'unsupported_unit' && <p className="gh-muted">GitHub returned Codespaces storage with an unrecognized unit ({usage.codespacesStorage.unsupportedUnits.join(', ')}). No balance is calculated.</p>}
+          {usage.codespacesStorage?.status === 'incomplete' && <p className="gh-muted">GitHub returned storage line items without a usable gross quantity. No balance is calculated.</p>}
+          {!usage.codespacesStorage && !usage.billingError && <p className="gh-muted">Load usage to retrieve the current Codespaces storage summary.</p>}
+          <a href={usage.billingUrl} target="_blank" rel="noreferrer">Open personal GitHub billing</a> · <a href="https://docs.github.com/en/billing/reference/product-usage-included" target="_blank" rel="noreferrer">Plan allowances</a>
+          <p className="gh-muted">The default 15 GB-month allowance is the target you provided. You can change it below. GitHub supplies the used quantity; the allowance is not automatically inferred from your plan. The billing summary endpoint is in public preview.</p>
+          <h3>Other usage and account settings</h3>
           <div className="gh-form"><label>Account plan<select value={manual.plan || ''} onChange={e => setManual({ ...manual, plan: e.target.value })}><option value="">Unknown / select verified plan</option>{Object.entries(overview.plans).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}</select></label>
+          <label>Codespaces storage allowance (GB-month)<input type="number" min="0" step="any" value={manual.codespacesAllowanceGbMonth ?? 15} onChange={e => setManual({ ...manual, codespacesAllowanceGbMonth: e.target.value })} /></label>
           {metrics.map(([key,label]) => <label key={key}>{label} used<input type="number" min="0" step="any" value={manual[key] ?? ''} onChange={e => setManual({ ...manual, [key]: e.target.value })} /></label>)}
           <label>Machine cores<input type="number" min="1" value={manual.machineCores ?? ''} onChange={e => setManual({ ...manual, machineCores: e.target.value })} /></label>
           <label>Current spending (USD)<input type="number" min="0" step="any" value={manual.spendingUsd ?? ''} onChange={e => setManual({ ...manual, spendingUsd: e.target.value })} /></label>
