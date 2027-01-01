@@ -36,6 +36,14 @@ test('Ranking Tools exposes list and video layout controls', () => {
   assert.match(safeHtml, /In \(seconds\)<input[^>]*name="trimIn"[^>]*value="0"/);
   assert.match(safeHtml, /Out \(seconds\)<input[^>]*name="trimOut"[^>]*value="3"/);
   assert.ok(safeHtml.includes('Apply trim'));
+  const savingHtml = renderToStaticMarkup(createElement(RankingTools, { ...props, editBusy: true }));
+  assert.match(savingHtml, /<button class="studio-button" type="submit">Apply trim<\/button>/);
+  const loadingHtml = renderToStaticMarkup(createElement(RankingTools, {
+    ...props, editBusy: true, trimLockReason: 'Wait for the import'
+  }));
+  assert.match(loadingHtml, /Wait for the import/);
+  assert.match(loadingHtml, /<button class="studio-button" type="submit" disabled="">Apply trim<\/button>/);
+  assert.doesNotMatch(loadingHtml, /<input[^>]*name="trim(?:In|Out)"[^>]*disabled/);
   assert.ok(!safeHtml.includes('Rank list position'));
   const html = renderToStaticMarkup(createElement(RankingTools, {
     ...props, design: { ...design, ranking: { ...design.ranking, captionSafe: false } }
