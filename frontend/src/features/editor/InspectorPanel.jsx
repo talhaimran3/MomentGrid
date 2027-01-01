@@ -258,7 +258,7 @@ export default function InspectorPanel({ requestedProperty, projectId, onFillCan
 
       <div className="studio-inspector-view" hidden={view !== 'Export'}>
         <PropertySection title="Export video" value={resolution + 'p'} {...section('Export', 'download')}>
-          <label>Resolution<select className="studio-input" value={resolution} onChange={e => setResolution(Number(e.target.value))}><option value={720}>720p</option><option value={1080}>1080p</option></select></label>
+          <label>Resolution<select className="studio-input" value={resolution} onChange={e => setResolution(Number(e.target.value))}><option value={480}>480p</option><option value={720}>720p</option><option value={1080}>1080p</option></select></label>
           <button className="studio-button studio-primary" disabled={busy || !hasClip} onClick={onDownload}>Download selected clip</button>
           {mode !== 'AI Clipping' && <button className="studio-button" disabled={busy || !hasClip} onClick={onExport}>Export entire timeline (MP4)</button>}
           <p className="studio-muted studio-small">Uses the FFmpeg worker. No paid AI API.</p>

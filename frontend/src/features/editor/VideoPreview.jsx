@@ -1,5 +1,6 @@
 import { captionDefaults, groupWords } from './caption-timing.js';
 import { useMemo, useEffect, useRef, useState } from 'react';
+import { needsCompatiblePreview, previewSource } from './media-compatibility.js';
 import { TitleText } from './Typography.jsx';
 import { rankingDefaults, videoFrame, rankingRows, rankingRowFont, moveRankingList, moveRankingTitle, rankingTitlePosition, applyRankingDrag, rankingDisplayRows } from './studio-tools.js';
 
@@ -8,7 +9,7 @@ function clock(seconds) {
   return String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(time % 60).padStart(2, '0');
 }
 
-export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchClip, asset, clip, position, onPosition, seekRequest, onPrevious, onNext, design, setDesign, mode, rank, count, clips = [], tracks = [], assets = [], absolutePosition = 0 }) {
+export default function VideoPreview({ onNeedProxy, onCreateProxy, onRefreshMedia, proxyBusy, proxyProgress, onFillCanvas, onMediaDimensions, patchClip, asset, clip, position, onPosition, seekRequest, onPrevious, onNext, design, setDesign, mode, rank, count, clips = [], tracks = [], assets = [], absolutePosition = 0 }) {
   const video = useRef(null);
   const drag = useRef(null);
   const [dragPosition, setDragPosition] = useState(null);
@@ -78,6 +79,11 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
   const nextAsset = assets.find(item => item.id === nextClip?.assetId);
   const [buffering, setBuffering] = useState(false);
   const [useProxy,setUseProxy] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const failedSources = useRef(new Set());
+  const source = useProxy ? previewSource(asset) : asset?.url;
+  const usingProxy = Boolean(asset?.proxyUrl && useProxy);
+  const proxyPending = ['waiting','active'].includes(asset?.proxyState);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
   const [playSequence, setPlaySequence] = useState(false);
@@ -89,6 +95,57 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
   const captionY = style.safe ? Math.max(10, Math.min(78, style.y)) : style.y;
   const activeTracks = tracks.filter(t => absolutePosition >= t.start && absolutePosition < t.end);
   const duration = clip ? clip.end - clip.start : 0;
+
+  useEffect(() => {
+    failedSources.current.clear();
+    setUseProxy(true);
+    setError('');
+  }, [asset?.id]);
+
+  function previewFailed(message) {
+    if (!asset?.id) return;
+    const failed = failedSources.current;
+    failed.add(usingProxy ? 'proxy' : 'original');
+    setError(message);
+    setBuffering(false);
+    if (asset.proxyUrl && !usingProxy && !failed.has('proxy')) {
+      setUseProxy(true);
+    } else if (usingProxy && asset.url && !failed.has('original')) {
+      setUseProxy(false);
+    } else if (!usingProxy && !asset.proxyUrl) {
+      onNeedProxy?.(asset.id);
+    }
+  }
+
+  useEffect(() => {
+    const element = video.current;
+    if (!element || !playing || !source) return;
+    let frameSeen = false;
+    const start = element.currentTime;
+    const frame = element.requestVideoFrameCallback?.(() => { frameSeen = true; });
+    const timer = setTimeout(() => {
+      if (document.hidden || element.paused || element.seeking || element.currentTime - start < 0.5) return;
+      if (!element.videoWidth || (frame !== undefined && !frameSeen)) {
+        previewFailed('Playback advances but no video frames are decoded. A compatible preview is needed.');
+      }
+    }, 3500);
+    return () => {
+      clearTimeout(timer);
+      if (frame !== undefined) element.cancelVideoFrameCallback?.(frame);
+    };
+  }, [playing, source, clip?.id]);
+
+  async function refreshMedia() {
+    setRefreshing(true);
+    try {
+      await onRefreshMedia?.();
+      failedSources.current.clear();
+      setUseProxy(true);
+      setError('');
+      video.current?.load();
+    } catch (error) { setError(error.message); }
+    finally { setRefreshing(false); }
+  }
 
   useEffect(() => {
     const continuePlaying = advance.current;
@@ -163,7 +220,7 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
     if (!element || !clip) return;
     if (element.paused) {
       if (element.currentTime >= clip.end || element.currentTime < clip.start) element.currentTime = clip.start;
-      try { await element.play(); } catch { setError('This video could not be played in your browser.'); }
+      try { await element.play(); } catch { previewFailed('This video could not be played in your browser.'); }
     } else element.pause();
   }
 
@@ -210,20 +267,20 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
             onLostPointerCapture={() => { drag.current = null; setDragPosition(null); }}>
           <div className="studio-media-transform" style={{ transform:bandTransform, background:design.background, opacity:(clip?.opacity ?? 100)/100 }}>
           <div className="studio-media-rotation" style={{ transform: rotationTransform, background: design.background }}>
-          {asset?.kind === 'video' && <video ref={video} key={clip.id} src={useProxy && asset.proxyUrl ? asset.proxyUrl : asset.url} playsInline preload="auto" muted={design.muted}
+          {asset?.kind === 'video' && <video ref={video} key={clip.id + ':' + source} src={source || undefined} playsInline preload="auto" muted={design.muted}
             style={mediaStyle}
             onLoadedMetadata={() => {
               if (!video.current) return;
-              if (!useProxy || !asset.proxyUrl) onMediaDimensions?.(asset.id, video.current.videoWidth, video.current.videoHeight);
+              if (!usingProxy && video.current.videoWidth && video.current.videoHeight) onMediaDimensions?.(asset.id, video.current.videoWidth, video.current.videoHeight);
               video.current.currentTime = clip.start + position;
               video.current.volume = design.volume * (clip.volume ?? 100) / 10000;
               video.current.playbackRate = clip.speed || 1;
               if (advance.current) { advance.current = false; video.current.play().catch(() => setError('Press Play to continue.')); }
             }}
-            onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); setBuffering(false); }}
+            onLoadedData={() => { if (video.current?.videoWidth) setError(''); }} onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); setBuffering(false); }}
             onWaiting={() => setBuffering(true)} onStalled={() => setBuffering(true)}
             onPlaying={() => setBuffering(false)} onCanPlay={() => setBuffering(false)} onTimeUpdate={stopAtBoundary} onEnded={stopAtBoundary}
-            onError={() => setError('Unsupported video or media could not be decoded.')} />}
+            onError={() => previewFailed('Video could not be decoded or the media URL is unavailable.')} />}
           {asset?.kind === 'image' && <img src={asset.url} alt={asset.name} onLoad={e => onMediaDimensions?.(asset.id, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} onError={() => setError("This image could not be decoded.")} style={mediaStyle}/>}
           </div></div></div>}
           {!asset && <div className="studio-preview-empty"><span className="studio-empty-symbol">▷</span><strong>Start with media</strong><small>Import a video or image to preview your clip.</small></div>}
@@ -275,10 +332,20 @@ export default function VideoPreview({ onFillCanvas, onMediaDimensions, patchCli
         </div>
       </div>
       {playSequence && nextAsset?.kind === 'video' && nextAsset.url !== asset?.url &&
-        <video className="studio-preload" src={useProxy && nextAsset.proxyUrl ? nextAsset.proxyUrl : nextAsset.url} preload="auto" muted playsInline aria-hidden="true"/>}
+        <video className="studio-preload" src={previewSource(nextAsset)} preload="auto" muted playsInline aria-hidden="true"/>}
       {tracks.filter(t => ['Audio','Voiceover'].includes(t.kind)).map(track => <audio key={track.id} ref={element => { if (element) audioElements.current.set(track.id, element); else audioElements.current.delete(track.id); }} src={assets.find(a => a.id === track.assetId)?.url} preload="auto"/>)}
       <div className="studio-playback">
-        {asset?.proxyUrl && <label className="studio-check"><input type="checkbox" checked={useProxy} onChange={e=>setUseProxy(e.target.checked)}/> Lightweight preview (export uses original)</label>}
+        {asset?.kind === 'video' && <div className="studio-preview-status">
+          <small>{asset.codec ? 'Source: ' + asset.codec.toUpperCase() + ' · ' : ''}{usingProxy ? 'H.264 preview' : 'Original video'}</small>
+          {!source && <p role="alert">Source media unavailable. Refresh media or check the upload.</p>}
+          {proxyPending && <p role="status">Preparing compatible preview… {proxyProgress || 0}% · You can keep editing.</p>}
+          {asset.proxyState === 'failed' && <p role="alert">Preview conversion failed{asset.proxyDiagnostic ? ' (' + asset.proxyDiagnostic + ')' : ''}. Retry or check worker connections.</p>}
+          {!asset.proxyUrl && !proxyPending &&
+            <button className="studio-button" disabled={proxyBusy} onClick={() => onCreateProxy?.(asset.id)}>{asset.proxyState === 'failed' ? 'Retry compatible preview' : 'Create compatible preview'}</button>}
+          {!asset.proxyUrl && (error || needsCompatiblePreview(asset.codec)) && !proxyPending && <small>{asset.duration > 600 ? 'Long sources require manual preview generation.' : 'Save the project to enable automatic compatible previews.'}</small>}
+          {(error || !source) && <button className="studio-button" disabled={refreshing} onClick={refreshMedia}>{refreshing ? 'Refreshing…' : 'Refresh media'}</button>}
+        </div>}
+        {asset?.proxyUrl && <label className="studio-check"><input type="checkbox" checked={useProxy} onChange={e=>{failedSources.current.clear();setError('');setUseProxy(e.target.checked);}}/> Lightweight preview (export uses original)</label>}
         <label className="studio-check"><input type="checkbox" checked={playSequence} onChange={e => setPlaySequence(e.target.checked)}/> Play entire timeline</label>
         {buffering && <p role="status" className="studio-muted">Buffering preview…</p>}
         {error && <p className="studio-error" role="alert">{error}</p>}

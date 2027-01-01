@@ -5,6 +5,8 @@ import { useSearchParams, useLocation, useNavigate, Link } from 'react-router-do
 import StudioToolbar, { MODES } from './StudioToolbar.jsx';
 import MediaPanel from './MediaPanel.jsx';
 import VideoPreview from './VideoPreview.jsx';
+import { inspectMp4Video, shouldQueuePreview } from './media-compatibility.js';
+import { assetMetadata } from '../projects/project-document.js';
 import InspectorPanel from './InspectorPanel.jsx';
 import Timeline from './Timeline.jsx';
 import ClipDialog from './ClipDialog.jsx';
@@ -80,6 +82,8 @@ export default function Studio() {
   const [processing, setProcessing] = useState(false);
   const [initialMode] = useState(() => MODES.includes(params.get('mode')) ? params.get('mode') : MODES[0]);
   const [assets, setAssets] = useState([]);
+  const [previewFailures, setPreviewFailures] = useState({});
+  const autoPreviewAttempts = useRef(new Set());
   const [history, setHistory] = useState({ past: [], present: { clips: [], tracks: [], title: initialDesign.title, mode: initialMode }, future: [] });
   const [selectedId, setSelectedId] = useState(null);
   const [position, setPosition] = useState(0);
@@ -119,7 +123,7 @@ export default function Studio() {
   const selectedIndex = clips.findIndex(clip => clip.id === selected?.id);
   const duration = timelineDuration(clips);
   const absolutePosition = timelineDuration(clips.slice(0, Math.max(0, selectedIndex))) + position / (selected?.speed || 1);
-  const snapshot = { name, folder, mode, script, researchBrief, design, clips, tracks, assets: assets.map(({ id, name, kind, duration, license, sourceNote, width, height }) => ({ id, name, kind, duration, license, sourceNote, ...(width && height ? { width, height } : {}) })) };
+  const snapshot = { name, folder, mode, script, researchBrief, design, clips, tracks, assets: assets.map(assetMetadata) };
   const serialized = JSON.stringify(snapshot);
   const hasDraft = savedSnapshot ? serialized !== savedSnapshot : tracks.length > 0 || assets.length > 0 || script !== '' || researchBrief !== '' || name !== 'Untitled project' || folder !== '' ||
     mode !== initialMode || Object.keys(initialDesign).some(key => design[key] !== initialDesign[key]);
@@ -139,7 +143,7 @@ export default function Studio() {
       setAssets(loaded);
       setSavedSnapshot(JSON.stringify({ name: data.name, folder: data.folder || '', mode: data.mode, script: data.script, researchBrief: data.researchBrief || '',
         design: data.design, clips: loadedClips, tracks: data.tracks,
-        assets: loaded.map(({ id, name, kind, duration, license, sourceNote, width, height }) => ({ id, name, kind, duration, license, sourceNote, ...(width && height ? { width, height } : {}) })) }));
+        assets: loaded.map(assetMetadata) }));
       if (jobs?.length) { setJobs(jobs); setJob(jobs.find(j => ['waiting','active'].includes(j.state)) || jobs[0]); }
     }).catch(e => { if (active) { setError(e.message); setLoadFailed(true); } }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -163,8 +167,8 @@ export default function Studio() {
   }, [job?.id, projectId]);
 
   useEffect(() => {
-    if(job?.kind!=='proxy'||job.state!=='completed'||!projectId)return;
-    loadProject(projectId,groupId).then(data=>setAssets(previous=>previous.map(a=>({...a,proxyUrl:data.assets.find(item=>item.id===a.id)?.proxyUrl||a.proxyUrl})))).catch(e=>setError(e.message));
+    if(job?.kind!=='proxy'||!['completed','failed','cancelled'].includes(job.state)||!projectId)return;
+    refreshPreviewAssets(false).catch(e=>setError(e.message));
   },[job?.id,job?.state,projectId]);
 
   useEffect(() => {
@@ -225,7 +229,7 @@ export default function Studio() {
     if (!projectId || loadFailed) return;
     const timer = setInterval(() => {
       loadProject(projectId,groupId).then(data => {
-        setAssets(previous => previous.map(a => a.file ? a : { ...a, url: data.assets.find(item => item.id === a.id)?.url || a.url, proxyUrl:data.assets.find(item=>item.id===a.id)?.proxyUrl||a.proxyUrl }));
+        mergePreviewAssets(data.assets);
       }).catch(e => setError(e.message));
     }, 12 * 60 * 1000);
     return () => clearInterval(timer);
@@ -236,11 +240,16 @@ export default function Studio() {
     let stopped=false;
     async function refresh(){
       if(document.hidden)return;
-      try {const data=await getProjectActivity(projectId);if(!stopped)setProjectJobs(data.jobs||[]);}catch{}
+      try {
+        const data=await getProjectActivity(projectId);
+        if(stopped)return;
+        setProjectJobs(data.jobs||[]);
+        if (assets.some(item => ['waiting','active'].includes(item.proxyState))) await refreshPreviewAssets(false);
+      }catch{}
     }
     const timer=setInterval(refresh,15000);
     return()=>{stopped=true;clearInterval(timer);};
-  },[projectId,groupId]);
+  },[projectId,groupId,assets.some(item => ['waiting','active'].includes(item.proxyState))]);
   useEffect(()=>{
     if(job && ['completed','failed','cancelled'].includes(job.state))setProjectJobs(old=>old.filter(item=>item.id!==job.id));
   },[job?.id,job?.state]);
@@ -329,6 +338,33 @@ export default function Studio() {
     return () => clearTimeout(timer);
   }, [serialized, savedSnapshot, saving, loading, importing, projectId]);
 
+  function mergePreviewAssets(freshAssets, refreshUrls = true) {
+    setAssets(previous => previous.map(item => {
+      const fresh = freshAssets.find(a => a.id === item.id);
+      if (!fresh) return item;
+      return { ...item, url: item.file || (!refreshUrls && item.url) ? item.url : fresh.url,
+        proxyUrl: refreshUrls ? fresh.proxyUrl : (item.proxyUrl || fresh.proxyUrl), proxyState: fresh.proxyState,
+        proxyProgress: fresh.proxyProgress, proxyDiagnostic: fresh.proxyDiagnostic, codec: fresh.codec || item.codec };
+    }));
+  }
+
+  async function refreshPreviewAssets(refreshUrls = true) {
+    if (!projectId) return;
+    const data = await loadProject(projectId, groupId);
+    mergePreviewAssets(data.assets, refreshUrls);
+  }
+
+  function reportPreviewFailure(id) {
+    setPreviewFailures(previous => previous[id] ? previous : { ...previous, [id]: true });
+  }
+
+  async function createPreview(id) {
+    const result = await submit('proxy', { sourceId: id });
+    if (result) setAssets(previous => previous.map(item => item.id === id
+      ? { ...item, proxyState: 'waiting', proxyProgress: 0 } : item));
+    return result;
+  }
+
   async function cancel() {
     try {
       await cancelJob(projectId, job.id);
@@ -343,7 +379,7 @@ export default function Studio() {
       const id = await persist();
       if (!id) return;
       const result = await startJob(id, { kind, clipId: selected?.id, resolution, ...settings },groupId);
-      const next = { id: result.id, kind, state: 'waiting', progress: 0 };
+      const next = { id: result.id, kind, state: 'waiting', progress: 0, ...(kind === 'proxy' ? { result: { sourceId: settings.sourceId } } : {}) };
       setJob(next); setJobs(previous => [next, ...previous]); setProjectJobs([next]); window.dispatchEvent(new Event('momentgrid-job-started'));
       return next.id;
     } catch (e) { setError(e.message); }
@@ -424,10 +460,12 @@ export default function Studio() {
       urls.current.add(url);
       try {
         const kind = file.type.split('/')[0];
-        const metadata = kind === 'image' ? { duration: 5 } : await getMediaMetadata(url, kind);
+        const container = kind === 'video' ? await inspectMp4Video(file) : null;
+        const metadata = kind === 'image' ? { duration: 5 } :
+          await getMediaMetadata(url, kind).catch(error => { if (container) return container; throw error; });
         const { duration } = metadata;
         if (file.size > MAX_SOURCE_BYTES || duration > MAX_SOURCE_SECONDS || file.type === 'image/svg+xml') throw new Error('Media exceeds limits');
-        added.push({ id: crypto.randomUUID(), name: file.name, kind, url, ...metadata, file });
+        added.push({ id: crypto.randomUUID(), name: file.name, kind, url, ...container, ...metadata, file });
       } catch {
         URL.revokeObjectURL(url);
         urls.current.delete(url);
@@ -734,6 +772,14 @@ export default function Studio() {
   const activeJob = job && !['completed', 'failed', 'cancelled'].includes(job.state);
   const editBusy = loadFailed || saving || loading || importing || processing;
   const busy = editBusy || Boolean(activeJob) || projectJobs.length > 0;
+  useEffect(() => {
+    // Queue at most once per source per editor session, only after a saved
+    // document is available; never initiate an upload or project creation silently.
+    if (!projectId || !savedSnapshot || hasDraft || busy || (asset?.file && !asset.uploaded) ||
+        !shouldQueuePreview(asset, previewFailures[asset?.id]) || autoPreviewAttempts.current.has(asset.id)) return;
+    autoPreviewAttempts.current.add(asset.id);
+    createPreview(asset.id);
+  }, [projectId, savedSnapshot, hasDraft, busy, asset?.id, asset?.codec, asset?.proxyUrl, asset?.proxyState, previewFailures]);
   useEffect(()=>{
     function shortcuts(event){
       if(event.target.closest?.('input,textarea,select,button,[contenteditable]') || event.altKey)return;
@@ -769,12 +815,12 @@ export default function Studio() {
           <textarea className="studio-input" rows={5} maxLength={20000} value={researchBrief} onChange={event => setResearchBrief(event.target.value)} aria-label="Research brief"/>
         </details>}
         {(error || notice || importing || loading) && <div className="studio-notification" role={error ? 'alert' : 'status'}>{error || (loading ? 'Loading project…' : importing ? 'Reading local media…' : notice)}{(error || notice) && <button className="studio-button studio-icon-button" onClick={() => { setError(''); setNotice(''); }} aria-label="Dismiss message">×</button>}</div>}</>}
-      library={tool => <MediaPanel requestedTool={tool} assets={assets} onProxy={sourceId=>submit('proxy',{sourceId})} proxyBusy={busy} onAssetMetadata={(id,patch)=>setAssets(previous=>previous.map(asset=>asset.id===id?{...asset,...patch}:asset))} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
+      library={tool => <MediaPanel requestedTool={tool} assets={assets} onProxy={createPreview} proxyBusy={busy} onAssetMetadata={(id,patch)=>setAssets(previous=>previous.map(asset=>asset.id===id?{...asset,...patch}:asset))} onImport={importFiles} onAdd={addClip} mode={mode} script={script} setScript={setScript} onError={setError}
         onGenerateVoiceover={() => submit('voiceover', { text: script })} onAddVoiceover={addVoiceoverAsset} voiceoverBusy={busy} voiceoverJob={job?.kind === 'voiceover' ? job : null}
         openClipping={() => setCreationMode('AI Clipping')} openRanking={() => setCreationMode('Ranking Videos')}
         clippingTools={<ClippingTools assets={assets} clips={clips} selectedId={selected?.id} onSelect={selectClip} onAddRanges={addRanges} onExport={exportClips} onRankSelected={rankSelected} onSaveGroup={saveGroup} groups={groups.filter(g=>g.kind==='ranking'&&g.id!==groupId)} sourceIdOverride={sourceId} editBusy={editBusy} onScenes={settings => submit('scenes', settings)} onMoments={settings => submit('moments', settings)} busy={busy} job={job} jobs={jobs} onCancel={cancel} onError={setError}/>}
         rankingTools={<RankingTools clips={clips} assets={assets} selectedId={selected?.id} onSelect={selectClip} onPatch={patchClip} onRank={(id, rank) => editClips(previous => assignRank(previous,id,rank))} onReorder={reorder} onOrder={changeRankOrder} onTeaser={addTeaser} onSoundEffect={addSoundEffect} onSaveGroup={saveGroup} groups={groups.filter(g=>g.kind==='ranking'&&g.id!==groupId)} editBusy={editBusy} design={design} setDesign={setDesign} duration={duration} job={job} busy={busy} voiceoverBusy={busy} script={script} setScript={setScript} onGenerateCommentary={settings => submit('ranking-commentary', settings)} analysisJob={jobs.find(item => item.kind === 'ranking-analysis')} onAnalyze={settings => submit('ranking-analysis', settings)} onApplyRecommendations={applyRecommendations} onApplyCommentary={applyRankingCommentary} onGenerateVoiceover={generateRankingVoiceover}/>}/>}
-      preview={<VideoPreview onFillCanvas={fillCanvas} onMediaDimensions={(id, width, height) => setAssets(previous => previous.map(a => a.id === id && (a.width !== width || a.height !== height) ? { ...a, width, height } : a))} patchClip={patchClip} clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
+      preview={<VideoPreview onNeedProxy={reportPreviewFailure} onCreateProxy={createPreview} onRefreshMedia={refreshPreviewAssets} proxyBusy={busy} proxyProgress={job?.kind === 'proxy' && job.result?.sourceId === asset?.id ? job.progress : asset?.proxyProgress} onFillCanvas={fillCanvas} onMediaDimensions={(id, width, height) => setAssets(previous => previous.map(a => a.id === id && width > 0 && height > 0 && (a.width !== width || a.height !== height) ? { ...a, width, height } : a))} patchClip={patchClip} clips={clips} tracks={tracks} assets={assets} absolutePosition={absolutePosition} asset={asset} clip={selected} position={position} onPosition={setPosition} seekRequest={seekRequest} design={design} setDesign={setDesign} mode={mode} rank={selectedIndex} count={clips.length}
         onPrevious={() => clips[selectedIndex - 1] && selectClip(clips[selectedIndex - 1].id)}
         onNext={() => clips[selectedIndex + 1] && selectClip(clips[selectedIndex + 1].id)}/>}
       inspector={property => <InspectorPanel requestedProperty={property} projectId={projectId} onFillCanvas={fillCanvas} onFillAllClips={fillAllClips} asset={asset} clip={selected} updateClip={updateClip} patchClip={patchClip} mode={mode} design={design} setDesign={setDesign}

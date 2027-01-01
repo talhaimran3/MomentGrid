@@ -1,3 +1,4 @@
+import { previewArguments } from './studio-preview.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, mkdtemp, rm, readFile, writeFile, stat, rename } from 'node:fs/promises';
@@ -15,7 +16,7 @@ import { approvedVisionChain, rankedClips, extractRankingFrames, buildClipAnalys
 import { getRoutingPolicy, validateChain, runTextTask } from './ai-routing.js';
 import { buildRankingCommentaryPrompt, parseRankingCommentary } from './ranking-commentary.js';
 import { checkRankingReport } from './quality-control.js';
-import { validateDocument, validateSelection, documentForClip, originalDocumentsForSelection, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, MAX_PROJECT_MEDIA, voiceoverKey, proxyKey } from './studio-document.js';
+import { EXPORT_RESOLUTIONS, validateDocument, validateSelection, documentForClip, originalDocumentsForSelection, validId, assetKey, outputKey, clipKey, zipKey, MAX_FILE, MAX_OUTPUT, MAX_PROJECT_MEDIA, voiceoverKey, proxyKey } from './studio-document.js';
 
 const run = promisify(execFile);
 const worker = fileURLToPath(new URL('../../media-worker/', import.meta.url));
@@ -100,10 +101,15 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
       const prior=await db.studioJob.findMany({where:{projectId,kind:'proxy',state:'completed'},select:{result:true}});
       const used=prior.reduce((sum,row)=>sum+(row.result?.size||0),0);
       if(used>=MAX_OUTPUT) throw Object.assign(new Error('Proxy allowance reached.'),{code:'QuotaExceeded'});
+      let sourceCodec;
+      try {
+        const sourceInfo = await run(process.env.FFPROBE_PATH || 'ffprobe',
+          ['-v','error','-protocol_whitelist','file,pipe','-format_whitelist',inputFormats,
+            '-select_streams','v:0','-show_entries','stream=codec_name','-of','json','media-'+sourceId], options);
+        sourceCodec = JSON.parse(sourceInfo.stdout).streams?.[0]?.codec_name;
+      } catch { /* Codec metadata is optional; the conversion is authoritative. */ }
       stage='Generate low-resolution preview proxy';
-      await run(ffmpeg,['-nostdin','-v','error','-protocol_whitelist','file,pipe','-format_whitelist',inputFormats,
-        '-i','media-'+sourceId,'-map','0:v:0','-map','0:a:0?','-vf','scale=-2:360:force_original_aspect_ratio=decrease,setsar=1,fps=24',
-        '-c:v','libx264','-preset','veryfast','-crf','30','-c:a','aac','-b:a','64k','-movflags','+faststart','-threads','2','proxy.mp4'],options);
+      await run(ffmpeg, previewArguments('media-' + sourceId, 'proxy.mp4', inputFormats), options);
       const path=join(directory,'proxy.mp4');
       const {size}=await stat(path);
       const probe=await run(process.env.FFPROBE_PATH || 'ffprobe',['-v','error','-show_entries','format=duration','-of','json',path],options);
@@ -112,7 +118,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
       const key=proxyKey(projectId,id);
       uploaded.push(key);uploadedBytes+=size;
       await storage.put(key,createReadStream(path),'video/mp4',size);
-      await update('completed',100,{sourceId,size});
+      await update('completed',100,{sourceId,size,...(['h264','hevc','av1','vp9','mpeg4','prores'].includes(sourceCodec)?{sourceCodec}:{})});
     } else if (record.kind === 'voiceover') {
       if (typeof voiceoverText !== 'string' || !voiceoverText.trim() || voiceoverText.length > 5000) throw new Error('Voiceover text must contain 1 to 5,000 characters.');
       stage = 'Check Piper voice model';
@@ -334,7 +340,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
       await update('completed', 100, { sourceId, scenes });
     } else {
       stage = 'Validate export and output quota';
-      if (![720, 1080].includes(resolution)) throw new Error('Invalid resolution.');
+      if (!EXPORT_RESOLUTIONS.includes(resolution)) throw new Error('Invalid resolution.');
       if (!['mp4', 'webm'].includes(format) || (record.kind !== 'extract' && format !== 'mp4')) throw new Error('Invalid export format.');
       const previous = await db.studioJob.findMany({ where: { projectId, kind: { in: ['render', 'extract', 'workflow'] } }, select: { result: true } });
       const used = previous.reduce((sum, row) => sum + (row.result?.size || 0), 0);
@@ -368,7 +374,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
         uploaded.push(key);
         uploadedBytes += files[0].size;
         const receipt = await storage.put(key, createReadStream(files[0].path), 'video/mp4', files[0].size);
-        await update('completed', 100, { size: files[0].size, quality: files[0].quality, ...(workflow ? { etag: receipt?.ETag || null } : {}) });
+        await update('completed', 100, { resolution, size: files[0].size, quality: files[0].quality, ...(workflow ? { etag: receipt?.ETag || null } : {}) });
       } else {
         let zipSize = 0;
         const zipPath = join(directory, 'clips.zip');
@@ -392,7 +398,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
           uploadedBytes += zipSize;
           await storage.put(key, createReadStream(zipPath), 'application/zip', zipSize);
         }
-        await update('completed', 100, { size: total - used + zipSize, zipSize, exportStyle, files: files.map(({ path, ...file }) => file) });
+        await update('completed', 100, { resolution, size: total - used + zipSize, zipSize, exportStyle, files: files.map(({ path, ...file }) => file) });
       }
     }
     return workflow ? output : { ok: true };
@@ -412,7 +418,7 @@ export async function runStudioStage(kind, job, db, makeStorage, workflow = fals
     if (workflow) {
       throw Object.assign(new Error(stage), { code, stage, publicDetail:detail, leftovers, uploadedBytes });
     }
-    await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { diagnostic, ...(leftovers.length ? { leftovers, size: uploadedBytes } : {}) } } });
+    await db.studioJob.update({ where: { id }, data: { state: 'failed', result: { ...(kind === 'proxy' ? { sourceId } : {}), diagnostic, ...(leftovers.length ? { leftovers, size: uploadedBytes } : {}) } } });
     throw new Error('Studio processing failed at ' + stage + ' (' + code + ').');
   } finally {
     if (directory) await rm(directory, { recursive: true, force: true });

@@ -182,7 +182,7 @@ export default function Automation() {
           <label><input type="checkbox" checked={dailyCadence} onChange={e=>{setDailyCadence(e.target.checked);patch({});}}/> Repeat daily (new unused moments only)</label>
           {dailyCadence && <><label>Optional daily discovery keyword<input maxLength={150} value={form.discoverQuery || ""} onChange={e=>patch({discoverQuery:e.target.value})}/></label><label>Daily draft target<select value={dailyTarget} onChange={e=>setDailyTarget(Number(e.target.value))}><option value="3">3 drafts</option><option value="4">4 drafts</option></select></label></>}
         </>}
-        <label>Resolution<select value={form.resolution} onChange={e => patch({resolution:Number(e.target.value)})}><option value="1080">1080p</option><option value="720">720p</option></select></label>
+        <label>Resolution<select value={form.resolution} onChange={e => patch({resolution:Number(e.target.value)})}><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></label>
         <label>Optional start time (local)<input type="datetime-local" value={form.time || ''} onChange={e => patch({time:e.target.value})}/></label>
         <small>One pending job per project. Pause or cancel scheduled work to free the project. Pause and cancel take effect between stages.</small>
         <label><input type="checkbox" checked={!!form.rightsConfirmed} onChange={e => patch({rightsConfirmed:e.target.checked})}/> I have permission to process this material.</label>

@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { loadProject,saveProject,uploadAsset,createEditGroup,renameEditGroup,deleteEditGroup,renameProjectAsset,deleteProjectAsset } from '../../api/studio.js';
+import { loadProject,saveProject,uploadAsset,createEditGroup,renameEditGroup,deleteEditGroup,renameProjectAsset,deleteProjectAsset,startJob } from '../../api/studio.js';
 import { inspectMedia, assetMetadata, editDocument } from './project-document.js';
+import { previewSource, shouldQueuePreview } from '../editor/media-compatibility.js';
 import './project-workspace.css';
 
 export default function ProjectWorkspace({id,onBack}) {
@@ -9,7 +10,11 @@ export default function ProjectWorkspace({id,onBack}) {
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('');
   const [error,setError]=useState('');
-  const [preview,setPreview]=useState(null);
+  const [previewId,setPreviewId]=useState(null);
+  const [previewFailure,setPreviewFailure]=useState(false);
+  const [previewOriginal,setPreviewOriginal]=useState(false);
+  const attempts=useRef(new Set());
+  const preview=doc?.assets.find(asset=>asset.id===previewId);
   const [rename,setRename]=useState(null);
   const [groupName,setGroupName]=useState('');
   const [pending,setPending]=useState([]);
@@ -23,6 +28,24 @@ export default function ProjectWorkspace({id,onBack}) {
     try{await action();}catch(e){setError(e.message);}
     finally{setBusy(false);setStatus('');}
   }
+  async function queuePreview(asset) {
+    await run(async()=>{
+      await startJob(id,{kind:'proxy',sourceId:asset.id});
+      window.dispatchEvent(new Event('momentgrid-job-started'));
+      await refresh();
+    });
+  }
+  useEffect(()=>{
+    if(!preview || busy || doc.activeJobs?.length || !shouldQueuePreview(preview,previewFailure) || attempts.current.has(preview.id))return;
+    attempts.current.add(preview.id);
+    queuePreview(preview);
+  },[previewId,previewFailure,preview?.codec,preview?.proxyState,preview?.proxyUrl,busy,doc?.activeJobs?.length]);
+  useEffect(()=>{
+    if(!preview || !['waiting','active'].includes(preview.proxyState))return;
+    const timer=setInterval(()=>refresh().catch(e=>setError(e.message)),4000);
+    return()=>clearInterval(timer);
+  },[previewId,preview?.proxyState]);
+
   async function upload(files,prepared=false) {
     await run(async()=>{
       let current=await refresh();
@@ -82,11 +105,15 @@ export default function ProjectWorkspace({id,onBack}) {
       <div className="mg-workspace-section-head"><h2>Source media</h2><button className="mg-primary-button" disabled={busy} onClick={()=>input.current.click()}>Add media</button><input ref={input} type="file" multiple accept="video/*,image/*,audio/*" hidden onChange={e=>{const files=[...e.target.files];e.target.value='';upload(files);}}/></div>
       {!doc.assets.length&&<div className="mg-media-empty">Upload videos or pictures to start. Files are stored in your private media library.</div>}
       <div className="mg-media-grid">{doc.assets.map(asset=><article key={asset.id} className="mg-media-card">
-        <button className="mg-media-thumb" disabled={!asset.url} onClick={()=>setPreview(asset)} aria-label={'Preview '+asset.name}>{asset.kind==='image'&&asset.url?<img src={asset.url} alt="" loading="lazy"/>:<span>{asset.kind==='video'?'▶':asset.kind==='audio'?'♪':'▧'}</span>}</button>
-        <strong title={asset.name}>{asset.name}</strong><small>{asset.kind} · {Math.round(asset.duration)}s{!asset.url?' · unavailable':''}</small>
+        <button className="mg-media-thumb" disabled={!asset.url} onClick={()=>{setPreviewId(asset.id);setPreviewFailure(false);setPreviewOriginal(false);}} aria-label={'Preview '+asset.name}>{asset.kind==='image'&&asset.url?<img src={asset.url} alt="" loading="lazy"/>:<span>{asset.kind==='video'?'▶':asset.kind==='audio'?'♪':'▧'}</span>}</button>
+        <strong title={asset.name}>{asset.name}</strong><small>{asset.kind} · {Math.round(asset.duration)}s{asset.codec?' · '+asset.codec.toUpperCase():''}{!asset.url?' · unavailable':''}</small>
         <div className="mg-media-actions">{asset.kind!=='audio'&&<button disabled={busy||!asset.url} onClick={()=>openMedia(asset)}>Edit</button>}<button disabled={busy} onClick={()=>setRename({...asset,kind:'asset'})}>Rename</button><button disabled={busy} onClick={()=>remove(asset)}>Delete</button></div>
       </article>)}</div>
-      {preview&&<div className="mg-media-preview"><div className="mg-workspace-section-head"><strong>{preview.name}</strong><button onClick={()=>setPreview(null)}>Close</button></div>{preview.kind==='video'?<video controls playsInline src={preview.url}/>:preview.kind==='audio'?<audio controls src={preview.url}/>:<img src={preview.url} alt={preview.name}/>}</div>}
+      {preview&&<div className="mg-media-preview"><div className="mg-workspace-section-head"><strong>{preview.name}</strong><button onClick={()=>setPreviewId(null)}>Close</button></div>{preview.kind==='video'?<><video controls playsInline src={previewOriginal?preview.url:previewSource(preview)} onTimeUpdate={event=>{const video=event.currentTarget;const metrics=video.getVideoPlaybackQuality?.();if(!preview.proxyUrl&&video.currentTime>3&&(!video.videoWidth||(metrics&&metrics.totalVideoFrames===0)))setPreviewFailure(true);}} onError={()=>{if(preview.proxyUrl&&!previewOriginal)setPreviewOriginal(true);else setPreviewFailure(true);}}/>
+        {['waiting','active'].includes(preview.proxyState)&&<p role="status">Creating compatible preview… {preview.proxyProgress||0}%</p>}
+        {previewFailure&&<p role="alert">Unable to play this source. A compatible preview may be needed.</p>}
+        {!preview.proxyUrl&&!['waiting','active'].includes(preview.proxyState)&&<button disabled={busy||Boolean(doc.activeJobs?.length)} onClick={()=>queuePreview(preview)}>{preview.proxyState==='failed'?'Retry preview':'Create compatible preview'}</button>}
+        <button disabled={busy} onClick={()=>run(async()=>{setPreviewFailure(false);setPreviewOriginal(false);await refresh();})}>Refresh media</button></>:preview.kind==='audio'?<audio controls src={preview.url}/>:<img src={preview.url} alt={preview.name}/>}</div>}
     </section>
     <section className="mg-dashboard-panel"><div className="mg-workspace-section-head"><h2>Edit groups</h2><form onSubmit={addGroup}><input required maxLength={80} placeholder="New ranking group" aria-label="Ranking group name" value={groupName} onChange={e=>setGroupName(e.target.value)}/><button disabled={busy}>Create group</button></form></div>
       {!doc.groups.length&&<p>No groups yet. Create a group here or select clips in Studio to save them as a ranking group.</p>}

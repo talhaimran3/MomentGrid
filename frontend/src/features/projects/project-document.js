@@ -1,3 +1,4 @@
+import { inspectMp4Video } from '../editor/media-compatibility.js';
 import { rankingPreset, MAX_SOURCE_BYTES, MAX_SOURCE_SECONDS } from '../editor/studio-tools.js';
 
 export function emptyProject(details = {}) {
@@ -9,8 +10,8 @@ export function emptyProject(details = {}) {
 }
 
 export function assetMetadata(asset) {
-  const {id,name,kind,duration,license,sourceNote,width,height} = asset;
-  return {id,name,kind,duration,license,sourceNote,...(width&&height?{width,height}:{})};
+  const {id,name,kind,duration,license,sourceNote,width,height,codec} = asset;
+  return {id,name,kind,duration,license,sourceNote,...(codec?{codec}:{}),...(width&&height?{width,height}:{})};
 }
 
 export function editDocument(doc) {
@@ -25,6 +26,7 @@ export async function inspectMedia(file) {
   }
   const url = URL.createObjectURL(file);
   try {
+    const container = kind === 'video' ? await inspectMp4Video(file) : null;
     const metadata = await new Promise((resolve,reject)=>{
       const element = kind==='image'?new Image():document.createElement(kind);
       const timer = setTimeout(()=>finish(false),10000);
@@ -42,7 +44,8 @@ export async function inspectMedia(file) {
       if(kind==='image') element.onload=()=>finish(true);
       else {element.preload='metadata';element.onloadedmetadata=()=>finish(true);}
       element.src=url;
-    });
-    return {id:crypto.randomUUID(),name:file.name.slice(0,255),kind,file,...metadata};
+    }).catch(error => { if (container) return container; throw error; });
+    if (metadata.duration > MAX_SOURCE_SECONDS) throw new Error('Source exceeds 4 hours.');
+    return {id:crypto.randomUUID(),name:file.name.slice(0,255),kind,file,...container,...metadata};
   } finally {URL.revokeObjectURL(url);}
 }
