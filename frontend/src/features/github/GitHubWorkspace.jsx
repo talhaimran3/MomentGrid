@@ -384,7 +384,7 @@ function WorkspaceContent({ identity, authWarning, onSignOut, onExpired }) {
               <div><small>Storage consumed this month</small><strong>{format(usage.codespacesStorage.usedGbMonth)} GB-month</strong></div>
               <div><small>Remaining of {format(usage.codespacesStorage.allowanceGbMonth)} GB-month</small><strong>{format(usage.codespacesStorage.remainingGbMonth)} GB-month</strong></div>
               <div><small>Included allowance consumed</small><strong className={usage.codespacesStorage.percentUsed >= 85 ? 'gh-warning' : ''}>{format(usage.codespacesStorage.percentUsed)}%</strong></div>
-              {usage.codespacesStorage.netAmountUsd != null && <div><small>Billable storage amount after discounts</small><strong>\u0024{format(usage.codespacesStorage.netAmountUsd)}</strong></div>}
+              {usage.codespacesStorage.netAmountUsd != null && <div><small>Billable storage amount after discounts</small><strong>${format(usage.codespacesStorage.netAmountUsd)}</strong></div>}
             </div>
             <div className="gh-storage-track" role="meter" aria-label="Codespaces storage allowance used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, Math.max(0, usage.codespacesStorage.percentUsed ?? 0))}>
               <div className={usage.codespacesStorage.percentUsed >= 85 ? 'gh-storage-fill warning' : 'gh-storage-fill'} style={{ width: Math.min(100, Math.max(0, usage.codespacesStorage.percentUsed ?? 0)) + '%' }} />
